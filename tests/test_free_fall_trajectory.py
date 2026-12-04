@@ -14,7 +14,7 @@ import pytest
 )
 def test_free_fall_matches_semi_implicit_euler(time_step_s: float, steps: int) -> None:
     # Import at execution time so CPU-only environments can collect and deselect this test.
-    from brics.free_fall import simulate_free_fall
+    from brics.examples.free_fall import simulate_free_fall
 
     initial_height_m = 1.0
     initial_velocity_z_m_s = 0.0  # Released from rest.
