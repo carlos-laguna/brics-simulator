@@ -7,6 +7,8 @@ services:
     image: nvcr.io/nvidia/isaac-lab@sha256:d47169952b55effb46dba8f79761d381532b521561ecba38a3019adc7648884b
     gpus: all
     working_dir: /workspace/brics
+    environment:
+      PYTHONPATH: /workspace/brics/src
     volumes:
       - .:/workspace/brics:ro
       - ./outputs:/workspace/brics/outputs
