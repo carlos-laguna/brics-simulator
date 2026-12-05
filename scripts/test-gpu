@@ -1,0 +1,7 @@
+#!/bin/sh
+# Run pytest against the mounted checkout using the pinned simulator environment.
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p outputs
+exec docker compose run --rm -T --entrypoint python brics-isaac-lab \
+    -m pytest -m gpu "$@"
