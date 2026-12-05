@@ -1,10 +1,9 @@
 # Architecture
 
-> **Status: proposed design.** This document describes the intended boundaries of
-> BRICS. It does not imply that these components, interfaces or integrations are
-> implemented. The first planned simulation example is small, headless and based
-> on Isaac Lab with Newton. [ADR 005](adr/005-isaac-lab-and-newton.md) records the
-> platform choice.
+> **Status:** accepted platform, physics ownership and Python decisions; proposed
+> component interfaces and integrations. The [ADR register](adr/README.md) records
+> the decisions. The [free-fall example](examples/free-fall.md) is implemented;
+> the general task runner and sensors remain planned.
 
 ## Design objective
 
@@ -18,8 +17,10 @@ independence is useful where it protects those experiments. It does not mean tha
 every physical model can run unchanged in every simulator, or that equivalent
 parameter names produce equivalent dynamics.
 
-Python is the proposed application language. Isaac Lab runs the task and Newton
-integrates its dynamics.
+Python is the application language, as confirmed in
+[ADR 004](adr/004-python-application-layer.md). The planned task layer uses Isaac Lab
+with Newton dynamics. The current free-fall example calls Newton directly from the
+kit-less Isaac Lab environment. Its local loop owns all step requests.
 
 ## Component boundaries
 
@@ -118,10 +119,10 @@ collision, inertia or coordinate semantics.
 
 ## One owner of dynamics
 
-For the initial architecture, **one backend owns all mechanically interacting
-entities in a world for the entire episode**. This includes the robot, suspension,
-payload, guides and receiving structure. Static fixtures also belong to that
-backend's collision world.
+[ADR 002](adr/002-single-physics-authority.md) establishes that **one backend owns
+all mechanically interacting entities in a world for the entire episode**. For a
+construction task, this includes the robot, suspension, payload, guides and receiving
+structure. Static fixtures also belong to that backend's collision world.
 
 A controller or wind model may calculate forces that the backend applies. This
 does not create a second dynamics authority. Different physical representations
@@ -226,17 +227,17 @@ justifies their backend-specific requirements.
 
 ## Cameras and rendering
 
-Start with kit-less Newton Warp cameras. A task that needs RTX images can evaluate OVRTX
-under its separate terms. Record camera calibration, axes, frame timestamps and the
-relation between collision and visual geometry. Check observation age before closing a
-control loop around images.
+Rendering remains optional; keep a direct Python path for headless experiments.
+For camera tasks, start with kit-less Newton Warp cameras. Evaluate OVRTX for RTX
+images under its separate terms. Record camera calibration, axes, frame timestamps
+and the relation between collision and visual geometry. Check observation age before
+closing a control loop around images.
 
 ## ROS 2 and other integrations
 
-The core experiment should run through direct Python calls. The optional Isaac Sim ROS 2
-bridge
-can translate commands and observations, publish transforms and simulated time,
-and expose reset/episode information. ROS callbacks enqueue requests; they never
+The core experiment should run through direct Python calls. The optional Isaac Sim
+ROS 2 bridge can translate commands and observations, publish transforms and simulated
+time, and expose reset/episode information. ROS callbacks enqueue requests; they never
 advance physics themselves.
 
 ROS 2's
@@ -275,7 +276,6 @@ experiments in which they are used.
 Implement the smallest vertical example first. Add architecture only when the
 next experiment needs it, while preserving the ownership and data boundaries
 above.
-
 
 ## Editing the diagrams
 

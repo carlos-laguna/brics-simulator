@@ -4,8 +4,8 @@ BRICS means **Building Robotics Intelligence & Construction Simulator**.
 It is an open-source construction robotics project, currently focused on
 simulation of suspended-load handling and placement.
 
-> **Implementation status:** BRICS has an importable Python package. The first planned
-> task is a headless free-fall check in Isaac Lab with Newton.
+> **Implementation status:** BRICS runs a headless Newton free-fall example in kit-less
+> Isaac Lab. The GPU tests check two time steps.
 
 ## Read in this order
 
@@ -14,6 +14,7 @@ simulation of suspended-load handling and placement.
 | [Project scope](project-scope.md) | What does the platform serve first, and how can its scope grow? |
 | [Architecture](architecture.md) | Who owns physics, time, observations and integration boundaries? |
 | [Validation and limitations](validation.md) | What evidence supports a result, and what can the simulator not establish? |
+| [Free-fall reference example](examples/free-fall.md) | What does the first working example do and how is it verified? |
 | [Platform roadmap](roadmap.md) | What should we build next, and what must wait? |
 | [Architecture decisions](adr/README.md) | Which choices have been made and which are still open? |
 | [References](references.md) | Which external documents and research informed this plan? |
@@ -28,6 +29,11 @@ design without duplicating their setup commands.
   evidence that a capability exists.
 - **Planned** describes the current intended implementation, subject to review.
 - **Proposed** is the status of a decision awaiting the team's agreement.
+- **Accepted** records an agreed technical direction, even if some implementation
+  work is still planned.
+- **Rejected** records a proposal that was not selected. Check the stated reason;
+  related principles may still apply.
+- **Superseded** records a formerly accepted decision replaced by another ADR.
 - **Deferred** means deliberately outside the immediate implementation scope.
 
 Accepting an ADR records agreement with a direction; it does not change the

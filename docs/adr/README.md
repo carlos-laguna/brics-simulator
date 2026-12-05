@@ -6,33 +6,35 @@ the [project scope](../project-scope.md) defines the problem it should serve.
 
 ## Register
 
-The platform review concluded on 19/11/2026. The physics ownership and Python proposals
-remain open.
+The platform review concluded on 2026-11-19. The implementation review on 2026-12-05
+confirmed the physics ownership and Python decisions already followed by the code.
 
-| Record | Proposal | Status |
+| Record | Decision | Status |
 |---|---|---|
-| [001](001-mujoco-and-bounded-backend-portability.md) | Start with MuJoCo and bounded backend portability | Rejected |
-| [002](002-single-physics-authority.md) | Give one backend ownership of coupled physics and one runner ownership of advancement | Proposed |
-| [003](003-optional-rendering-and-middleware.md) | Keep Unreal rendering and robotics middleware optional | Rejected |
-| [004](004-python-application-layer.md) | Use Python for the application layer and native libraries for simulation | Proposed |
-| [005](005-isaac-lab-and-newton.md) | Isaac Lab with Newton and task-specific Isaac Sim sensors | Accepted |
+| [001](001-mujoco-and-bounded-backend-portability.md) | Start with native MuJoCo | Rejected |
+| [002](002-single-physics-authority.md) | Give one backend ownership of physics and one runner ownership of stepping | Accepted |
+| [003](003-optional-rendering-and-middleware.md) | Use Unreal for rendering and sensors | Rejected |
+| [004](004-python-application-layer.md) | Use Python for the application layer | Accepted |
+| [005](005-isaac-lab-and-newton.md) | Start with kit-less Isaac Lab and Newton | Accepted |
 
 [Read the platform decision brief](platform-decision-brief.md).
 
 ## Lifecycle
 
-Use the [short template](template.md). Number new records using the next unused
-three-digit identifier. Do not reuse an identifier or renumber existing records
-to make a newly added set consecutive.
+Use the [short template](template.md), with one specific choice per title and a few
+paragraphs explaining its reason and consequences. Use the next unused three-digit
+identifier; keep existing identifiers and file paths when clarifying their wording.
 
-Discuss proposals with the team before marking them **Accepted**. A proposal can
-also become **Rejected** or **Deferred**. Add a dated outcome and a link to the
-issue, pull request or meeting note that records the discussion.
+New records are **Proposed** until agreed, then **Accepted**, **Rejected** or
+**Deferred**. Use ISO dates (`YYYY-MM-DD`) for status changes. When confirming an
+existing implementation choice, record the review date and link its evidence.
+Acceptance records agreement; implemented capabilities need their own code and checks.
 
-Preserve an accepted decision when replacing it: mark it **Superseded** and link
-both records. Correct small factual mistakes in place; use a new ADR for a
-substantive reversal. Keep records concise and link detailed design and evidence.
+Use **Superseded** when replacing a previously accepted decision, linking both
+records. Rejected proposals remain historical records. Explain which choice was
+rejected and which principles still apply. Clarifications can shorten wording while
+preserving the original choice and outcome; a substantive reversal needs a new ADR.
 
-Routine conventions belong in CONTRIBUTING.md. New implementation details do
-not each need an ADR. Changes to physics ownership, portability promises,
-required proprietary dependencies or the application implementation language do.
+Keep detailed contracts in the architecture guide, setup commands in the README
+and contribution guide, and verification evidence beside the example. Link them
+from ADRs instead of copying them.

@@ -1,9 +1,11 @@
 # References and evidence
 
 External documentation supports specific API or product facts. The architecture
-and platform roadmap are BRICS proposals, not recommendations endorsed by the
-projects linked below. Reference pages were checked on **5 November 2026**;
-moving documentation URLs may change. Record exact installed versions in each
+and platform roadmap describe BRICS decisions and plans, not recommendations endorsed
+by the projects linked below. The original reference list dates from
+**5 November 2026**.
+The Newton and container references below were checked on **5 December 2026**.
+Moving documentation URLs may change. Record exact installed versions in each
 experiment, and consult the matching documentation when implementing a feature.
 
 ## SwingRL
@@ -28,7 +30,21 @@ establishing the applicable permissions.
 The [decision brief](adr/platform-decision-brief.md) links the Isaac Lab, Newton and
 Isaac Sim sources alongside the alternatives reviewed.
 
+## Newton and the container workflow
+
+- [Newton 1.6.1 state reference](https://newton-physics.github.io/newton/1.6.1/api/_generated/newton.State.html)
+  describes rigid-body transforms, velocity ordering and state buffers.
+- [Isaac Lab installation](https://docs.nvidia.com/isaaclab/3.0/isaac-lab/installation)
+  describes the native and container environments and the kit-less image.
+- [Docker Compose profiles](https://docs.docker.com/compose/how-tos/profiles/)
+  explains why explicitly targeting the Isaac service activates its profile.
+
+The [free-fall reference](examples/free-fall.md) records the versions and numerical
+checks used by BRICS. The current example calls Newton directly.
+
 ## MuJoCo
+
+These references support the historical proposal and later backend comparisons.
 
 - [Modeling](https://mujoco.readthedocs.io/en/stable/modeling.html): native MJCF,
   model structure and supported import formats. Support for URDF does not make

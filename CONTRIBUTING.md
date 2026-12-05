@@ -28,6 +28,103 @@ Squash-merge completed pull requests and delete their branches.
 Commit messages should describe the change clearly; Conventional Commits
 are not required.
 
+## Coding standards
+
+Keep conventions close to the code they describe. Use the rules below and document
+shared quantities beside their API or data type. A register of every variable would
+duplicate the code. Add a small glossary or schema when several components share
+domain terms, observation fields or metrics that need a common definition.
+
+### Names and physical quantities
+
+Follow [PEP 8 naming conventions](https://peps.python.org/pep-0008/#naming-conventions).
+
+| Kind | Convention | Example |
+| --- | --- | --- |
+| Modules, functions, parameters and variables | `snake_case` | `free_fall`, `simulate_free_fall` |
+| Classes | `CapWords` | `FreeFallSample` |
+| Constants | `UPPER_SNAKE_CASE` | `DEFAULT_TIME_STEP_S` |
+| Internal helpers | Leading underscore | `_build_model` |
+| Booleans | A clear condition or choice | `has_contact`, `is_valid`, `should_record` |
+
+Prefer descriptive names and consistent domain terms. Use plural names for collections,
+such as `samples`, and distinguish counts from indices, such as `steps` and
+`step_index`. Keep external library names unchanged at their API boundary.
+
+Use SI units internally and radians for angles. Include unit suffixes in public
+parameters, result fields and numeric configuration fields that represent physical
+quantities. Use the same names in exported records where practical.
+
+| Quantity | Examples |
+| --- | --- |
+| Time | `time_s`, `time_step_s` |
+| Length or position | `height_m`, `position_world_m` |
+| Linear motion | `velocity_z_m_s`, `gravity_z_m_s2` |
+| Rotation | `angle_rad`, `angular_velocity_rad_s` |
+| Mass, force and torque | `mass_kg`, `force_world_n`, `torque_body_n_m` |
+| Counts or dimensionless values | `steps`, `step_index`, `friction_coefficient` |
+
+These are identifier suffixes: `_m_s` means metres per second, `_m_s2` means metres
+per second squared, and `_n_m` means newton metres. Counts and dimensionless values
+need no unit suffix; document whether a value is a fraction, percentage or ratio.
+
+Place an optional axis and frame before the unit: `velocity_z_world_m_s` is the
+world-Z component. A shared frame can instead be stated once in the containing
+type's docstring, as for `FreeFallSample`. Document sign conventions, origins and
+the point a velocity or torque refers to. For arrays, also document shape, component
+order and any required dtype or device. Follow the
+[coordinate contract](docs/architecture.md#coordinates-and-assets) for poses.
+
+Short local names are acceptable in a small calculation when the quantities and
+units are already clear. The existing test's `expected_height` is such a case.
+Convert external units explicitly at input/output boundaries and test conversions.
+Names and `float` annotations do not enforce units or physical validity.
+
+### Types, interfaces and failures
+
+Annotate function parameters, returns and data fields, including tests and fixtures.
+Use `-> None` for functions that return no value. Let inference handle obvious local
+variables. Keep type suppressions narrow and explain intentional exceptions, such
+as passing an invalid type in a validation test.
+
+Keep simulator objects inside the implementation and return documented application
+data. Group modules by purpose and extract shared helpers when working uses establish
+what should be shared. Load optional simulator dependencies at the runtime boundary
+so ordinary package imports and host checks remain usable.
+
+Validate inputs at public boundaries. Report invalid values and numerical failures
+with useful exceptions; preserve unexpected backend failures. Use runtime checks for
+these contracts and assertions for test expectations. State whether returned data is
+copied or shared, and whether callers may modify it.
+
+### Docstrings and comments
+
+Give modules and public classes and functions concise docstrings following
+[PEP 257](https://peps.python.org/pep-0257/). Start with a summary, then explain the
+contract where needed: units and frames, initial state, output meaning, side effects
+and expected errors. Use `Args:`, `Returns:` and `Raises:` sections when they add
+information; type annotations already describe types. Keep detailed derivations and
+usage guides in the documentation and link them where useful.
+
+Test functions need descriptive behaviour names, such as
+`test_free_fall_with_zero_steps_returns_initial_state`. A separate docstring is
+optional. Add comments or a docstring for non-obvious assumptions, reference equations,
+regressions and tolerance choices. Avoid repeating the test name or narrating each
+statement. Parametrise variations of the same behaviour with meaningful case IDs;
+use fixtures for reusable setup or cleanup when that improves clarity.
+
+### Formatting and automated checks
+
+Use Ruff for Python formatting, with its current 88-character target, and write
+comments and documentation in UK English. CI runs `ruff format --check`, `ruff check`
+and host pytest. Ruff checks its enabled lint rules; it does not verify physical units
+or replace a static type checker. See the
+[Ruff rule-selection guide](https://docs.astral.sh/ruff/linter/#rule-selection).
+
+VS Code currently enables basic Python type analysis. A dedicated static type-checking
+command and CI step have not yet been configured. Review these conventions in PRs,
+and introduce additional automated rules through a focused tooling change.
+
 ## Testing and development
 
 Use test-driven development for well-defined application behaviour:
@@ -50,6 +147,13 @@ Keep unit tests for simulator-independent logic free of simulator and GPU
 requirements. Separate simulator integration tests and document their
 environment requirements. Tests of simulated physics should exercise the
 actual physics engine.
+
+Use `pytest` in the activated project environment, or `uv run --no-sync pytest`.
+The default host run skips GPU tests with a reason in the summary. Use the
+[GPU workflow](README.md#run-the-free-fall-check-on-an-nvidia-gpu) to execute them.
+Keep simulator imports inside GPU test functions or fixtures so collection works on
+the host. The Isaac Compose service enables GPU tests through `BRICS_RUN_GPU_TESTS=1`.
+Once enabled, dependency and device errors must fail the test run.
 
 For numerical and physics checks, document the reference result, physical
 assumptions, units and tolerance. Use analytic solutions, conservation laws
@@ -74,8 +178,9 @@ The reference development environment uses Python 3.12. Keep
 `.python-version`, Docker configuration and CI consistent with the
 interpreter versions the project tests.
 
-The `dev` group contains development tools and `docs` contains documentation tools. GPU
-simulation will have its own tested environment.
+The `dev` group contains development tools and `docs` contains documentation tools.
+Use the [GPU test launcher](README.md#run-the-free-fall-check-on-an-nvidia-gpu)
+for simulator tests. Mark them with `pytest.mark.gpu` so the launcher can select them.
 
 Keep the [setup instructions](README.md#getting-started) up to date when
 changing these groups or the development workflow.
@@ -84,12 +189,13 @@ For Docker changes, check the Compose configuration, build the image and
 run its import check:
 
 ```bash
-docker compose config --quiet
+docker compose --profile isaac config --quiet
 docker compose build brics-dev
 docker compose run --rm -T brics-dev
 ```
 
-A successful build alone does not verify the image's runtime command.
+The configuration check explicitly includes the optional Isaac service without
+starting it. A successful build alone does not verify the image's runtime command.
 Keep both build and runtime checks in CI.
 
 Base-image updates should be deliberate. For recorded research baselines,
@@ -114,17 +220,13 @@ backend portability promises or research language belong in an ADR. Keep
 branch names, formatting conventions and ordinary tooling instructions here.
 
 Name records `NNN-short-title.md`, using the next unused number from `001`.
-Never reuse or overwrite an existing numbered record. New records begin
-as **Proposed** and are discussed with the team before becoming **Accepted**.
-Proposals may also be **Rejected** or **Deferred**.
+Keep them concise: name the specific choice, explain why, and link detailed design
+and evidence. Follow the [ADR lifecycle](docs/adr/README.md#lifecycle) for agreement,
+status changes and historical records. Link relevant ADRs from implementation PRs.
 
-When an accepted decision is replaced, preserve it as **Superseded** and link
-to the new record. Link relevant ADRs from implementation pull requests.
-
-Accepting a proposal records agreement; it does not mean the capability has
-been implemented. Update the [architecture guide](docs/architecture.md) when
-an agreed design changes, and update the README's capability status only when
-the corresponding implementation and checks exist.
+Update the [architecture guide](docs/architecture.md) when an agreed design changes.
+Acceptance records a decision; update capability claims only when the corresponding
+implementation and checks exist.
 
 ## Documentation
 

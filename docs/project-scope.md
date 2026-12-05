@@ -1,7 +1,7 @@
 # Project scope
 
-> **Status:** proposed platform scope. The development environment is established;
-> the simulation capabilities and integrations below remain planned.
+> **Status:** proposed platform scope. The development environment and free-fall
+> reference example are implemented. The construction scenarios below are planned.
 
 ## Purpose
 

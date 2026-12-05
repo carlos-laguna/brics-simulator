@@ -1,45 +1,30 @@
 # 004: Use Python for the application layer
 
-- **Status:** Proposed
-- **Date:** 11-05-2026
+**Status:** Accepted on 2026-12-05, confirming the existing Python package and
+[free-fall interface](../examples/free-fall.md#python-interface).
 
 ## Context
 
-BRICS needs an accessible development interface for scenario configuration,
-simulation control, data collection and evaluation. The existing package and
-tooling use Python, and the first backend exposes native Python bindings.
-Supporting contributors and integrations matters alongside runtime performance.
+BRICS needs accessible configuration, experiment control and result handling.
+The selected simulation libraries expose Python APIs, and the project already
+uses Python for its package, tests and development tools.
 
-## Proposal
+## Decision
 
-Use typed Python for configuration, orchestration, observations, measurements,
-recording and command-line entry points. Delegate dynamics to the native
-simulator through its supported bindings. Keep external controllers and learning
-systems behind documented data interfaces rather than selecting a required
-learning framework for the platform core.
+Use typed Python for application code and delegate physics to the simulation
+libraries. Keep engine objects inside the simulation implementation and expose
+documented inputs and ordinary result data to callers.
 
-Keep uv, pytest, Ruff and MkDocs, with the tested Python 3.12 development
-environment initially. Add dependencies for implemented capabilities. Profile
-representative workloads before proposing a native extension, and keep any
-such extension narrow and behaviourally tested.
+Python fits the current contributor workflow. A C++ or Rust application layer
+would add binding and development work without a demonstrated requirement.
 
-## Alternatives considered
+## Consequences
 
-- **Rust throughout:** useful language guarantees, with additional binding,
-  contributor-onboarding and integration work before meeting current needs.
-- **C++ throughout:** closer to some engine APIs, with greater complexity for
-  configuration and experiment-facing code.
+Type annotations, input validation and tests remain necessary. Profile representative
+workloads before moving a component to native code; data transfers and Python loops
+can still limit performance. Optional integrations may use another language where
+their APIs require it.
 
-## Consequences and review
-
-Python does not provide Rust's compile-time ownership guarantees. Type hints,
-validation, focused tests and clear state ownership remain necessary. Native
-physics execution does not eliminate Python callback or data-copying overhead.
-
-Revisit a component when profiling demonstrates a relevant bottleneck and a
-measurable benefit from another implementation. Review language/version changes
-against supported dependencies, contributors and CI. The platform does not
-require every optional integration to be implemented in Python.
-
-See the [roadmap](../roadmap.md) and the
-[platform decision](005-isaac-lab-and-newton.md).
+The example already follows this boundary. General configuration, recording and
+installed CLI support remain [roadmap work](../roadmap.md). Supported Python versions
+and tool commands belong in the package metadata and contribution guide.

@@ -12,12 +12,13 @@ nav:
   - Project scope: project-scope.md
   - Architecture: architecture.md
   - Validation and limitations: validation.md
+  - Free-fall example: examples/free-fall.md
   - Platform roadmap: roadmap.md
   - Decisions:
       - Register: adr/README.md
-      - MuJoCo and portability: adr/001-mujoco-and-bounded-backend-portability.md
+      - Native MuJoCo first: adr/001-mujoco-and-bounded-backend-portability.md
       - Physics authority: adr/002-single-physics-authority.md
-      - Rendering and middleware: adr/003-optional-rendering-and-middleware.md
+      - Unreal rendering and sensors: adr/003-optional-rendering-and-middleware.md
       - Python application layer: adr/004-python-application-layer.md
       - Isaac Lab and Newton: adr/005-isaac-lab-and-newton.md
       - Platform decision brief: adr/platform-decision-brief.md

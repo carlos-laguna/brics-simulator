@@ -23,3 +23,7 @@ dev = [
 docs = [
     "mkdocs>=1.6.1",
 ]
+
+[tool.pytest.ini_options]
+addopts = ["-rs", "--strict-markers"]
+markers = ["gpu: requires the simulation environment and a CUDA-capable GPU"]

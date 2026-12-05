@@ -2,3 +2,16 @@ services:
   brics-dev:
     build: .
     image: brics:dev
+  brics-isaac-lab:
+    profiles: ["isaac"]
+    image: nvcr.io/nvidia/isaac-lab@sha256:d47169952b55effb46dba8f79761d381532b521561ecba38a3019adc7648884b
+    gpus: all
+    working_dir: /workspace/brics
+    environment:
+      PYTHONPATH: /workspace/brics/src
+      BRICS_RUN_GPU_TESTS: "1"
+      # Keep direct pytest runs compatible with the read-only source mount.
+      PYTEST_ADDOPTS: "-p no:cacheprovider"
+    volumes:
+      - .:/workspace/brics:ro
+      - ./outputs:/workspace/brics/outputs
