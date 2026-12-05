@@ -12,6 +12,7 @@ nav:
   - Project scope: project-scope.md
   - Architecture: architecture.md
   - Validation and limitations: validation.md
+  - Free-fall example: examples/free-fall.md
   - Platform roadmap: roadmap.md
   - Decisions:
       - Register: adr/README.md
