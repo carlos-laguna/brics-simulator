@@ -5,6 +5,14 @@ import pytest
 
 @pytest.mark.gpu
 @pytest.mark.parametrize(
+    "initial_velocity_z_m_s",
+    [
+        pytest.param(0.0, id="released-from-rest"),
+        pytest.param(2.0, id="initially-rising"),
+        pytest.param(-2.0, id="initially-falling"),
+    ],
+)
+@pytest.mark.parametrize(
     ("time_step_s", "steps"),
     [
         # Each row runs the same test for 0.40 s. The ID labels one step in ms.
@@ -12,12 +20,14 @@ import pytest
         pytest.param(0.005, 80, id="5ms"),
     ],
 )
-def test_free_fall_matches_semi_implicit_euler(time_step_s: float, steps: int) -> None:
-    # Import at execution time so CPU-only environments can collect and deselect this test.
+def test_free_fall_matches_semi_implicit_euler(
+    time_step_s: float, steps: int, initial_velocity_z_m_s: float
+) -> None:
+    # The decorators combine three initial velocities with two step sizes. The
+    # non-zero cases catch a solver initialisation that accidentally drops v0.
     from brics.examples.free_fall import simulate_free_fall
 
     initial_height_m = 1.0
-    initial_velocity_z_m_s = 0.0  # Released from rest.
     gravity_z_m_s2 = -9.81
     samples = simulate_free_fall(
         initial_height_m=initial_height_m,
@@ -52,4 +62,39 @@ def test_free_fall_matches_semi_implicit_euler(time_step_s: float, steps: int) -
         assert sample.height_m == pytest.approx(expected_height, abs=1e-5, rel=0)
         assert sample.velocity_z_m_s == pytest.approx(
             expected_velocity, abs=1e-5, rel=0
+        )
+
+
+@pytest.mark.gpu
+def test_free_fall_with_zero_steps_returns_initial_state() -> None:
+    from brics.examples.free_fall import FreeFallSample, simulate_free_fall
+
+    samples = simulate_free_fall(
+        initial_height_m=2.5,
+        initial_velocity_z_m_s=-1.5,
+        gravity_z_m_s2=-9.81,
+        time_step_s=0.01,
+        steps=0,
+        device="cuda:0",
+    )
+
+    # These initial values are exactly representable in float32. Exact equality
+    # checks that setup preserved them and the function returned just one sample.
+    assert samples == [FreeFallSample(time_s=0.0, height_m=2.5, velocity_z_m_s=-1.5)]
+
+
+@pytest.mark.gpu
+def test_free_fall_rejects_non_finite_solver_output() -> None:
+    from brics.examples.free_fall import simulate_free_fall
+
+    # This finite input passes validation but overflows float32 position updates.
+    # The failure must reach the caller before an invalid trajectory is returned.
+    with pytest.raises(RuntimeError, match="Non-finite free-fall state"):
+        simulate_free_fall(
+            initial_height_m=1.0,
+            initial_velocity_z_m_s=0.0,
+            gravity_z_m_s2=-9.81,
+            time_step_s=1e20,
+            steps=1,
+            device="cuda:0",
         )
