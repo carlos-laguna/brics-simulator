@@ -51,6 +51,13 @@ requirements. Separate simulator integration tests and document their
 environment requirements. Tests of simulated physics should exercise the
 actual physics engine.
 
+Use `pytest` in the activated project environment, or `uv run --no-sync pytest`.
+The default host run skips GPU tests with a reason in the summary. Use the
+[GPU workflow](README.md#run-the-free-fall-check-on-an-nvidia-gpu) to execute them.
+Keep simulator imports inside GPU test functions or fixtures so collection works on
+the host. The Isaac Compose service enables GPU tests through `BRICS_RUN_GPU_TESTS=1`.
+Once enabled, dependency and device errors must fail the test run.
+
 For numerical and physics checks, document the reference result, physical
 assumptions, units and tolerance. Use analytic solutions, conservation laws
 or independently established reference cases where appropriate.
@@ -74,8 +81,9 @@ The reference development environment uses Python 3.12. Keep
 `.python-version`, Docker configuration and CI consistent with the
 interpreter versions the project tests.
 
-The `dev` group contains development tools and `docs` contains documentation tools. GPU
-simulation will have its own tested environment.
+The `dev` group contains development tools and `docs` contains documentation tools.
+Use the [GPU test launcher](README.md#run-the-free-fall-check-on-an-nvidia-gpu)
+for simulator tests. Mark them with `pytest.mark.gpu` so the launcher can select them.
 
 Keep the [setup instructions](README.md#getting-started) up to date when
 changing these groups or the development workflow.
@@ -84,12 +92,13 @@ For Docker changes, check the Compose configuration, build the image and
 run its import check:
 
 ```bash
-docker compose config --quiet
+docker compose --profile isaac config --quiet
 docker compose build brics-dev
 docker compose run --rm -T brics-dev
 ```
 
-A successful build alone does not verify the image's runtime command.
+The configuration check explicitly includes the optional Isaac service without
+starting it. A successful build alone does not verify the image's runtime command.
 Keep both build and runtime checks in CI.
 
 Base-image updates should be deliberate. For recorded research baselines,
