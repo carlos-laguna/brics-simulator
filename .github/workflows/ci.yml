@@ -20,7 +20,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Validate Compose configuration
-        run: docker compose config --quiet
+        run: docker compose --profile isaac config --quiet
 
       - name: Install uv
         uses: astral-sh/setup-uv@v6
@@ -40,6 +40,9 @@ jobs:
       - name: Check package import
         run: uv run --no-sync python -c "import brics; print(brics.__file__)"
 
+      - name: Run tests in the host environment
+        run: uv run --no-sync pytest
+
       - name: Build documentation
         run: uv run --no-sync mkdocs build --strict
 
@@ -51,15 +54,20 @@ jobs:
         run: |
           uv venv --python 3.12 wheel-check
           uv pip install --python wheel-check/bin/python "$GITHUB_WORKSPACE"/dist/*.whl
+          # Run outside the checkout. -I also ignores PYTHONPATH and user packages.
           wheel-check/bin/python -I - <<'PY'
           from pathlib import Path
           import sysconfig
 
           import brics
+          import brics.examples.free_fall as free_fall
 
-          package = Path(brics.__file__).resolve()
-          print(package)
-          assert package.is_relative_to(Path(sysconfig.get_path("purelib")).resolve())
+          installed_directory = Path(sysconfig.get_path("purelib")).resolve()
+          # Both imports must come from the wheel installed in this fresh environment.
+          for module in (brics, free_fall):
+              module_path = Path(module.__file__).resolve()
+              print(module_path)
+              assert module_path.is_relative_to(installed_directory)
           PY
 
       - name: Build and run the development container
