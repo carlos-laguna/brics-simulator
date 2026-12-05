@@ -1,36 +1,32 @@
-# 005: Build the first tasks with Isaac Lab and Newton
+# 005: Start with kit-less Isaac Lab and Newton
 
-**Accepted on 19/11/2026.**
+**Status:** Accepted on 2026-11-19.
 
-Build the first BRICS task in Isaac Lab 3.0 with Newton physics, using the kit-less
-installation. Isaac Lab brings robot control, sensors and parallel training into the
-same task environment. Newton supplies dynamics. Start with a headless free-fall check,
-then model a suspended rigid load and test its motion against the reference cases.
+## Context
 
-Use kit-less cameras, ray-cast LiDAR, contact sensors or IMUs where they meet the task
-requirements. Add full Isaac Sim 6.2 for tasks that need material-dependent RTX LiDAR,
-radar or the ROS 2 bridge. Label those tasks and record their hardware and software
-requirements. Contributors install NVIDIA software separately.
+BRICS needs a manageable path from small physics checks to suspended-load tasks,
+sensors and parallel training. The [platform decision brief](platform-decision-brief.md)
+records the alternatives, hardware constraints and distribution considerations.
 
-Keep BRICS scenarios, commands, observations and metrics independent of engine objects.
-Record the solver, time step, asset versions and approximations for each run. Newton’s
-MJWarp solver supports simple tension-only slings. Test slack and taut behaviour before
-using it for placement. Cable contact and experimental soil models need separate
-validation.
+## Decision
 
-GPU access is a cost of this choice. Revisit native MuJoCo for CPU access or an
-independent cross-check, and Chrono for specialist mechanics. Consider Blender and
-Bonsai when importing IFC, Unreal when a task needs its scenery, and captured sites when
-a camera task warrants them.
+Use kit-less Isaac Lab with Newton as the initial simulation environment. Start
+with headless reference cases, then introduce the Isaac Lab task layer. Add sensors
+when a task needs them, using full Isaac Sim for capabilities such as RTX LiDAR or
+its ROS 2 bridge.
 
-The [platform decision brief](platform-decision-brief.md) compares alternatives and
-records the licensing and hardware constraints. This decision replaces the
-[MuJoCo proposal](001-mujoco-and-bounded-backend-portability.md) and the
-[Unreal integration proposal](003-optional-rendering-and-middleware.md).
+This selects a shared environment for those later capabilities in place of the
+[native MuJoCo first](001-mujoco-and-bounded-backend-portability.md) and
+[Unreal rendering](003-optional-rendering-and-middleware.md) proposals. Preserve
+plain application inputs and results, and obtain NVIDIA software separately.
 
-## Implementation note, 5 December 2026
+## Consequences
 
-The [free-fall reference](../examples/free-fall.md) uses Newton's semi-implicit Euler
-solver directly inside the kit-less Isaac Lab environment. It establishes stepping
-and sampling before introducing the Isaac Lab task layer. MJWarp suspension tests
-will follow when that solver is used for a suspended-load example.
+The verified runtime needs an NVIDIA GPU. Pin tested dependencies and document
+each task's requirements. Every new solver, contact model or sensor needs its own
+reference checks. Other engines remain options for specific unsupported needs.
+
+As checked on 2026-12-05, the [free-fall example](../examples/free-fall.md) calls
+Newton's semi-implicit Euler solver directly inside the Isaac Lab image. The task
+layer, MJWarp suspension model and sensor integrations remain future work. Keep
+exact runtime versions and test results in the example guide.

@@ -1,55 +1,28 @@
-# 003: Keep rendering and robotics middleware optional
+# 003: Use Unreal for rendering and sensors
 
-- **Status:** Rejected on 19/11/2026. See [ADR 005](005-isaac-lab-and-newton.md) for the
-  decision and supporting evidence.
-- **Date:** 11-05-2026
+**Status:** Rejected on 2026-11-19 in favour of [ADR 005](005-isaac-lab-and-newton.md).
 
-## Context
+## Original proposal
 
-BRICS may need photorealistic observations and later connections to physical
-robotics systems. These integrations should not prevent CPU-only physics
-tests, headless training or community use of the reference experiments.
+Use Unreal Engine 5 as the planned optional renderer and sensor producer, connected
+to the physics backend through timestamped poses and visual state. Retain direct
+Python execution and add ROS 2 only when needed.
 
-## Proposal
+## Why it was rejected
 
-Keep a direct Python path for running experiments. Add Unreal Engine 5 as an
-optional renderer and sensor producer when a supported use case requires it. Unreal
-receives timestamped poses and visual state; it never owns dynamics or physical
-contacts for the simulated robot, suspension, payload or environment.
+The [platform review](platform-decision-brief.md) favoured Isaac Lab's route from
+physics to sensors and training. The Unreal route would add a separate runtime
+integration, coordinate conversions, image synchronisation and maintenance before
+a task had demonstrated the need for Unreal's scenery.
 
-Start the rendering integration with recorded pose playback and explicit
-coordinate, unit and camera checks. Add synchronised closed-loop image capture
-only after validating capture timestamps and action-to-image alignment.
-Visual quality alone is not sensor validation.
+The rejection concerns Unreal as the planned rendering route. Optional rendering
+and middleware, headless execution and explicit sensor timing remain design
+principles. Unreal may be reconsidered for a task that needs its capabilities.
 
-Connect ROS 2 through an optional command/observation adapter. Publish simulation
-time and configure participating ROS nodes to use it. Define a separate
-completion handshake or scheduling policy for controlled experiments: a clock
-message alone does not establish when an external controller has finished.
-Queue commands at the integration boundary rather than stepping physics in
-callbacks. Handle resets, stale commands and observation delivery explicitly.
+## Consequences
 
-Do not require ROS, Unreal or a message broker in the core package, ordinary
-tests or the first reference example. Add transport and deployment machinery
-only when a working integration requires it.
-
-## Alternatives considered
-
-- **Unreal as the master simulation loop:** couples numerical progression to an
-  integration that the initial reference cases do not require.
-- **ROS as the core API:** makes a middleware installation mandatory for direct
-  Python experiments and changes their execution requirements.
-
-## Consequences and review
-
-Integration work is deferred, not eliminated. Cameras used by a policy must
-participate in a defined simulation schedule even when rendering is optional.
-The Unreal runtime bridge will require a supported runtime mechanism, normally
-small C++/Blueprint components; Epic's editor Python facility is not that bridge.
-
-Unreal is an optional proprietary dependency, so the reference open-source
-physics experiments must remain runnable without it. Record separate asset
-and engine licensing requirements when adding this integration.
-
-See [architecture](../architecture.md) and the
-[integration references](../references.md#rendering-and-robotics-integration).
+Develop headless reference cases first. Add sensors through the selected Isaac
+environment and full Isaac Sim where required by a task. Any integration must follow
+the physics ownership rule in [ADR 002](002-single-physics-authority.md) and the
+[timing and observation contract](../architecture.md#time-commands-and-observations).
+The current GPU simulation baseline does not retain the original CPU-only promise.

@@ -1,8 +1,9 @@
 # References and evidence
 
 External documentation supports specific API or product facts. The architecture
-and platform roadmap are BRICS proposals, not recommendations endorsed by the
-projects linked below. The original reference list dates from **5 November 2026**.
+and platform roadmap describe BRICS decisions and plans, not recommendations endorsed
+by the projects linked below. The original reference list dates from
+**5 November 2026**.
 The Newton and container references below were checked on **5 December 2026**.
 Moving documentation URLs may change. Record exact installed versions in each
 experiment, and consult the matching documentation when implementing a feature.

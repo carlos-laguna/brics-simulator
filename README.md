@@ -42,10 +42,12 @@ deferred capabilities and the boundary between platform and research work.
 - **Bounded backend independence:** keep experiment, command, observation and
   evaluation meanings separate from native engine objects. Preserve explicit
   backend-specific models and solver settings.
-- **One physics authority:** one backend owns the interacting world for each
+- **[One physics authority](docs/adr/002-single-physics-authority.md):**
+  one backend owns the interacting world for each
   episode; one runner coordinates all requests to advance simulation time.
 - **Task-specific sensors:** add full Isaac Sim for RTX LiDAR or ROS 2.
-- **Python application layer:** use Python with native simulation libraries, adding
+- **[Python application layer](docs/adr/004-python-application-layer.md):**
+  use Python with native simulation libraries, adding
   lower-level components only for a demonstrated need.
 
 The platform choice is recorded in [ADR 005](docs/adr/005-isaac-lab-and-newton.md).

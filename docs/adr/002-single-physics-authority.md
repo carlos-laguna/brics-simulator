@@ -1,54 +1,28 @@
-# 002: Use one physics authority per coupled world
+# 002: Give one backend ownership of physics and one runner ownership of stepping
 
-- **Status:** Proposed
-- **Date:** 11-05-2026
+**Status:** Accepted on 2026-12-05, confirming the approach used by the
+[free-fall example](../examples/free-fall.md).
 
 ## Context
 
-Suspension tension, payload motion and placement contact affect one another.
-Independently stepping engines for the rope and load would require a validated
-numerical coupling scheme. Rendering and middleware can also introduce
-unintended timing changes if allowed to advance the simulation.
+Suspension, payload motion and contact interact. Splitting them between independently
+stepped engines would require a validated coupling method. Rendering and middleware
+must also follow a common simulation timeline.
 
-## Proposal
+## Decision
 
-For the initial implementation, assign one dynamics backend to the complete
-mechanically interacting world for the whole episode. It owns the robot, load,
-suspension, fixtures and their physical contacts. Do not switch engines when
-contact begins or split connected parts between engines.
+One backend owns all mechanically interacting bodies and contacts in each world.
+One runner requests fixed-duration physics steps and coordinates control, observation
+and rendering schedules. Controllers and force models supply inputs; renderer and
+ROS callbacks never step physics. Independent worlds may have their own runners.
 
-Allow only the episode runner to request advancement. The backend performs
-the requested fixed-duration physics steps and reports their completed times.
-Physics, control and sensor schedules derive from this common timeline.
-Record their rates independently; a policy frequency is not a physics rate.
+## Consequences
 
-Controllers and external force models may supply commands or forces. They do
-not independently integrate the same body's motion. Renderer and ROS callbacks
-never request physics steps. Separate independent episodes may have their own
-runners and backends.
+This gives clear ownership of state and time. Switching engines during contact or
+coupling engines within one world would require a new decision and validation.
+Fixed stepping alone does not guarantee physical accuracy or identical results
+across machines.
 
-Define the order of command application, stepping, state extraction, sensor
-capture and delivery. Tag records with episode, tick and simulation time. Reset
-all episode-dependent state and pending messages before another episode.
-
-## Alternatives considered
-
-- **Different engines for cable and payload:** requires solving interface forces,
-  energy transfer and stability, beyond the current scope.
-- **Switch engines on impact:** requires transferring hidden solver and contact
-  state; copying pose and velocity alone is insufficient.
-- **Render-driven variable stepping:** makes numerical behaviour depend on
-  rendering workload and hardware.
-
-## Consequences and review
-
-The rule simplifies causal experiments and prevents conflicting physics
-ownership. It limits mixed-engine flexibility by design. A future co-simulation
-proposal would need its own coupling contract and validation evidence.
-
-Fixed stepping does not guarantee physical accuracy, determinism across
-platforms or convergence of contact-force peaks. Select step sizes through
-reference tests and convergence studies. Explicitly model latency; wall-clock
-slowness alone must not change simulated observation age.
-
-See [architecture](../architecture.md) and [validation](../validation.md).
+The current free-fall function owns one Newton model and its stepping loop. A general
+episode runner and sensor scheduling remain planned. Their timing and reset rules
+belong in the [architecture](../architecture.md#time-commands-and-observations).

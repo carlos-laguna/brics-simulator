@@ -1,20 +1,18 @@
-# NNN — Decision title
+# NNN: Specific technical choice
 
-- **Status:** Proposed
-- **Date:** YYYY-MM-DD
+**Status:** Proposed on YYYY-MM-DD.
 
 ## Context
 
 What problem are we solving, and what constraints matter?
 
-## Options
-
-What approaches could we take? Briefly explain their main trade-offs.
-
 ## Decision
 
-What approach do we propose or have agreed on, and why?
+What approach do we propose or have agreed on, and why? Briefly state the main
+alternative. For a rejected proposal, explain the original choice and why it was
+rejected, including any principles that still apply.
 
 ## Consequences
 
-What benefits, limitations and follow-up work does this introduce?
+What benefits, limitations and follow-up work does this introduce? Link detailed
+design and implementation evidence. Acceptance does not mean everything is built.

@@ -29,6 +29,11 @@ design without duplicating their setup commands.
   evidence that a capability exists.
 - **Planned** describes the current intended implementation, subject to review.
 - **Proposed** is the status of a decision awaiting the team's agreement.
+- **Accepted** records an agreed technical direction, even if some implementation
+  work is still planned.
+- **Rejected** records a proposal that was not selected. Check the stated reason;
+  related principles may still apply.
+- **Superseded** records a formerly accepted decision replaced by another ADR.
 - **Deferred** means deliberately outside the immediate implementation scope.
 
 Accepting an ADR records agreement with a direction; it does not change the

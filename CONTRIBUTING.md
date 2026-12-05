@@ -123,17 +123,13 @@ backend portability promises or research language belong in an ADR. Keep
 branch names, formatting conventions and ordinary tooling instructions here.
 
 Name records `NNN-short-title.md`, using the next unused number from `001`.
-Never reuse or overwrite an existing numbered record. New records begin
-as **Proposed** and are discussed with the team before becoming **Accepted**.
-Proposals may also be **Rejected** or **Deferred**.
+Keep them concise: name the specific choice, explain why, and link detailed design
+and evidence. Follow the [ADR lifecycle](docs/adr/README.md#lifecycle) for agreement,
+status changes and historical records. Link relevant ADRs from implementation PRs.
 
-When an accepted decision is replaced, preserve it as **Superseded** and link
-to the new record. Link relevant ADRs from implementation pull requests.
-
-Accepting a proposal records agreement; it does not mean the capability has
-been implemented. Update the [architecture guide](docs/architecture.md) when
-an agreed design changes, and update the README's capability status only when
-the corresponding implementation and checks exist.
+Update the [architecture guide](docs/architecture.md) when an agreed design changes.
+Acceptance records a decision; update capability claims only when the corresponding
+implementation and checks exist.
 
 ## Documentation
 
