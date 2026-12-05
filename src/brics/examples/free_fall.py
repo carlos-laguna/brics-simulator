@@ -25,7 +25,14 @@ def simulate_free_fall(
 
     Gravity is signed in world Z. The sphere moves freely without a ground plane.
     A run with zero steps returns its initial state.
+
+    Raises:
+        TypeError: If steps is not an integer, or is a boolean.
+        ValueError: If steps is negative, the time step is non-positive, or a
+            physical input or time step is non-finite.
+        RuntimeError: If the simulator produces a non-finite recorded state.
     """
+    # Validate before loading Newton so input errors can be checked on the host.
     if isinstance(steps, bool) or not isinstance(steps, int):
         raise TypeError("steps must be an integer")
     if steps < 0:
@@ -58,11 +65,13 @@ def simulate_free_fall(
 
     def sample(time_s: float) -> FreeFallSample:
         # Copy scalars out of the state before the solver reuses this buffer.
-        return FreeFallSample(
-            time_s=time_s,
-            height_m=float(current.body_q.numpy()[body, 2]),
-            velocity_z_m_s=float(current.body_qd.numpy()[body, 2]),
-        )
+        height_m = float(current.body_q.numpy()[body, 2])
+        velocity_z_m_s = float(current.body_qd.numpy()[body, 2])
+        # Finite inputs can still overflow the solver's float32 arithmetic.
+        # Fail at the first invalid sample so callers cannot use a partial run.
+        if not all(map(isfinite, (time_s, height_m, velocity_z_m_s))):
+            raise RuntimeError(f"Non-finite free-fall state at time {time_s} s")
+        return FreeFallSample(time_s, height_m, velocity_z_m_s)
 
     samples = [sample(0.0)]
     for step in range(1, steps + 1):
