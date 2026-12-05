@@ -27,3 +27,10 @@ The [platform decision brief](platform-decision-brief.md) compares alternatives 
 records the licensing and hardware constraints. This decision replaces the
 [MuJoCo proposal](001-mujoco-and-bounded-backend-portability.md) and the
 [Unreal integration proposal](003-optional-rendering-and-middleware.md).
+
+## Implementation note, 5 December 2026
+
+The [free-fall reference](../examples/free-fall.md) uses Newton's semi-implicit Euler
+solver directly inside the kit-less Isaac Lab environment. It establishes stepping
+and sampling before introducing the Isaac Lab task layer. MJWarp suspension tests
+will follow when that solver is used for a suspended-load example.

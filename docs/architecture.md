@@ -2,7 +2,7 @@
 
 > **Status: proposed design.** This document describes the intended boundaries of
 > BRICS. It does not imply that these components, interfaces or integrations are
-> implemented. The first planned simulation example is small, headless and based
+> implemented. The first simulation example is small, headless and based
 > on Isaac Lab with Newton. [ADR 005](adr/005-isaac-lab-and-newton.md) records the
 > platform choice.
 
@@ -18,8 +18,9 @@ independence is useful where it protects those experiments. It does not mean tha
 every physical model can run unchanged in every simulator, or that equivalent
 parameter names produce equivalent dynamics.
 
-Python is the proposed application language. Isaac Lab runs the task and Newton
-integrates its dynamics.
+Python is the proposed application language. The planned task layer uses Isaac Lab
+with Newton dynamics. The current free-fall example calls Newton directly from the
+kit-less Isaac Lab environment. Its local loop owns all step requests.
 
 ## Component boundaries
 
@@ -233,10 +234,9 @@ control loop around images.
 
 ## ROS 2 and other integrations
 
-The core experiment should run through direct Python calls. The optional Isaac Sim ROS 2
-bridge
-can translate commands and observations, publish transforms and simulated time,
-and expose reset/episode information. ROS callbacks enqueue requests; they never
+The core experiment should run through direct Python calls. The optional Isaac Sim
+ROS 2 bridge can translate commands and observations, publish transforms and simulated
+time, and expose reset/episode information. ROS callbacks enqueue requests; they never
 advance physics themselves.
 
 ROS 2's

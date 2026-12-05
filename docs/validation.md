@@ -1,7 +1,8 @@
 # Validation and evaluation
 
-**Status:** planned validation policy. No test results, physical accuracy, or supported
-safety envelope are claimed by this document.
+**Status:** platform validation policy. The [free-fall reference](examples/free-fall.md)
+records the completed numerical checks. Construction scenarios will need additional
+model validation and experimental evidence.
 
 The aim is to establish what each model can support scientifically, detect numerical
 artefacts, and compare learned methods fairly. A visually convincing rollout is useful
