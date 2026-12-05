@@ -8,8 +8,8 @@ reusable simulation of suspended-load handling and placement.
 BRICS was initiated by Carlos Laguna Sanchez during his MPhil research at the University
 of Cambridge.
 
-> **Status:** The BRICS Python package is importable. The first simulation task is
-> planned for Isaac Lab 3.0 with Newton physics.
+> **Status:** The headless Newton free-fall example passes its GPU reference tests
+> in the kit-less Isaac Lab environment.
 
 ## Vision
 
@@ -38,8 +38,7 @@ deferred capabilities and the boundary between platform and research work.
 ## Intended architecture
 
 - **Kit-less Isaac Lab with Newton first:** develop a small, verified physics example
-  before a complete
-  suspended-load task.
+  before a complete suspended-load task.
 - **Bounded backend independence:** keep experiment, command, observation and
   evaluation meanings separate from native engine objects. Preserve explicit
   backend-specific models and solver settings.
@@ -93,20 +92,63 @@ uv sync --locked --python 3.12 --group dev --group docs
 uv run --no-sync python -c "import brics; print(brics.__file__)"
 uv run --no-sync ruff check .
 uv run --no-sync ruff format --check .
+uv run --no-sync pytest
 uv run --no-sync mkdocs build --strict
 ```
 
+With the project virtual environment activated, you can also run `pytest` directly.
+The default run checks input validation and skips tests marked `gpu`, printing how
+to run them. GitHub Actions uses this host workflow. The container command below
+runs the physics checks on your GPU.
+
 For the same package import check in Docker, run
 `docker compose run --build --rm brics-dev`.
-The simulator integration is planned. The first GPU milestone will establish
-a tested kit-less environment and record the compatible driver, Python,
-Isaac Lab and Newton versions.
 
-For local GPU work, use NVIDIA's kit-less Isaac Lab container. Each lab obtains the
-image directly from NVIDIA and mounts its BRICS checkout and results directory.
-The BRICS development image serves the CPU package checks. When the first GPU task
-passes, document its launch command and the upstream image digest alongside it.
-See [NVIDIA's container setup](https://docs.nvidia.com/isaaclab/3.0/isaac-lab/installation)
+### Run the free-fall check on an NVIDIA GPU
+
+On a Linux workstation, install a compatible NVIDIA driver, Docker Engine with
+Compose, and the NVIDIA Container Toolkit configured for Docker. Check the host with
+`nvidia-smi`, then check GPU access from a container:
+
+```bash
+docker run --rm --gpus all ubuntu:24.04 nvidia-smi -L
+```
+
+Once both commands list your GPU, run this from the BRICS checkout:
+
+```bash
+./scripts/test-gpu -v
+```
+
+The first run pulls the pinned kit-less Isaac Lab image directly from NVIDIA.
+Docker mounts your source and tests read-only. Save edits on the host and rerun the
+command. The writable `outputs/` directory persists after the container exits.
+The GPU check uses the image's Python and pytest. Once the GPU driver and container
+toolkit are configured, Docker supplies the Python environment for this workflow.
+
+Expect eight passing GPU cases. Six combine the `10ms` and `5ms` step sizes with
+initial velocities of zero, +2 and -2 m/s. Each checks every recorded sample against
+the expected numerical trajectory. The other two check a run with zero steps and
+failure when solver arithmetic produces non-finite output.
+The launcher forwards pytest arguments, so use `./scripts/test-gpu -k 10ms` to run
+the three coarser cases.
+
+This workflow runs the example from the mounted checkout. The
+[free-fall reference guide](docs/examples/free-fall.md) explains the Python API,
+assumptions, tolerances and verified environment. The example lives in
+`brics.examples.free_fall` and uses Newton directly within the Isaac Lab image.
+
+Inside the Isaac Compose service, you can run `python -m pytest` directly, or
+`python -m pytest -m gpu` to select GPU tests. Compose sets `BRICS_RUN_GPU_TESTS=1`
+to enable them and disables pytest's cache for the read-only checkout. Missing
+simulation dependencies, unavailable GPUs and failed assertions cause test failures.
+
+For a native installation with the simulator dependencies and GPU already configured,
+use `BRICS_RUN_GPU_TESTS=1 python -m pytest -m gpu`. The variable enables execution
+of GPU tests in the current environment.
+
+For host setup, see the [NVIDIA Container Toolkit guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+For image contents and terms, see [NVIDIA's container setup](https://docs.nvidia.com/isaaclab/3.0/isaac-lab/installation)
 and the [Isaac Sim licence FAQ](https://docs.isaacsim.omniverse.nvidia.com/6.2.0/common/license-faq.html).
 
 ## Documentation and next steps
@@ -119,8 +161,8 @@ and the [Isaac Sim licence FAQ](https://docs.isaacsim.omniverse.nvidia.com/6.2.0
 - [Architecture decision records](docs/adr/README.md)
 - [References](docs/references.md)
 
-The next task is a headless free-fall experiment with analytic checks and an installed
-CLI.
+The next packaging milestone is a tested native installation and an installed CLI
+for the free-fall example.
 
 ## Contributing
 
