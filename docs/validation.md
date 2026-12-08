@@ -71,6 +71,28 @@ uncertainty, and the research decision being made. Record their rationale before
 the case to compare methods. There is no universal acceptable contact penetration, force
 error, or timestep.
 
+## Camera and perception reference cases
+
+The planned perception milestones need checks alongside the mechanical references:
+
+1. **Asset and camera geometry:** check dimensions, frames, calibration and known
+   landmark projections. Inspect alignment between visual and collision geometry.
+2. **Observation timing:** associate each frame with its simulation state, capture
+   time and delivery time. Check reset behaviour and that rendering preserves the
+   reference dynamics within stated tolerances under the same applied commands.
+3. **Perception estimates:** measure task-relevant errors against separate ground
+   truth across declared poses, lighting and occlusion cases. Record missing and
+   invalid estimates. Keep evaluation cases separate from training and tuning data.
+4. **Perception-driven control:** evaluate successful and unsuccessful placement
+   runs under declared sensing variations. Identify any ground-truth reference
+   controller explicitly and check the observation access of each controller.
+
+Choose error and timing tolerances from the intended task before evaluating it.
+Record camera settings, renderer and asset versions, image outputs and estimator
+versions with the results. A photorealistic image does not establish sensor accuracy
+or transfer to the physical rig; those claims need comparison with real observations
+under documented conditions.
+
 ## Define safety-related measurements precisely
 
 | Measurement | Required definition |

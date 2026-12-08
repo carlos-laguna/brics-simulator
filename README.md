@@ -28,6 +28,11 @@ provide initial requirements and candidate assets. BRICS aims to provide
 reusable scenarios, observations and measurements for different controllers
 and learning systems.
 
+Planned perception workflows will connect simulated camera observations to
+estimates of component and fixture pose, then use those estimates for placement
+control. A bounded photorealistic scene will support this work, with camera and
+perception checks alongside the mechanical reference cases.
+
 Research projects can guide requirements and contribute reusable capabilities.
 Their hypotheses, model architectures and study results are maintained
 separately. BRICS does not depend on any individual thesis or trained model.
@@ -61,7 +66,8 @@ Read the [architecture guide](docs/architecture.md),
   and earthmoving.
 - **Domain-relevant physics:** Rigid-body interactions, wind loading and,
   progressively, deformable terrain and material behaviour.
-- **Perception:** Photorealistic environments and simulated sensor observations.
+- **Perception:** Photorealistic camera scenes, observation pipelines and
+  interfaces for evaluating perception-driven construction tasks.
 - **Industry data:** Import pipelines for BIM, point clouds and other construction
   assets, preserving relevant metadata and coordinate information.
 - **Experimentation:** Configurable scenarios, recorded observations and actions,

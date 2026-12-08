@@ -26,6 +26,11 @@ documented actuation, controlled disturbances, placement contact, timestamped
 observations, and measurements of approach speed, swing and contact events.
 These are intended capabilities, not current implementation claims.
 
+The planned perception path uses rendered camera observations to estimate
+task-relevant quantities, such as component and fixture pose, for placement
+control. BRICS will provide observations, calibration, timing, integration
+interfaces and evaluation data for these pipelines.
+
 Start with a small family of configurations that can be modelled and verified
 credibly. Record missing rig parameters as assumptions. A model inspired by the
 rig described in SwingRL is not automatically a calibrated digital twin.
@@ -37,9 +42,16 @@ rig described in SwingRL is not automatically a calibrated digital twin.
 | One physics backend and small reference cases | Several interchangeable backends |
 | Rigid payload, suspension and receiving fixtures | Arbitrary crane types, winches, sheaves and reeving |
 | Controlled wind forces and moments | Full fluid simulation and automatic shielding prediction |
-| State observations with explicit timing, noise and loss | Complete photorealistic sensor pipelines |
+| State observations with explicit timing, noise and loss; a bounded camera reference scene | Broad photorealistic sensor and training pipelines |
 | A few inspected collision geometries | General BIM and point-cloud import pipelines |
 | Local headless execution and run records | Distributed services, cluster scheduling and exact checkpoints |
+
+The current packaging milestone comes first. A camera investigation can then
+accompany the suspended-load reference scene: one inspected rig or crane asset,
+one component and receiving fixture, and a calibrated camera. Existing articulated
+models are candidate assets, subject to inspection and checks with the selected
+backend. The [roadmap](roadmap.md) separates this scene, a reference perception
+pipeline and perception-driven placement into verifiable stages.
 
 Mixed-engine dynamics within one interacting world are outside the initial
 architecture. Kit-less Isaac Lab is the first target. Add full Isaac Sim when a task
@@ -59,8 +71,8 @@ objectives, ablation plans, study-specific splits and paper results in the
 research project's own documentation. Research code should depend on a recorded
 BRICS release or commit. BRICS must not depend on that research code.
 
-Reusable example controllers and versioned benchmark protocols can belong in
-BRICS when the project explicitly takes responsibility for maintaining them.
+Reusable example estimators, controllers and versioned benchmark protocols can
+belong in BRICS when the project explicitly takes responsibility for maintaining them.
 A benchmark can specify contact metrics, scenario sets and scoring rules; the
 individual study decides which methods to compare and what conclusions follow.
 Version a frozen benchmark instead of changing it to favour an active study.

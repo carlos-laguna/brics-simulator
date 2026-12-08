@@ -7,6 +7,10 @@ simulation of suspended-load handling and placement.
 > **Implementation status:** BRICS runs a headless Newton free-fall example in kit-less
 > Isaac Lab. The GPU tests check two time steps.
 
+The [roadmap](roadmap.md) extends the mechanical reference cases towards
+photorealistic camera scenes, reference perception pipelines and perception-driven
+placement. These capabilities remain planned.
+
 ## Read in this order
 
 | Page | Question it answers |
