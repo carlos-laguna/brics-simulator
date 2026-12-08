@@ -180,7 +180,10 @@ interpreter versions the project tests.
 
 The `dev` group contains development tools and `docs` contains documentation tools.
 Use the [GPU test launcher](README.md#run-the-free-fall-check-on-an-nvidia-gpu)
-for simulator tests. Mark them with `pytest.mark.gpu` so the launcher can select them.
+for the current GPU simulator tests. Mark tests that require a GPU with
+`pytest.mark.gpu` so the launcher can select them. If CPU simulation becomes a
+supported configuration, give it separate integration checks; simulator-independent
+host tests alone do not verify CPU physics execution.
 
 Keep the [setup instructions](README.md#getting-started) up to date when
 changing these groups or the development workflow.

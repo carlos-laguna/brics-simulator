@@ -22,9 +22,16 @@ plain application inputs and results, and obtain NVIDIA software separately.
 
 ## Consequences
 
-The verified runtime needs an NVIDIA GPU. Pin tested dependencies and document
-each task's requirements. Every new solver, contact model or sensor needs its own
-reference checks. Other engines remain options for specific unsupported needs.
+The current verified simulation workflow uses an NVIDIA GPU. Pin tested dependencies
+and document each task's requirements. Every new solver, contact model or sensor
+needs its own reference checks. Other engines remain options for specific
+unsupported needs.
+
+Packaging clarification agreed on 2026-12-08: provide Newton and Warp through one
+optional `newton` extra, with CPU/GPU selection handled separately at runtime.
+The extra remains unimplemented, and CPU execution remains unverified. This preserves
+the selected physics environment; see the
+[dependency and device policy](../architecture.md#dependencies-and-execution-devices).
 
 As checked on 2026-12-05, the [free-fall example](../examples/free-fall.md) calls
 Newton's semi-implicit Euler solver directly inside the Isaac Lab image. The task

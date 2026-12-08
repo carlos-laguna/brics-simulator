@@ -14,6 +14,13 @@
 | Reusable placement scenario | Configurable placement task with observation and metric contracts | Documented assumptions, reset behaviour and successful/unsuccessful reference cases |
 | Optional integrations | Isaac Sim RTX LiDAR or ROS 2 bridge | Demonstrated need and verified timing, transforms and reset behaviour |
 
+The next implementation milestone remains the free-fall packaging work: verify a
+clean native Python 3.12 installation, declare the Newton extra, add a thin
+`brics free-fall` CLI, save a CSV trajectory and parameter/version record, and
+verify installed-wheel execution natively on GPU and in the pinned container.
+Document both setup paths and useful failures for invalid inputs and missing
+dependencies. CPU execution is a separate verification task.
+
 The first application guides priorities. New users and evidence can change
 their order. An image-dependent application may justify an early rendering
 feasibility task while the headless reference cases continue.
@@ -33,8 +40,11 @@ and second engine are not prerequisites for the first supported examples.
 ## Packaging and deployment foundations
 
 Keep the contributor environment small. The current GPU environment is pinned by its
-image digest, with package versions recorded in the free-fall reference. Establish a
-tested native dependency specification in the next packaging milestone. Update the
+image digest, with package versions recorded in the free-fall reference. Implement
+the agreed optional `newton` extra for Newton and Warp in the next packaging milestone.
+Keep dependency installation separate from runtime CPU/GPU selection, following the
+[dependency and device policy](architecture.md#dependencies-and-execution-devices).
+The extra remains unimplemented, and CPU execution remains unverified. Update the
 project metadata, lockfile, Docker, CI and setup documentation together when
 dependencies change. Keep development and documentation tools in their respective
 groups, and keep top-level package imports lightweight.

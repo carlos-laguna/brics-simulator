@@ -22,6 +22,26 @@ Python is the application language, as confirmed in
 with Newton dynamics. The current free-fall example calls Newton directly from the
 kit-less Isaac Lab environment. Its local loop owns all step requests.
 
+## Dependencies and execution devices
+
+The agreed packaging direction is a small base package plus one optional `newton`
+extra containing Newton and Warp. The base package keeps ordinary imports,
+application data and simulator-independent validation usable without the engine.
+Development and documentation tools remain in their respective dependency groups.
+The extra has not yet been declared or verified through a native installation.
+
+An extra selects Python dependencies. Choose the execution device separately at
+runtime, and verify support for each scenario, solver and device combination.
+CPU simulation still needs its engine dependencies. A requested device that is
+unavailable must produce a useful failure rather than silently change the
+experiment. Renderer requirements are also separate from physics device selection.
+
+The current free-fall API accepts a `device` argument and defaults to `cuda:0`.
+The [recorded checks](examples/free-fall.md#verification-record) cover that GPU
+device; CPU execution remains a candidate to verify. This packaging policy does
+not establish CPU support or interchangeable physics backends. Keep engine imports
+at the runtime boundary so the base package remains usable.
+
 ## Component boundaries
 
 ![Planned component boundaries: the episode runner coordinates one physics backend,

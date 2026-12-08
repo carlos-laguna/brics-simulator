@@ -164,7 +164,12 @@ and the [Isaac Sim licence FAQ](https://docs.isaacsim.omniverse.nvidia.com/6.2.0
 - [References](docs/references.md)
 
 The next packaging milestone is a tested native installation and an installed CLI
-for the free-fall example.
+for the free-fall example, with trajectory and run records. The agreed packaging
+direction is one optional `newton` extra containing Newton and Warp; this extra is
+not yet implemented. CPU/GPU selection is a separate runtime choice; support must
+be verified for each scenario and solver. The recorded simulation checks currently
+cover `cuda:0`; CPU execution remains to be verified. See the
+[dependency and device policy](docs/architecture.md#dependencies-and-execution-devices).
 
 ## Contributing
 
