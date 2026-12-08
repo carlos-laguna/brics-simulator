@@ -28,6 +28,11 @@ provide initial requirements and candidate assets. BRICS aims to provide
 reusable scenarios, observations and measurements for different controllers
 and learning systems.
 
+Planned perception workflows will connect simulated camera observations to
+estimates of component and fixture pose, then use those estimates for placement
+control. A bounded photorealistic scene will support this work, with camera and
+perception checks alongside the mechanical reference cases.
+
 Research projects can guide requirements and contribute reusable capabilities.
 Their hypotheses, model architectures and study results are maintained
 separately. BRICS does not depend on any individual thesis or trained model.
@@ -61,7 +66,8 @@ Read the [architecture guide](docs/architecture.md),
   and earthmoving.
 - **Domain-relevant physics:** Rigid-body interactions, wind loading and,
   progressively, deformable terrain and material behaviour.
-- **Perception:** Photorealistic environments and simulated sensor observations.
+- **Perception:** Photorealistic camera scenes, observation pipelines and
+  interfaces for evaluating perception-driven construction tasks.
 - **Industry data:** Import pipelines for BIM, point clouds and other construction
   assets, preserving relevant metadata and coordinate information.
 - **Experimentation:** Configurable scenarios, recorded observations and actions,
@@ -164,7 +170,12 @@ and the [Isaac Sim licence FAQ](https://docs.isaacsim.omniverse.nvidia.com/6.2.0
 - [References](docs/references.md)
 
 The next packaging milestone is a tested native installation and an installed CLI
-for the free-fall example.
+for the free-fall example, with trajectory and run records. The agreed packaging
+direction is one optional `newton` extra containing Newton and Warp; this extra is
+not yet implemented. CPU/GPU selection is a separate runtime choice; support must
+be verified for each scenario and solver. The recorded simulation checks currently
+cover `cuda:0`; CPU execution remains to be verified. See the
+[dependency and device policy](docs/architecture.md#dependencies-and-execution-devices).
 
 ## Contributing
 

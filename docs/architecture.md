@@ -22,6 +22,26 @@ Python is the application language, as confirmed in
 with Newton dynamics. The current free-fall example calls Newton directly from the
 kit-less Isaac Lab environment. Its local loop owns all step requests.
 
+## Dependencies and execution devices
+
+The agreed packaging direction is a small base package plus one optional `newton`
+extra containing Newton and Warp. The base package keeps ordinary imports,
+application data and simulator-independent validation usable without the engine.
+Development and documentation tools remain in their respective dependency groups.
+The extra has not yet been declared or verified through a native installation.
+
+An extra selects Python dependencies. Choose the execution device separately at
+runtime, and verify support for each scenario, solver and device combination.
+CPU simulation still needs its engine dependencies. A requested device that is
+unavailable must produce a useful failure rather than silently change the
+experiment. Renderer requirements are also separate from physics device selection.
+
+The current free-fall API accepts a `device` argument and defaults to `cuda:0`.
+The [recorded checks](examples/free-fall.md#verification-record) cover that GPU
+device; CPU execution remains a candidate to verify. This packaging policy does
+not establish CPU support or interchangeable physics backends. Keep engine imports
+at the runtime boundary so the base package remains usable.
+
 ## Component boundaries
 
 ![Planned component boundaries: the episode runner coordinates one physics backend,
@@ -46,11 +66,19 @@ must be shared.
 
 ## Platform and application boundary
 
-A policy, world model or external robotics controller is a consumer of BRICS.
-It receives declared observations and submits commands. Its training,
-prediction architecture, optimisation and study-specific evaluation remain
-outside the platform core. Example controllers may demonstrate the interface
-without making their implementation a runtime dependency.
+A perception model, policy or world model is a consumer of BRICS. The planned
+camera workflow delivers images and calibration to an estimator, which supplies
+task-relevant quantities to a controller. The controller submits commands through
+the declared action interface. Record the timing and meaning of both observations
+and estimates, including missing or invalid estimates.
+
+BRICS owns the observation contracts, integration interfaces, labels and evaluation
+facilities. Research-specific training, model architectures, optimisation and
+study-specific evaluation remain outside the platform core. Reusable example
+estimators and controllers may demonstrate the interfaces without becoming core
+runtime dependencies. Ground truth is available for declared training targets,
+evaluation and reference controllers; access by a perception-driven controller
+must match its declared observations.
 
 BRICS supplies the physical measurements and task outcomes that applications
 can use. Research code should import a pinned release or recorded commit of
@@ -227,11 +255,22 @@ justifies their backend-specific requirements.
 
 ## Cameras and rendering
 
-Rendering remains optional; keep a direct Python path for headless experiments.
-For camera tasks, start with kit-less Newton Warp cameras. Evaluate OVRTX for RTX
-images under its separate terms. Record camera calibration, axes, frame timestamps
-and the relation between collision and visual geometry. Check observation age before
-closing a control loop around images.
+The planned camera reference scene uses one inspected construction asset,
+component and receiving fixture. It supports photorealistic observations for
+perception and placement experiments. Start with known poses and camera
+projections, then evaluate image-derived estimates before closing the control loop.
+See the [camera and perception checks](validation.md#camera-and-perception-reference-cases).
+
+Rendering remains optional for state-based experiments. Camera-based tasks require
+their declared image outputs even when running headlessly without a viewer window.
+Keep a direct Python execution path. Evaluate kit-less Newton Warp cameras for
+lightweight observations and OVRTX for photorealistic RTX images under its separate
+terms. Verify the selected renderer, assets and runtime versions together.
+
+Record camera calibration, axes, frame timestamps and the relation between collision
+and visual geometry. Check observation age before closing a control loop around
+images. The renderer displays the authoritative physics state; it never advances
+an independent dynamics model for interacting objects.
 
 ## ROS 2 and other integrations
 
@@ -269,7 +308,7 @@ required output must produce an invalid-run outcome, not a successful episode.
 
 The initial system does not promise a universal scene format, live backend
 switching, mixed-engine dynamics, distributed execution, exact checkpointing,
-photorealistic headless training, full ROS integration or real-world safety.
+large-scale photorealistic training, full ROS integration or real-world safety.
 Physical fidelity and sensor realism must be assessed for the specific
 experiments in which they are used.
 

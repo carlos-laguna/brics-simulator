@@ -19,6 +19,11 @@ and state for each call and accepts these arguments.
 | `steps` | Non-negative integer number of physics steps |
 | `device` | Warp device, defaulting to `cuda:0`; the recorded checks use this GPU device |
 
+Device selection is separate from dependency installation. CPU execution would
+still require Newton and Warp, and remains unverified for this example. The planned
+`newton` extra is not yet implemented; see the
+[dependency and device policy](../architecture.md#dependencies-and-execution-devices).
+
 Positive Z points upwards. A positive initial velocity launches the sphere upwards.
 Gravity is normally negative. The sphere has radius 0.1 m, with its centre of mass
 at its geometric centre. The experiment omits ground, contacts and drag. Its height
