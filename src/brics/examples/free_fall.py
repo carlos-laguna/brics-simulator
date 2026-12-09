@@ -1,7 +1,55 @@
 """Headless Newton reference experiment for a rigid body in uniform gravity."""
 
+import re
 from dataclasses import dataclass
 from math import isfinite
+
+
+class SimulationError(RuntimeError):
+    """An expected dependency, device or numerical failure prevented a valid run."""
+
+
+@dataclass(frozen=True, slots=True)
+class FreeFallConfig:
+    """Validated free-fall inputs in SI units and world coordinates (positive Z up).
+
+    Device selection is explicit: ``cpu`` or a CUDA ordinal such as ``cuda:0``.
+    Validation does not import the engine or establish device availability.
+    """
+
+    initial_height_m: float = 1.0
+    initial_velocity_z_m_s: float = 0.0
+    gravity_z_m_s2: float = -9.81
+    time_step_s: float = 0.01
+    steps: int = 40
+    device: str = "cuda:0"
+
+    def __post_init__(self) -> None:
+        if isinstance(self.steps, bool) or not isinstance(self.steps, int):
+            raise TypeError("steps must be an integer")
+        if self.steps < 0:
+            raise ValueError("steps must be non-negative")
+        if not isfinite(self.time_step_s) or self.time_step_s <= 0:
+            raise ValueError("time_step_s must be finite and positive")
+        if not all(
+            map(
+                isfinite,
+                (
+                    self.initial_height_m,
+                    self.initial_velocity_z_m_s,
+                    self.gravity_z_m_s2,
+                ),
+            )
+        ):
+            raise ValueError(
+                "initial height, initial velocity and gravity must be finite"
+            )
+        if not isinstance(self.device, str) or not re.fullmatch(
+            r"cpu|cuda:[0-9]+", self.device
+        ):
+            raise ValueError(
+                "device must be 'cpu' or an explicit CUDA device, e.g. 'cuda:0'"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,23 +78,39 @@ def simulate_free_fall(
         TypeError: If steps is not an integer, or is a boolean.
         ValueError: If steps is negative, the time step is non-positive, or a
             physical input or time step is non-finite.
-        RuntimeError: If the simulator produces a non-finite recorded state.
+        SimulationError: If an engine dependency or requested device is missing,
+            or the simulator produces a non-finite recorded state.
+
+    Unexpected backend errors propagate with their original traceback.
     """
     # Validate before loading Newton so input errors can be checked on the host.
-    if isinstance(steps, bool) or not isinstance(steps, int):
-        raise TypeError("steps must be an integer")
-    if steps < 0:
-        raise ValueError("steps must be non-negative")
-    if not isfinite(time_step_s) or time_step_s <= 0:
-        raise ValueError("time_step_s must be finite and positive")
-    if not all(
-        map(isfinite, (initial_height_m, initial_velocity_z_m_s, gravity_z_m_s2))
-    ):
-        raise ValueError("initial height, initial velocity and gravity must be finite")
+    FreeFallConfig(
+        initial_height_m,
+        initial_velocity_z_m_s,
+        gravity_z_m_s2,
+        time_step_s,
+        steps,
+        device,
+    )
 
-    # The Isaac Lab environment supplies the engine when a simulation is requested.
-    import newton
-    import warp as wp
+    try:
+        import newton
+        import warp as wp
+    except ModuleNotFoundError as error:
+        if error.name not in {"newton", "warp"}:
+            raise
+        raise SimulationError(
+            "Free fall requires Newton and Warp. Install 'brics[newton]' or, "
+            "from the checkout, run 'uv sync --locked --extra newton --group dev'."
+        ) from error
+
+    available_devices = {str(item) for item in wp.get_devices()}
+    if device not in available_devices:
+        raise SimulationError(
+            f"Requested device {device!r} is unavailable. Available devices: "
+            f"{', '.join(sorted(available_devices)) or 'none'}. "
+            "Check GPU access and drivers, or explicitly select another device."
+        )
 
     builder = newton.ModelBuilder(
         up_axis=newton.Axis.Z, gravity=(0.0, 0.0, gravity_z_m_s2)
@@ -70,7 +134,7 @@ def simulate_free_fall(
         # Finite inputs can still overflow the solver's float32 arithmetic.
         # Fail at the first invalid sample so callers cannot use a partial run.
         if not all(map(isfinite, (time_s, height_m, velocity_z_m_s))):
-            raise RuntimeError(f"Non-finite free-fall state at time {time_s} s")
+            raise SimulationError(f"Non-finite free-fall state at time {time_s} s")
         return FreeFallSample(time_s, height_m, velocity_z_m_s)
 
     samples = [sample(0.0)]
