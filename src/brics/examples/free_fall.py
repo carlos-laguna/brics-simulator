@@ -13,8 +13,27 @@ class SimulationError(RuntimeError):
 class FreeFallConfig:
     """Validated free-fall inputs in SI units and world coordinates (positive Z up).
 
-    Device selection is explicit: ``cpu`` or a CUDA ordinal such as ``cuda:0``.
     Validation does not import the engine or establish device availability.
+
+    Attributes:
+        initial_height_m: Initial world-Z position of the sphere's centre in
+            metres. Must be finite; negative heights are allowed.
+        initial_velocity_z_m_s: Finite initial vertical velocity in metres per
+            second. Positive values launch the sphere upwards.
+        gravity_z_m_s2: Finite, signed vertical acceleration in metres per second
+            squared. Negative values accelerate the sphere downwards.
+        time_step_s: Finite, strictly positive duration of each physics step
+            in seconds.
+        steps: Non-negative integer number of physics steps; booleans are
+            rejected. Zero requests only the initial sample.
+        device: Explicit ``cpu`` or ``cuda:N`` device name. The simulator must
+            find this device at runtime; it never silently selects another.
+
+    Raises:
+        TypeError: If steps is not an integer or is a boolean, or a physical
+            input cannot be interpreted as a real number.
+        ValueError: If a numeric input violates the constraints above or the
+            device name has an unsupported format.
     """
 
     initial_height_m: float = 1.0
@@ -54,7 +73,15 @@ class FreeFallConfig:
 
 @dataclass(frozen=True, slots=True)
 class FreeFallSample:
-    """Vertical motion of the sphere's centre in world coordinates (positive Z up)."""
+    """Immutable vertical state of the sphere's centre (world positive Z up).
+
+    Attributes:
+        time_s: Elapsed simulation time in seconds; zero for the initial sample.
+        height_m: World-Z position of the sphere's centre in metres, which may
+            be negative because the example has no ground plane.
+        velocity_z_m_s: Signed vertical velocity in metres per second;
+            positive values indicate upward motion.
+    """
 
     time_s: float
     height_m: float
@@ -72,16 +99,35 @@ def simulate_free_fall(
     """Return the initial sample and one sample per semi-implicit Euler step.
 
     Gravity is signed in world Z. The sphere moves freely without a ground plane.
-    A run with zero steps returns its initial state.
+    Each call creates a fresh model. Unexpected backend errors propagate with
+    their original traceback.
+
+    Args:
+        initial_height_m: Finite initial world-Z position of the sphere's centre
+            in metres. Negative heights are allowed.
+        initial_velocity_z_m_s: Finite initial vertical velocity in metres per
+            second, positive upwards.
+        gravity_z_m_s2: Finite constant vertical acceleration in metres per
+            second squared, normally negative for downward gravity.
+        time_step_s: Finite, strictly positive duration of each step in seconds.
+        steps: Non-negative integer step count, excluding booleans. Zero returns
+            only the initial state.
+        device: Explicit ``cpu`` or ``cuda:N`` device to execute on. A missing
+            device is an error; there is no automatic fallback.
+
+    Returns:
+        A new list of steps + 1 immutable samples, starting at time zero and
+        followed by the state after each completed step. Scalar values are
+        copied out of the engine; callers may modify the list independently.
 
     Raises:
-        TypeError: If steps is not an integer, or is a boolean.
+        TypeError: If steps is not an integer or is a boolean, or a physical
+            input cannot be interpreted as a real number.
         ValueError: If steps is negative, the time step is non-positive, or a
-            physical input or time step is non-finite.
+            physical input or time step is non-finite; also for an unsupported
+            device-name format.
         SimulationError: If an engine dependency or requested device is missing,
             or the simulator produces a non-finite recorded state.
-
-    Unexpected backend errors propagate with their original traceback.
     """
     # Validate before loading Newton so input errors can be checked on the host.
     FreeFallConfig(

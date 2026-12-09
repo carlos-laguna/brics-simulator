@@ -9,10 +9,21 @@ from brics.recording import record_free_fall
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run a command; return 0 on success and 1 on expected runtime or output errors.
+    """Run a BRICS command and report its outcome.
 
-    argparse exits with 2 for invalid arguments and 0 for help. Unexpected backend
-    exceptions retain their traceback. Merely requesting help never loads Newton.
+    Unexpected backend exceptions retain their traceback. Merely requesting help
+    never loads Newton.
+
+    Args:
+        argv: Command-line tokens, excluding the executable name. If None,
+            argparse reads sys.argv[1:].
+
+    Returns:
+        Zero after a completed run, or one after an expected runtime or output
+        error has been reported on stderr.
+
+    Raises:
+        SystemExit: With code zero for help or two for invalid arguments.
     """
     parser = argparse.ArgumentParser(
         prog="brics", description="BRICS reference experiments"

@@ -79,6 +79,13 @@ def record_free_fall(config: FreeFallConfig, output_dir: Path) -> None:
     returned. Existing directories are never reused. Interrupted processes can
     leave a ``running`` record, which must not be interpreted as success.
 
+    Args:
+        config: Validated physical inputs and requested execution device.
+            Dependency and device availability are checked during simulation.
+        output_dir: New directory for the CSV trajectory and JSON run record.
+            Missing parents are created. Relative paths are resolved from the
+            current working directory.
+
     Raises:
         FileExistsError: If output_dir already exists.
         OSError: If the output cannot be written.

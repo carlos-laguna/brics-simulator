@@ -99,12 +99,32 @@ copied or shared, and whether callers may modify it.
 
 ### Docstrings and comments
 
-Give modules and public classes and functions concise docstrings following
+Give modules and public classes, functions and methods concise docstrings following
 [PEP 257](https://peps.python.org/pep-0257/). Start with a summary, then explain the
 contract where needed: units and frames, initial state, output meaning, side effects
-and expected errors. Use `Args:`, `Returns:` and `Raises:` sections when they add
-information; type annotations already describe types. Keep detailed derivations and
-usage guides in the documentation and link them where useful.
+and expected errors. A caller should be able to understand the public contract
+without reading the implementation.
+
+Use an `Args:` section by default for public functions and methods with parameters.
+Document each parameter except `self` and `cls`: explain its meaning and relevant
+units, coordinate frames, sign conventions, constraints and special values such as
+`None`. Explain the behaviour of defaults when it is not obvious. Avoid repeating
+types and default values already clear from the signature.
+
+Functions without parameters need no `Args:` section. A short docstring may replace
+the section when it fully explains a simple function's inputs. Dataclasses may use
+`Attributes:` to document their fields, including any construction constraints,
+instead of repeating the same descriptions under `Args:`. State shared units and
+frame conventions once in the containing docstring where practical.
+
+Add `Returns:` when the result's meaning, ownership or mutability needs explanation.
+Add `Raises:` for errors callers are expected to handle, describing the conditions
+that cause them. These sections should clarify the contract rather than repeat the
+return annotation or catalogue every incidental internal exception.
+
+Private helpers can use shorter docstrings when their behaviour is straightforward.
+Keep detailed derivations and usage guides in the documentation and link them where
+useful.
 
 Test functions need descriptive behaviour names, such as
 `test_free_fall_with_zero_steps_returns_initial_state`. A separate docstring is
