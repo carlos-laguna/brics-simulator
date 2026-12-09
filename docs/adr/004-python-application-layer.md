@@ -25,6 +25,7 @@ workloads before moving a component to native code; data transfers and Python lo
 can still limit performance. Optional integrations may use another language where
 their APIs require it.
 
-The example already follows this boundary. General configuration, recording and
-installed CLI support remain [roadmap work](../roadmap.md). Supported Python versions
-and tool commands belong in the package metadata and contribution guide.
+The example follows this boundary. Free-fall configuration, recording and the
+installed CLI were added on 2026-12-09; a general task runner remains
+[roadmap work](../roadmap.md). Supported Python versions and tool commands belong
+in the package metadata and contribution guide.

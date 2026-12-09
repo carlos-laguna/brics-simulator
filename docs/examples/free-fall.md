@@ -2,8 +2,9 @@
 
 BRICS simulates a rigid sphere under uniform gravity using Newton's semi-implicit
 Euler solver. The example checks the connection between physical inputs, the solver
-and recorded results. The current verified workflow runs from a source checkout in
-the pinned kit-less Isaac Lab container. The repository README owns the setup commands.
+and recorded results. A native installed wheel is checked on CPU, alongside the
+earlier source-based GPU baseline in kit-less Isaac Lab. The repository README
+owns setup and verification commands for both native and container workflows.
 
 ## Python interface
 
@@ -17,11 +18,11 @@ and state for each call and accepts these arguments.
 | `gravity_z_m_s2` | Constant signed vertical acceleration in metres per second squared |
 | `time_step_s` | Positive, finite duration of each physics step in seconds |
 | `steps` | Non-negative integer number of physics steps |
-| `device` | Warp device, defaulting to `cuda:0`; the recorded checks use this GPU device |
+| `device` | Explicit `cpu` or `cuda:N` device; defaults to `cuda:0` and never silently falls back |
 
-Device selection is separate from dependency installation. CPU execution would
-still require Newton and Warp, and remains unverified for this example. The planned
-`newton` extra is not yet implemented; see the
+Device selection is separate from dependency installation. Both CPU and GPU need
+Newton and Warp, supplied by the optional `newton` extra. Native CPU verification
+is limited to this scenario and its semi-implicit Euler solver; see the
 [dependency and device policy](../architecture.md#dependencies-and-execution-devices).
 
 Positive Z points upwards. A positive initial velocity launches the sphere upwards.
@@ -35,7 +36,8 @@ entries, beginning with the initial state at time zero. Each later entry records
 the state after one completed step, with time calculated from the step index.
 Zero steps returns one initial sample.
 
-A non-finite timestamp, height or vertical velocity raises `RuntimeError`. This
+A non-finite timestamp, height or vertical velocity raises `SimulationError`, a
+subclass of `RuntimeError`. This
 includes solver overflow from finite inputs. Numerical accuracy is verified for
 the cases below; finite output alone gives no accuracy guarantee for other inputs.
 
@@ -44,6 +46,64 @@ completed state becomes the next input. Recording copies scalars into each sampl
 allowing the solver to reuse its buffers while earlier samples retain their values.
 Reading these arrays back to the host each step is suitable for this small diagnostic.
 Batched training will need a recording strategy that reduces device transfers.
+
+`FreeFallConfig` is an immutable, validated representation of the same inputs,
+with defaults matching the CLI. Validation needs no engine. The original
+`simulate_free_fall` function signature remains available and uses the same
+validation. Missing Newton or Warp produces an installation hint; a missing
+device reports the available devices. Unrelated import and backend failures keep
+their original exceptions and tracebacks.
+
+## Command-line and record format
+
+The installed entry point is `brics free-fall`; `python -m brics free-fall` is
+equivalent. The command defaults to height 1 m, vertical velocity 0 m/s, gravity
+-9.81 m/s², 40 steps and a 0.01 s timestep. Each physical argument has a
+unit-labelled option, such as `--initial-height-m` or `--time-step-s`.
+`--output-dir` is required and must name a directory that does not already exist.
+
+The CLI parses arguments, constructs `FreeFallConfig` and calls the recorder.
+The recorder calls the existing physics function. Neither the CLI nor the recorder
+advances simulation time itself. No new physics backend or solver was introduced.
+
+`trajectory.csv` has the columns `time_s`, `height_m`, `velocity_z_m_s` and one
+row per sample, including time zero. Floats are written without intentional rounding.
+`run.json` has `schema_version: 1` and records:
+
+- Scenario, validated parameters, solver and the fixed sphere/no-contact assumptions.
+- Start/finish UTC times, separately from the simulated timestamps in the CSV.
+- The installed BRICS Python source hash, Python/platform information and installed
+  distribution versions, including transitive dependencies.
+- The requested device, and its resolved identity after a successful simulation.
+  GPU records include UUID, architecture, CUDA API/toolkit versions and an NVIDIA
+  driver inventory where `nvidia-smi` is available. A missing inventory is `null`.
+- The container image reference supplied by the Compose launchers, or `null` for
+  a native run. This field is a launcher declaration, not automatic image detection.
+- The outcome and, on success, the CSV filename, sample count and SHA-256 hash.
+  On failure, the exception type and message are recorded instead.
+
+A new run starts with status `running`. The complete CSV and JSON documents are
+written through temporary files; status becomes `completed` only after the CSV
+has been written. Caught simulation and output errors produce status `failed`
+where the filesystem remains writable. An interrupted process can leave `running`
+or temporary files. Consumers must require `completed` and check the CSV hash;
+file existence alone does not establish a valid run. Atomic replacement protects
+against partial documents, but is not a power-loss durability guarantee.
+
+Malformed input is rejected before creating a run directory. Existing directories
+are never overwritten. A numerical failure writes no trajectory because the physics
+function returns samples only when all steps succeed. An output-writing failure
+can leave files, but never a successfully completed record for that failure.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Completed run, or requested help |
+| 1 | Expected dependency/device/numerical/output error, with a message on stderr |
+| 2 | Invalid or missing command-line arguments |
+
+Unexpected backend exceptions are recorded and re-raised, preserving their traceback
+and a non-zero process exit. Run records support inspection and rerunning the stated
+experiment; they are not simulator checkpoints or a bitwise reproducibility promise.
 
 ## Reference calculation
 
@@ -81,32 +141,45 @@ Review these tolerances when changing the solver or extending the run duration.
 
 ## Test coverage
 
-- The 19 host cases check non-integer and negative step counts, non-positive time
+- The 19 original host input cases check non-integer and negative step counts, non-positive time
   steps, and NaN or infinity in the physical inputs and time step. A boolean step
   count is rejected even though Python treats booleans as integer subclasses.
-- Six GPU cases cover all three initial velocities and both time steps. Starting
+- Six reference cases per device cover all three initial velocities and both time steps. Starting
   with a non-zero velocity detects an initialisation that accidentally ignores it.
-- One GPU case requests zero steps with height 2.5 m and velocity -1.5 m/s. These
+- One case per device requests zero steps with height 2.5 m and velocity -1.5 m/s. These
   values are exactly representable in float32, so the initial sample is checked
   with exact equality.
-- One GPU case uses a finite time step of `1e20` s to overflow the solver's position
+- One case per device uses a finite time step of `1e20` s to overflow the solver's position
   calculation. It checks that the function raises an error for the invalid state.
 
-Input validation happens before Newton is imported, allowing the host cases to run
-in the development environment. Ordinary `pytest` skips the GPU cases and explains
-how to run them. The Isaac Compose service sets `BRICS_RUN_GPU_TESTS=1`, and the
-GPU launcher selects tests carrying the `gpu` marker. Dependency and device errors
-then fail the run.
+- Four CLI cases per device exercise both step sizes, zero steps and numerical
+  failure. Exported CSV samples are compared against the independent equations.
+- Additional host cases check dependency errors, explicit device selection,
+  argument handling, run records, failure propagation and protection of existing data.
 
-CI also builds a wheel, installs it in a fresh environment outside the checkout and
-imports both `brics` and `brics.examples.free_fall`. Python's `-I` mode excludes
-`PYTHONPATH` and user packages, and the check verifies that both module paths belong
-to the fresh environment. This verifies packaging and importability. GPU execution
-is verified separately through the launcher on a GPU workstation.
+Input validation happens before Newton is imported. Ordinary `pytest` skips CPU
+and GPU integration cases. `BRICS_RUN_CPU_TESTS=1` and `BRICS_RUN_GPU_TESTS=1`
+independently enable them; once enabled, missing dependencies/devices fail the run.
+The Isaac Compose service sets the GPU variable, and the source launcher selects
+the `gpu` marker.
+
+`scripts/check_wheel.py` creates a temporary environment, installs the wheel,
+copies tests outside the checkout and invokes pytest with Python's `-I` mode and
+pytest's `importlib` import mode. It clears source `PYTHONPATH`, checks module paths
+and runs the installed console script from another directory. The base check also
+asserts that the engines are absent. With `--device cpu` or `--device cuda:0`, it
+installs the extra and enables actual integration cases for that device.
+
+The container wheel check uses an isolated BRICS installation inheriting the pinned
+image's engine and pytest, verifies the declared engine version constraints, and
+does not install or upgrade those dependencies. Native dependency installation
+and compatibility with the pinned image are therefore separate checks.
 
 ## Verification record
 
-Checked on 5 December 2026 against the following environment. The image tag identifies
+### Source-based GPU baseline, 5 December 2026
+
+Checked against the following environment. The image tag identifies
 the upstream release image. Python distribution versions were read from that image.
 
 | Component | Observed value |
@@ -127,5 +200,18 @@ check passed in a clean Python 3.12.15 environment. These results establish the
 example's numerical behaviour under the stated conditions. Construction contact,
 suspension and sensor models need their own reference cases as they are introduced.
 
-Native installation and an installed command-line interface are the next packaging
-milestone. See the [roadmap](../roadmap.md) and [validation policy](../validation.md).
+### Packaging and native CPU checks, 9 December 2026
+
+The implementation was checked on Linux x86-64 with Python 3.12.16, Newton 1.6.1,
+Warp 1.17.0 and NumPy 2.5.5. Clean native installations used the project's locked
+dependencies. The base wheel passed 44 checks with 24 physics cases skipped; the
+CPU wheel passed 56 checks with 12 GPU cases skipped. Both ran outside the checkout
+and exercised the installed CLI. The CPU result covers all eight physics cases
+and four CLI/recording cases for this solver.
+
+Installed-wheel GPU checks, the pinned-container CLI/wheel checks and the updated
+development-image build/run remain unverified in this session: no NVIDIA device
+was exposed and Docker socket access was denied. Compose configuration was checked.
+The earlier GPU baseline above is not evidence that the new packaging passes those
+checks. The README provides commands to close this remaining verification gate.
+See the [roadmap](../roadmap.md) and [validation policy](../validation.md).

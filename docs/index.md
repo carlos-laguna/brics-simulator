@@ -4,8 +4,9 @@ BRICS means **Building Robotics Intelligence & Construction Simulator**.
 It is an open-source construction robotics project, currently focused on
 simulation of suspended-load handling and placement.
 
-> **Implementation status:** BRICS runs a headless Newton free-fall example in kit-less
-> Isaac Lab. The GPU tests check two time steps.
+> **Implementation status:** BRICS packages a headless Newton free-fall API and CLI
+> with CSV/JSON records. Native CPU wheel checks pass at two time steps. The earlier
+> source-based Isaac Lab GPU baseline is recorded; new wheel GPU checks are pending.
 
 The [roadmap](roadmap.md) extends the mechanical reference cases towards
 photorealistic camera scenes, reference perception pipelines and perception-driven

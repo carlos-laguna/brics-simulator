@@ -22,14 +22,15 @@ plain application inputs and results, and obtain NVIDIA software separately.
 
 ## Consequences
 
-The current verified simulation workflow uses an NVIDIA GPU. Pin tested dependencies
+The original verified simulation workflow used an NVIDIA GPU. Pin tested dependencies
 and document each task's requirements. Every new solver, contact model or sensor
 needs its own reference checks. Other engines remain options for specific
 unsupported needs.
 
 Packaging clarification agreed on 2026-12-08: provide Newton and Warp through one
 optional `newton` extra, with CPU/GPU selection handled separately at runtime.
-The extra remains unimplemented, and CPU execution remains unverified. This preserves
+The extra was implemented on 2026-12-09, with native CPU checks for the free-fall
+example. Installed-wheel GPU verification remains pending. This preserves
 the selected physics environment; see the
 [dependency and device policy](../architecture.md#dependencies-and-execution-devices).
 

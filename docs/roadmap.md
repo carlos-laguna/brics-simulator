@@ -8,7 +8,7 @@
 | Milestone | Deliverable | Completion evidence |
 |---|---|---|
 | Development environment | Importable package and kit-less Isaac Lab GPU setup | Package import and Newton GPU stepping verified |
-| Free-fall reference example | Small Python API and installed CLI | Input checks, two time steps, non-zero initial velocities and zero steps verified. Native installation and installed CLI pending. |
+| Free-fall reference example | Small Python API, installed CLI and CSV/JSON records | Native base and CPU wheel checks pass. Installed-wheel GPU verification and the updated container build/run remain pending. |
 | Suspended-load reference scene | Documented payload, suspension and commands | Equilibrium and swing reference cases; explicit units and frames |
 | Construction asset and camera reference scene | One inspected rig or crane asset, component and receiving fixture, with photorealistic camera observations | Asset dimensions and transforms checked; known camera projections and image/state timing verified; rendering preserves reference dynamics within stated tolerances |
 | Reference perception pipeline | An example estimator consuming camera observations through a documented interface | Errors measured against separate ground truth across declared poses, lighting and occlusion cases; failed estimates recorded |
@@ -17,12 +17,12 @@
 | Perception-driven placement | A controller using image-derived estimates in the verified placement scenario | Successful and unsuccessful runs under declared sensing variations; comparison with an explicitly identified ground-truth reference controller; observation access checked |
 | Optional integrations | Isaac Sim RTX LiDAR or ROS 2 bridge | Demonstrated need and verified timing, transforms and reset behaviour |
 
-The next implementation milestone remains the free-fall packaging work: verify a
-clean native Python 3.12 installation, declare the Newton extra, add a thin
-`brics free-fall` CLI, save a CSV trajectory and parameter/version record, and
-verify installed-wheel execution natively on GPU and in the pinned container.
-Document both setup paths and useful failures for invalid inputs and missing
-dependencies. CPU execution is a separate verification task.
+The free-fall packaging implementation now includes the Newton extra, a thin
+`brics free-fall` CLI, CSV trajectories, versioned JSON run records and useful
+failure messages. Clean native Python 3.12 base and CPU wheel checks pass.
+CPU evidence covers this scenario and solver only. The packaging milestone still
+needs installed-wheel GPU execution natively and in the pinned container, and
+a build/run of the updated development image. The README gives the commands.
 
 The first application guides priorities. New users and evidence can change
 their order. After packaging, camera and estimator investigations can accompany
@@ -45,11 +45,11 @@ and second engine are not prerequisites for the first supported examples.
 ## Packaging and deployment foundations
 
 Keep the contributor environment small. The current GPU environment is pinned by its
-image digest, with package versions recorded in the free-fall reference. Implement
-the agreed optional `newton` extra for Newton and Warp in the next packaging milestone.
+image digest, with package versions recorded in the free-fall reference. The
+optional `newton` extra pins Newton and Warp to that baseline.
 Keep dependency installation separate from runtime CPU/GPU selection, following the
 [dependency and device policy](architecture.md#dependencies-and-execution-devices).
-The extra remains unimplemented, and CPU execution remains unverified. Update the
+The native CPU checks exercise the same free-fall references. Update the
 project metadata, lockfile, Docker, CI and setup documentation together when
 dependencies change. Keep development and documentation tools in their respective
 groups, and keep top-level package imports lightweight.

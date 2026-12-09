@@ -21,7 +21,8 @@ MJWarp solver is a separate integration within the selected stack.
 
 ## Consequences
 
-The verified simulation environment currently needs an NVIDIA GPU. CPU simulation
-support would require its own installation path and reference checks. Additional
-backends must declare their approximations; shared inputs do not guarantee equivalent
-dynamics.
+The initially verified simulation environment needed an NVIDIA GPU. Newton CPU
+execution for the free-fall example now has its own native installation and
+[reference checks](../examples/free-fall.md#verification-record). This does not add
+a MuJoCo backend. Additional backends must declare their approximations; shared
+inputs do not guarantee equivalent dynamics.
