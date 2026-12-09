@@ -49,26 +49,11 @@ jobs:
       - name: Build package
         run: uv build
 
-      - name: Import the installed wheel in a clean environment
-        working-directory: ${{ runner.temp }}
-        run: |
-          uv venv --python 3.12 wheel-check
-          uv pip install --python wheel-check/bin/python "$GITHUB_WORKSPACE"/dist/*.whl
-          # Run outside the checkout. -I also ignores PYTHONPATH and user packages.
-          wheel-check/bin/python -I - <<'PY'
-          from pathlib import Path
-          import sysconfig
+      - name: Check the installed wheel without the engine
+        run: uv run --no-sync python scripts/check_wheel.py --wheel dist/*.whl
 
-          import brics
-          import brics.examples.free_fall as free_fall
-
-          installed_directory = Path(sysconfig.get_path("purelib")).resolve()
-          # Both imports must come from the wheel installed in this fresh environment.
-          for module in (brics, free_fall):
-              module_path = Path(module.__file__).resolve()
-              print(module_path)
-              assert module_path.is_relative_to(installed_directory)
-          PY
+      - name: Check native installation and CPU reference cases
+        run: uv run --no-sync python scripts/check_wheel.py --wheel dist/*.whl --device cpu
 
       - name: Build and run the development container
         run: docker compose run --build --rm -T brics-dev

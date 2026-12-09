@@ -1,0 +1,10 @@
+#!/bin/sh
+# Check a freshly built wheel using the pinned image's engine and GPU.
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p dist outputs
+wheel_directory=$(mktemp -d dist/isaac-wheel-XXXXXX)
+uv build --wheel --out-dir "$wheel_directory"
+exec docker compose run --rm -T --entrypoint python brics-isaac-lab \
+    scripts/check_wheel.py --wheel "$wheel_directory"/*.whl \
+    --device cuda:0 --inherit-engine

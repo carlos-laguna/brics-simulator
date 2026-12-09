@@ -1,9 +1,8 @@
-"""GPU reference cases for a body falling under constant gravity without contact."""
+"""Engine reference cases for a body falling under constant gravity without contact."""
 
 import pytest
 
 
-@pytest.mark.gpu
 @pytest.mark.parametrize(
     "initial_velocity_z_m_s",
     [
@@ -21,7 +20,10 @@ import pytest
     ],
 )
 def test_free_fall_matches_semi_implicit_euler(
-    time_step_s: float, steps: int, initial_velocity_z_m_s: float
+    time_step_s: float,
+    steps: int,
+    initial_velocity_z_m_s: float,
+    simulation_device: str,
 ) -> None:
     # The decorators combine three initial velocities with two step sizes. The
     # non-zero cases catch a solver initialisation that accidentally drops v0.
@@ -35,7 +37,7 @@ def test_free_fall_matches_semi_implicit_euler(
         gravity_z_m_s2=gravity_z_m_s2,
         time_step_s=time_step_s,
         steps=steps,
-        device="cuda:0",
+        device=simulation_device,
     )
 
     # Include the initial state, then one sample after each completed physics step.
@@ -65,8 +67,9 @@ def test_free_fall_matches_semi_implicit_euler(
         )
 
 
-@pytest.mark.gpu
-def test_free_fall_with_zero_steps_returns_initial_state() -> None:
+def test_free_fall_with_zero_steps_returns_initial_state(
+    simulation_device: str,
+) -> None:
     from brics.examples.free_fall import FreeFallSample, simulate_free_fall
 
     samples = simulate_free_fall(
@@ -75,7 +78,7 @@ def test_free_fall_with_zero_steps_returns_initial_state() -> None:
         gravity_z_m_s2=-9.81,
         time_step_s=0.01,
         steps=0,
-        device="cuda:0",
+        device=simulation_device,
     )
 
     # These initial values are exactly representable in float32. Exact equality
@@ -83,8 +86,7 @@ def test_free_fall_with_zero_steps_returns_initial_state() -> None:
     assert samples == [FreeFallSample(time_s=0.0, height_m=2.5, velocity_z_m_s=-1.5)]
 
 
-@pytest.mark.gpu
-def test_free_fall_rejects_non_finite_solver_output() -> None:
+def test_free_fall_rejects_non_finite_solver_output(simulation_device: str) -> None:
     from brics.examples.free_fall import simulate_free_fall
 
     # This finite input passes validation but overflows float32 position updates.
@@ -96,5 +98,5 @@ def test_free_fall_rejects_non_finite_solver_output() -> None:
             gravity_z_m_s2=-9.81,
             time_step_s=1e20,
             steps=1,
-            device="cuda:0",
+            device=simulation_device,
         )

@@ -11,12 +11,22 @@ authors = [
 requires-python = ">=3.12, <3.13"
 dependencies = []
 
+[project.optional-dependencies]
+newton = [
+    "newton==1.6.1",
+    "warp-lang==1.17.0",
+]
+
+[project.scripts]
+brics = "brics.cli:main"
+
 [build-system]
 requires = ["uv_build>=0.13.4,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "packaging>=26.3",
     "pytest>=9.1.1",
     "ruff>=0.17.1",
 ]
@@ -26,4 +36,7 @@ docs = [
 
 [tool.pytest.ini_options]
 addopts = ["-rs", "--strict-markers"]
-markers = ["gpu: requires the simulation environment and a CUDA-capable GPU"]
+markers = [
+    "gpu: requires the simulation environment and a CUDA-capable GPU",
+    "cpu: requires the simulation environment and runs physics on the CPU",
+]

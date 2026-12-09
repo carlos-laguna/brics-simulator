@@ -8,8 +8,9 @@ reusable simulation of suspended-load handling and placement.
 BRICS was initiated by Carlos Laguna Sanchez during his MPhil research at the University
 of Cambridge.
 
-> **Status:** The headless Newton free-fall example passes its GPU reference tests
-> in the kit-less Isaac Lab environment.
+> **Status:** Free fall has an installed CLI, CSV/JSON run records and an optional
+> Newton installation. Native CPU reference checks pass. The earlier source-based
+> GPU baseline is recorded; verification of the new wheel on GPU remains pending.
 
 ## Vision
 
@@ -105,12 +106,56 @@ uv run --no-sync mkdocs build --strict
 ```
 
 With the project virtual environment activated, you can also run `pytest` directly.
-The default run checks input validation and skips tests marked `gpu`, printing how
-to run them. GitHub Actions uses this host workflow. The container command below
-runs the physics checks on your GPU.
+The default run checks application behaviour and skips physics tests marked `cpu`
+or `gpu`, printing how to enable them. Installed-wheel checks are separate.
+GitHub Actions checks the host suite, a clean base wheel installation and CPU
+physics through an installed wheel. GPU checks require a GPU workstation.
 
-For the same package import check in Docker, run
+For the installed CLI help check in Docker, run
 `docker compose run --build --rm brics-dev`.
+
+### Native installation and the free-fall CLI
+
+From the checkout, install the optional engine and development tools:
+
+```bash
+uv sync --locked --python 3.12 --extra newton --group dev
+uv run --no-sync brics free-fall --device cpu --output-dir outputs/free-fall-cpu
+```
+
+Use `--device cuda:0` on a configured NVIDIA workstation. The default device is
+`cuda:0`; a missing GPU causes an error rather than switching to CPU. CPU support
+has been checked for this free-fall scenario and solver only. Both devices use
+the same `newton` extra; it installs Newton 1.6.1 and Warp 1.17.0.
+
+The default experiment starts at 1 m, with zero vertical velocity and gravity
+-9.81 m/s², and takes 40 steps of 0.01 s. Use `brics free-fall --help` to see the
+unit-labelled flags. Each run needs a new output directory. It contains
+`trajectory.csv` and `run.json`, including parameters, dependency versions,
+code hash, device information and an explicit outcome. See the
+[record format and failures](docs/examples/free-fall.md#command-line-and-record-format).
+
+`uv lock` resolves dependencies; `uv sync --extra newton` selects the engine for
+installation. Use `uv run --no-sync` after that sync so subsequent commands use
+the selected environment. Ordinary imports and CLI help work without the extra.
+
+To verify the package as users install it, these Linux commands build a wheel,
+create a temporary environment and run copied tests outside the source checkout:
+
+```bash
+# Base installation: imports, CLI and host checks; engines must be absent.
+uv run --no-sync python scripts/check_wheel.py
+# Native installation with the extra and actual CPU reference cases.
+uv run --no-sync python scripts/check_wheel.py --device cpu
+# On a configured GPU workstation: the same wheel checks on GPU.
+uv run --no-sync python scripts/check_wheel.py --device cuda:0
+```
+
+The native checker installs the wheel with dependencies exported from `uv.lock`.
+It checks module locations and the installed console entry point. For an existing
+wheel, pass `--wheel path/to/brics.whl`. In another Python 3.12 environment,
+`uv pip install 'path/to/brics.whl[newton]'` selects the published extra; without
+the exported lock constraints, transitive dependencies may resolve differently.
 
 ### Run the free-fall check on an NVIDIA GPU
 
@@ -134,10 +179,10 @@ command. The writable `outputs/` directory persists after the container exits.
 The GPU check uses the image's Python and pytest. Once the GPU driver and container
 toolkit are configured, Docker supplies the Python environment for this workflow.
 
-Expect eight passing GPU cases. Six combine the `10ms` and `5ms` step sizes with
+Expect 12 passing GPU cases. Six combine the `10ms` and `5ms` step sizes with
 initial velocities of zero, +2 and -2 m/s. Each checks every recorded sample against
-the expected numerical trajectory. The other two check a run with zero steps and
-failure when solver arithmetic produces non-finite output.
+the expected numerical trajectory. Two check zero steps and non-finite output.
+Four exercise the CLI, exported trajectories and numerical-failure records.
 The launcher forwards pytest arguments, so use `./scripts/test-gpu -k 10ms` to run
 the three coarser cases.
 
@@ -146,6 +191,21 @@ This workflow runs the example from the mounted checkout. The
 assumptions, tolerances and verified environment. The example lives in
 `brics.examples.free_fall` and uses Newton directly within the Isaac Lab image.
 
+To run the installed CLI or verify a wheel in that same pinned environment:
+
+```bash
+./scripts/run-isaac free-fall --device cuda:0 --output-dir free-fall-isaac
+./scripts/test-gpu-wheel
+```
+
+These launchers build a wheel on the host and install it into a temporary container
+virtual environment that inherits the image's engine dependencies. They clear the
+source `PYTHONPATH`; the wheel checker also verifies module locations and engine
+versions. The image's packages are not re-resolved or upgraded. `run-isaac` executes
+from the mounted `outputs/` directory, so the example saves to
+`outputs/free-fall-isaac/` on the host. Built wheels are retained under
+`dist/isaac-wheel-*/`. uv must be available on the host for these two launchers.
+
 Inside the Isaac Compose service, you can run `python -m pytest` directly, or
 `python -m pytest -m gpu` to select GPU tests. Compose sets `BRICS_RUN_GPU_TESTS=1`
 to enable them and disables pytest's cache for the read-only checkout. Missing
@@ -153,7 +213,9 @@ simulation dependencies, unavailable GPUs and failed assertions cause test failu
 
 For a native installation with the simulator dependencies and GPU already configured,
 use `BRICS_RUN_GPU_TESTS=1 python -m pytest -m gpu`. The variable enables execution
-of GPU tests in the current environment.
+of GPU tests in the current environment. For CPU reference checks, use
+`BRICS_RUN_CPU_TESTS=1 python -m pytest -m cpu`. Enabling a suite makes missing
+dependencies or devices failures, rather than skips.
 
 For host setup, see the [NVIDIA Container Toolkit guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
 For image contents and terms, see [NVIDIA's container setup](https://docs.nvidia.com/isaaclab/3.0/isaac-lab/installation)
@@ -169,12 +231,10 @@ and the [Isaac Sim licence FAQ](https://docs.isaacsim.omniverse.nvidia.com/6.2.0
 - [Architecture decision records](docs/adr/README.md)
 - [References](docs/references.md)
 
-The next packaging milestone is a tested native installation and an installed CLI
-for the free-fall example, with trajectory and run records. The agreed packaging
-direction is one optional `newton` extra containing Newton and Warp; this extra is
-not yet implemented. CPU/GPU selection is a separate runtime choice; support must
-be verified for each scenario and solver. The recorded simulation checks currently
-cover `cuda:0`; CPU execution remains to be verified. See the
+The free-fall packaging implementation is present. Its remaining verification gate
+is installed-wheel GPU execution natively and in the pinned container, plus a fresh
+development-container build/run. The next modelling milestone is the suspended-load
+reference scene. Device support must be verified for each scenario and solver; see the
 [dependency and device policy](docs/architecture.md#dependencies-and-execution-devices).
 
 ## Contributing

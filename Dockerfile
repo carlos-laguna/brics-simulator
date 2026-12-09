@@ -19,5 +19,5 @@ COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --group dev
 
-# This is a one-off environment check, not a simulation server.
-CMD ["python", "-c", "import brics; print(brics.__file__)"]
+# Check the installed entry point without requiring the optional engine.
+CMD ["brics", "--help"]
