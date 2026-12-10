@@ -155,10 +155,13 @@ def record_free_fall(config: FreeFallConfig, output_dir: Path) -> None:
             current working directory.
 
     Raises:
+        TypeError: If config is not a FreeFallConfig.
         FileExistsError: If output_dir already exists.
         OSError: If the output cannot be written.
         Exception: Original simulation failures, after recording their details.
     """
+    if not isinstance(config, FreeFallConfig):
+        raise TypeError("config must be a FreeFallConfig")
     record = _new_record("free-fall", asdict(config), backend_description())
     _create_output_dir(output_dir)
     record_path = output_dir / "run.json"
@@ -210,10 +213,13 @@ def record_determinism_probe(
         The probe report, so callers can act on ``passed``.
 
     Raises:
+        TypeError: If config is not a DeterminismProbeConfig.
         FileExistsError: If output_dir already exists.
         OSError: If the output cannot be written.
         Exception: Original probe failures, after recording their details.
     """
+    if not isinstance(config, DeterminismProbeConfig):
+        raise TypeError("config must be a DeterminismProbeConfig")
     # The probe runs the free-fall scene, so it records that scene's backend.
     record = _new_record("free-fall-determinism", asdict(config), backend_description())
     record["probe"] = {
@@ -255,7 +261,7 @@ def record_pendulum(config: PendulumConfig, output_dir: Path) -> None:
     Interrupted ``running`` records must not be interpreted as completed runs.
 
     Args:
-        config: Validated taut pendulum inputs and explicit execution device.
+        config: Validated suspension inputs and explicit execution device.
         output_dir: New directory for trajectory.csv and run.json; missing
             parents are created and relative paths resolve from the working
             directory. Existing directories are never reused.
@@ -297,6 +303,8 @@ def record_pendulum(config: PendulumConfig, output_dir: Path) -> None:
                     "line_length_m",
                     "tension_n",
                     "tension_time_s",
+                    "geometry_state",
+                    "loading_state",
                 ]
             )
             writer.writerows(
@@ -310,6 +318,8 @@ def record_pendulum(config: PendulumConfig, output_dir: Path) -> None:
                     sample.line_length_m,
                     sample.tension_n,
                     sample.tension_time_s,
+                    sample.geometry_state,
+                    sample.loading_state,
                 )
                 for sample in samples
             )

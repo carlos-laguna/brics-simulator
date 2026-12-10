@@ -37,6 +37,9 @@ jobs:
       - name: Check linting
         run: uv run --no-sync ruff check .
 
+      - name: Check application types
+        run: uv run --no-sync mypy
+
       - name: Check package import
         run: uv run --no-sync python -c "import brics; print(brics.__file__)"
 
@@ -48,6 +51,9 @@ jobs:
 
       - name: Build package
         run: uv build
+
+      - name: Check distribution contents
+        run: BRICS_DIST_DIR=dist uv run --no-sync pytest tests/test_distribution.py
 
       - name: Check the installed wheel without the engine
         run: uv run --no-sync python scripts/check_wheel.py --wheel dist/*.whl

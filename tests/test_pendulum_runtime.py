@@ -119,3 +119,68 @@ def test_invalid_engine_result_fails_without_partial_trajectory(
     )
     with pytest.raises(SimulationError, match=match):
         simulate_pendulum(PendulumConfig(steps=1, device=simulation_device))
+
+
+@pytest.mark.parametrize(
+    "fault", ["extension", "speed", "angle", "compression", "slack_force"]
+)
+def test_transition_excursions_and_invalid_force_fail_explicitly(
+    simulation_device: str, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    import newton
+
+    original = newton.solvers.SolverMuJoCo.step
+
+    def corrupt(
+        solver: Any,
+        state_in: Any,
+        state_out: Any,
+        control: Any,
+        contacts: Any,
+        dt: float,
+    ) -> None:
+        if fault == "slack_force":
+            # Corrupt a real engine input after the recorded initial sample:
+            # the resulting tensile force cannot belong to that slack sample.
+            poses = state_in.body_q.numpy()
+            poses[-1, 2] = -1.0004
+            state_in.body_q.assign(poses)
+            coordinates = state_in.joint_q.numpy()
+            coordinates[2] = -1.0004
+            state_in.joint_q.assign(coordinates)
+        original(solver, state_in, state_out, control, contacts, dt)
+        if fault in {"extension", "angle"}:
+            poses = state_out.body_q.numpy()
+            if fault == "extension":
+                poses[-1, 2] = -1.02
+            else:
+                poses[-1, :3] = (0.2, 0, -0.98)
+            state_out.body_q.assign(poses)
+        elif fault == "speed":
+            velocities = state_out.body_qd.numpy()
+            velocities[-1, 2] = 1.01
+            state_out.body_qd.assign(velocities)
+        elif fault == "compression":
+            if simulation_device == "cpu":
+                solver.mj_data.efc_force[:] = -0.25
+            else:
+                solver.mjw_data.efc.force.fill_(-0.25)
+
+    monkeypatch.setattr(newton.solvers.SolverMuJoCo, "step", corrupt)
+    config = PendulumConfig(
+        initial_extension_m=-0.01 if fault == "slack_force" else 0.0004,
+        initial_radial_velocity_m_s=-0.08,
+        initial_angle_rad=0,
+        time_step_s=0.0005,
+        steps=1,
+        device=simulation_device,
+    )
+    match = (
+        "Compressive.*-0.25"
+        if fault == "compression"
+        else "tension in geometric slack"
+        if fault == "slack_force"
+        else "transition envelope"
+    )
+    with pytest.raises(SimulationError, match=match):
+        simulate_pendulum(config)

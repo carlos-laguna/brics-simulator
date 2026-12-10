@@ -5,8 +5,9 @@ import pytest
 from brics.determinism import (
     DeterminismProbeConfig,
     compare_trajectories,
+    run_determinism_probe,
 )
-from brics.examples.free_fall import FreeFallSample
+from brics.examples.free_fall import FreeFallConfig, FreeFallSample
 
 
 def test_default_configuration_is_valid() -> None:
@@ -95,3 +96,24 @@ def test_mismatched_sample_counts_are_rejected() -> None:
 def test_empty_trajectories_are_rejected() -> None:
     with pytest.raises(ValueError, match="at least one sample"):
         compare_trajectories([], [])
+
+
+@pytest.mark.parametrize("field", ["height_m", "velocity_z_m_s"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize("side", ["reference", "candidate"])
+def test_invalid_later_samples_cannot_report_identical_trajectories(
+    field: str, value: float, side: str
+) -> None:
+    from dataclasses import replace
+
+    reference = _samples((1.0, 0.0), (0.9, -1.0))
+    candidate = list(reference)
+    target = reference if side == "reference" else candidate
+    target[1] = replace(target[1], **{field: value})
+    with pytest.raises(ValueError, match="finite.*sample 1"):
+        compare_trajectories(reference, candidate)
+
+
+def test_probe_rejects_wrong_configuration_before_running_physics() -> None:
+    with pytest.raises(TypeError, match="DeterminismProbeConfig"):
+        run_determinism_probe(FreeFallConfig(steps=0))  # type: ignore[arg-type]

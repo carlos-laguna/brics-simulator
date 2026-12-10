@@ -8,11 +8,12 @@ reusable simulation of suspended-load handling and placement.
 BRICS was initiated by Carlos Laguna Sanchez during his MPhil research at the University
 of Cambridge.
 
-> **Status:** Free fall and the fixed-anchor taut pendulum have installed CLIs,
+> **Status:** Free fall and the fixed-anchor suspension reference have installed CLIs,
 > CSV/JSON records and CPU/GPU physical references. Free fall also has a verified
-> replay/restore determinism probe. Pendulum slack/re-tension, actuation, contact
-> and checkpoint restoration remain later work; see its
-> [reference guide](docs/examples/pendulum.md).
+> replay/restore determinism probe. Suspension supports taut release and a bounded
+> 0.2 s slack/unloading/re-tension family. Actuation, contact and suspension
+> checkpoint restoration remain later work; see its
+> [reference guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/pendulum.md).
 
 ## Vision
 
@@ -40,7 +41,7 @@ Research projects can guide requirements and contribute reusable capabilities.
 Their hypotheses, model architectures and study results are maintained
 separately. BRICS does not depend on any individual thesis or trained model.
 
-See [project scope](docs/project-scope.md) for the initial operating scope,
+See [project scope](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/project-scope.md) for the initial operating scope,
 deferred capabilities and the boundary between platform and research work.
 
 ## Intended architecture
@@ -50,18 +51,18 @@ deferred capabilities and the boundary between platform and research work.
 - **Bounded backend independence:** keep experiment, command, observation and
   evaluation meanings separate from native engine objects. Preserve explicit
   backend-specific models and solver settings.
-- **[One physics authority](docs/adr/002-single-physics-authority.md):**
+- **[One physics authority](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/adr/002-single-physics-authority.md):**
   one backend owns the interacting world for each
   episode; one runner coordinates all requests to advance simulation time.
 - **Task-specific sensors:** add full Isaac Sim for RTX LiDAR or ROS 2.
-- **[Python application layer](docs/adr/004-python-application-layer.md):**
+- **[Python application layer](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/adr/004-python-application-layer.md):**
   use Python with native simulation libraries, adding
   lower-level components only for a demonstrated need.
 
-The platform choice is recorded in [ADR 005](docs/adr/005-isaac-lab-and-newton.md).
-Read the [architecture guide](docs/architecture.md),
-[validation and limitations](docs/validation.md) and
-[ADR register](docs/adr/README.md).
+The platform choice is recorded in [ADR 005](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/adr/005-isaac-lab-and-newton.md).
+Read the [architecture guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/architecture.md),
+[validation and limitations](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/validation.md) and
+[ADR register](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/adr/README.md).
 
 ## Longer-term vision
 
@@ -103,6 +104,7 @@ uv sync --locked --python 3.12 --group dev --group docs
 uv run --no-sync python -c "import brics; print(brics.__file__)"
 uv run --no-sync ruff check .
 uv run --no-sync ruff format --check .
+uv run --no-sync mypy
 uv run --no-sync pytest
 uv run --no-sync mkdocs build --strict
 ```
@@ -127,7 +129,7 @@ uv run --no-sync brics free-fall --device cpu --output-dir outputs/free-fall-cpu
 
 Use `--device cuda:0` on a configured NVIDIA workstation. The default device is
 `cuda:0`; a missing GPU causes an error rather than switching to CPU. CPU and GPU
-support are verified separately for free fall and the fixed-anchor taut pendulum. Both
+support are verified separately for free fall and the fixed-anchor suspension. Both
 devices use the same `newton` extra; it installs Newton 1.6.1, Warp 1.17.0,
 MuJoCo 3.12.0 and MuJoCo Warp 3.12.0. The latter two supply the suspension solver.
 
@@ -138,20 +140,27 @@ uv run --no-sync brics pendulum --device cpu --output-dir outputs/pendulum-cpu
 ```
 
 Its default is a 1 kg payload, nominal 1 m line, 0.05 rad release from rest and
-3000 steps of 0.002 s. The [pendulum guide](docs/examples/pendulum.md) defines the
+3000 steps of 0.002 s. The [pendulum guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/pendulum.md) defines the
 preload, compliance, accepted parameter ranges, native tension and its evaluation
-time. `brics pendulum --help` works without an engine installation.
+time. For the bounded transition family, choose initial extension/radial speed,
+0.25–0.5 ms steps and at most 0.2 s, for example:
+
+```bash
+uv run --no-sync brics pendulum --device cpu --initial-extension-m -0.01 --initial-radial-velocity-m-s 0.08 --time-step-s 0.0005 --steps 400 --output-dir outputs/pendulum-transition
+```
+
+`brics pendulum --help` works without an engine installation.
 
 `brics determinism --device cpu --output-dir outputs/probe-cpu` runs the
 replay/restore determinism probe for free fall and records `probe.json`;
-see the [probe guide](docs/examples/free-fall.md#determinism-probe).
+see the [probe guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/free-fall.md#determinism-probe).
 
 The default free-fall experiment starts at 1 m, with zero vertical velocity and gravity
 -9.81 m/s², and takes 40 steps of 0.01 s. Use `brics free-fall --help` to see the
 unit-labelled flags. Each run needs a new output directory. It contains
 `trajectory.csv` and `run.json`, including parameters, dependency versions,
 code hash, device information and an explicit outcome. See the
-[record format and failures](docs/examples/free-fall.md#command-line-and-record-format).
+[record format and failures](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/free-fall.md#command-line-and-record-format).
 
 `uv lock` resolves dependencies; `uv sync --extra newton` selects the engine for
 installation. Use `uv run --no-sync` after that sync so subsequent commands use
@@ -175,7 +184,13 @@ wheel, pass `--wheel path/to/brics.whl`. In another Python 3.12 environment,
 `uv pip install 'path/to/brics.whl[newton]'` selects the published extra; without
 the exported lock constraints, transitive dependencies may resolve differently.
 
-### Run the free-fall check on an NVIDIA GPU
+The [distribution guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/distribution.md)
+defines artifact checks, inline typing support and the verified platform boundary:
+Python 3.12 on Linux x86-64. Other platforms and interpreter versions are unverified.
+
+<a id="run-the-free-fall-check-on-an-nvidia-gpu"></a>
+
+### Run physics checks on an NVIDIA GPU
 
 On a Linux workstation, install a compatible NVIDIA driver, Docker Engine with
 Compose, and the NVIDIA Container Toolkit configured for Docker. Check the host with
@@ -197,19 +212,21 @@ command. The writable `outputs/` directory persists after the container exits.
 The GPU check uses the image's Python and pytest. Once the GPU driver and container
 toolkit are configured, Docker supplies the Python environment for this workflow.
 
-The supported suites contain 33 GPU cases: 16 for free fall and 17 for the
-pendulum. The default repository run also discovers the PR 0 experiment tests. Six free-fall cases
+The supported GPU suites cover free fall and the suspension reference. The latter
+includes shallow slack, unloading, re-tension,
+nominal-length activation, impulse balance and numerical sensitivity. The default
+repository run also discovers the PR 0 experiment tests. The free-fall references
 combine the `10ms` and `5ms` step sizes with
 initial velocities of zero, +2 and -2 m/s. Each checks every recorded sample against
-the expected numerical trajectory. Two check zero steps and non-finite output.
-Four exercise the CLI, exported trajectories and numerical-failure records.
-Four run the determinism probe and its recorded CLI form.
+the expected numerical trajectory. Additional cases check zero steps, numeric input
+conversion and non-finite output, exercise the CLI and records, and run the
+determinism probe and its recorded CLI form.
 The launcher forwards pytest arguments, so use `./scripts/test-gpu -k 10ms` to run
 the three coarser free-fall cases. Use `./scripts/test-gpu -k pendulum` to select
 the pendulum checks.
 
 This workflow runs the example from the mounted checkout. The
-[free-fall reference guide](docs/examples/free-fall.md) explains the Python API,
+[free-fall reference guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/free-fall.md) explains the Python API,
 assumptions, tolerances and verified environment. The example lives in
 `brics.examples.free_fall` and uses Newton directly within the Isaac Lab image.
 
@@ -246,26 +263,26 @@ and the [Isaac Sim licence FAQ](https://docs.isaacsim.omniverse.nvidia.com/6.2.0
 
 ## Documentation and next steps
 
-- [Documentation overview](docs/index.md)
-- [Project scope](docs/project-scope.md)
-- [Architecture](docs/architecture.md)
-- [Validation and limitations](docs/validation.md)
-- [Platform roadmap](docs/roadmap.md)
-- [Architecture decision records](docs/adr/README.md)
-- [References](docs/references.md)
+- [Documentation overview](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/index.md)
+- [Project scope](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/project-scope.md)
+- [Architecture](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/architecture.md)
+- [Validation and limitations](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/validation.md)
+- [Platform roadmap](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/roadmap.md)
+- [Architecture decision records](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/adr/README.md)
+- [References](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/references.md)
 
 The free-fall packaging milestone is verified: native and pinned-container
 checks pass on CPU and GPU, the development image builds and runs, and the
 determinism probe is exact in every verified environment. The fixed-anchor taut
-pendulum now supplies the first supported suspended-load reference. Slack/re-tension,
-commands and solver-specific checkpoint restoration remain separate gates before the
-full milestone is complete. Device support must be verified for each scenario and
-solver; see the
-[dependency and device policy](docs/architecture.md#dependencies-and-execution-devices).
+pendulum and bounded suspension transitions now supply the first supported
+suspended-load references. Commands and solver-specific checkpoint restoration
+remain separate gates before the full milestone is complete. Device support must be
+verified for each scenario and solver; see the
+[dependency and device policy](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/architecture.md#dependencies-and-execution-devices).
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for branch conventions, pull requests,
+See [CONTRIBUTING.md](https://github.com/carlos-laguna/brics-simulator/blob/main/CONTRIBUTING.md) for branch conventions, pull requests,
 testing guidance and architecture decision records.
 
 The project is at an early stage, and its interfaces may change substantially.
@@ -275,10 +292,10 @@ proposed approach and expected behaviour.
 
 ## Licence
 
-Original BRICS code and documentation use [Apache License 2.0](LICENSE)
+Original BRICS code and documentation use [Apache License 2.0](https://github.com/carlos-laguna/brics-simulator/blob/main/LICENSE)
 (`Apache-2.0`). Third-party software and assets retain their respective licences.
 Users install Isaac software separately. See the
-[distribution guidance](docs/adr/platform-decision-brief.md#who-pays-in-practice).
+[distribution guidance](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/adr/platform-decision-brief.md#who-pays-in-practice).
 BRICS's licence does not grant rights to that third-party material.
-The documentation site's [licence bundle](docs/assets/licenses.txt) accompanies
+The documentation site's [licence bundle](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/assets/licenses.txt) accompanies
 its generated assets.

@@ -1,31 +1,33 @@
 """Fixed-anchor, COM-attached pendulum with declared numerical compliance.
 
-Only the small, taut release-from-rest envelope is supported. See
+The taut release and shallow slack families have separate numerical bounds. See
 ``docs/examples/pendulum.md`` for the compliance reference and acceptance limits.
 """
 
 import re
 from dataclasses import dataclass
-from math import cos, isfinite, sin, sqrt
-from numbers import Real
-from typing import Any
+from math import atan2, cos, isfinite, sin, sqrt
+from typing import Any, Literal
 
+from brics._validation import _real_float
 from brics.examples.free_fall import SimulationError
 
 _INITIAL_EXTENSION_M = 0.0004
 _SOLREF = (0.02, 1.0)
 _SOLIMP = (0.9, 0.95, 0.001, 0.5, 2.0)
+_GEOMETRY_TOLERANCE_M = 1e-6
 
 
 @dataclass(frozen=True, slots=True)
 class PendulumConfig:
-    """Validated SI inputs for the bounded taut reference (world +Z up).
+    """Validated SI inputs for the bounded suspension reference (world +Z up).
 
     The fixed anchor is the world origin. The rigid payload has a COM attachment
-    and starts at rest in the XZ plane, at nominal length plus 0.4 mm preload.
+    and starts in the XZ plane, by default at rest with 0.4 mm preload.
     This geometric preload is not a measured initial force. No warm-up is hidden.
     Orientation starts at identity and has no influence on COM dynamics.
     Validation needs no engine and does not establish device availability.
+    Real physical inputs are stored as plain floats for the engine and records.
 
     Attributes:
         nominal_length_m: Fixed tendon upper limit, from 0.5 to 2 m inclusive.
@@ -34,13 +36,23 @@ class PendulumConfig:
         mass_kg: Payload mass, from 0.5 to 2 kg inclusive. Spherical inertia is
             0.004 * mass_kg kg m² about the COM in body axes.
         initial_angle_rad: Signed angle from downward vertical towards +X,
-            in [-0.05, 0.05] rad. Zero requests a static hang.
+            in [-0.05, 0.05] rad. Zero is vertical; with the default preload
+            and zero initial speed it requests a static hang.
         gravity_z_m_s2: Constant world-Z gravity, in [-20, -1] m/s².
-        time_step_s: Fixed physics step, in [0.001, 0.004] s.
+        time_step_s: Fixed physics step, in [0.001, 0.004] s for the default
+            preloaded release, or [0.00025, 0.0005] s for transition inputs.
         steps: Non-negative integer step count, excluding booleans. Total
-            duration must not exceed 6 s. Zero returns only the initial state.
+            duration must not exceed 6 s for the default preloaded release or
+            0.2 s for transition inputs. Zero returns only the initial state.
         device: Explicit ``cpu`` or ``cuda:N``; unavailable devices fail without
             fallback. CPU uses MuJoCo C; CUDA uses MuJoCo Warp through Newton.
+        initial_extension_m: Signed initial radius minus nominal length, in
+            [-0.01, 0.0004] m. Negative means geometric slack. Changing this
+            preload or the initial speed selects the narrower transition family:
+            nominal length 1 m, gravity -9.81 m/s², shorter steps and duration.
+        initial_radial_velocity_m_s: Initial COM speed along the outward radial
+            direction, in [-0.08, 0.08] m/s. Negative moves towards the anchor.
+            Tangential and angular velocities remain zero.
 
     Raises:
         TypeError: For non-real physical inputs, booleans or non-integer steps.
@@ -56,6 +68,8 @@ class PendulumConfig:
     time_step_s: float = 0.002
     steps: int = 3000
     device: str = "cuda:0"
+    initial_extension_m: float = _INITIAL_EXTENSION_M
+    initial_radial_velocity_m_s: float = 0.0
 
     def __post_init__(self) -> None:
         for name, lower, upper in (
@@ -63,21 +77,43 @@ class PendulumConfig:
             ("mass_kg", 0.5, 2.0),
             ("initial_angle_rad", -0.05, 0.05),
             ("gravity_z_m_s2", -20.0, -1.0),
-            ("time_step_s", 0.001, 0.004),
+            ("initial_extension_m", -0.01, _INITIAL_EXTENSION_M),
+            ("initial_radial_velocity_m_s", -0.08, 0.08),
         ):
-            value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, Real):
-                raise TypeError(f"{name} must be a real number, excluding booleans")
+            value = _real_float(getattr(self, name), name)
+            object.__setattr__(self, name, value)
             if not isfinite(value) or not lower <= value <= upper:
                 raise ValueError(f"{name} must be finite and in [{lower}, {upper}]")
+        object.__setattr__(
+            self, "time_step_s", _real_float(self.time_step_s, "time_step_s")
+        )
+        lower, upper = (0.001, 0.004) if self._is_taut_release else (0.00025, 0.0005)
+        if not isfinite(self.time_step_s) or not lower <= self.time_step_s <= upper:
+            raise ValueError(f"time_step_s must be finite and in [{lower}, {upper}]")
+        if not self._is_taut_release and (
+            self.nominal_length_m != 1.0 or self.gravity_z_m_s2 != -9.81
+        ):
+            raise ValueError(
+                "Transition inputs require nominal_length_m=1 and gravity_z_m_s2=-9.81"
+            )
         if isinstance(self.steps, bool) or not isinstance(self.steps, int):
             raise TypeError("steps must be an integer")
-        if not 0 <= self.steps <= 6.0 / self.time_step_s:
-            raise ValueError("steps must be non-negative with duration at most 6 s")
+        duration = 6.0 if self._is_taut_release else 0.2
+        if not 0 <= self.steps <= duration / self.time_step_s:
+            raise ValueError(
+                f"steps must be non-negative with duration at most {duration:g} s"
+            )
         if not isinstance(self.device, str) or not re.fullmatch(
             r"cpu|cuda:[0-9]+", self.device
         ):
             raise ValueError("device must be 'cpu' or explicit 'cuda:N'")
+
+    @property
+    def _is_taut_release(self) -> bool:
+        return (
+            self.initial_extension_m == _INITIAL_EXTENSION_M
+            and self.initial_radial_velocity_m_s == 0.0
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +137,14 @@ class PendulumSample:
         tension_time_s: Input-stage time for the preceding integration interval,
             (step_index - 1) * time_step_s. None for the initial sample. This
             force is not an endpoint force or a measured physical rope load.
+        geometry_state: Endpoint geometry: slack below nominal minus 1 µm,
+            extended above nominal plus 1 µm, otherwise boundary. The band
+            only labels geometry, without changing solver activation. No
+            hysteresis. None is allowed for legacy manually constructed samples;
+            the scene always supplies this field, including the initial sample.
+        loading_state: Loaded for strictly positive native tension, unloaded
+            for zero, unavailable initially. Evaluated at tension_time_s,
+            independently of endpoint geometry. No force threshold or clipping.
     """
 
     step_index: int
@@ -112,6 +156,8 @@ class PendulumSample:
     line_length_m: float
     tension_n: float | None
     tension_time_s: float | None
+    geometry_state: Literal["slack", "boundary", "extended"] | None = None
+    loading_state: Literal["loaded", "unloaded"] | None = None
 
 
 def backend_description(config: PendulumConfig) -> dict[str, Any]:
@@ -139,8 +185,9 @@ def backend_description(config: PendulumConfig) -> dict[str, Any]:
         "tendon_damping_n_s_m": 0.0,
         "tendon_frictionloss_n": 0.0,
         "tendon_margin_m": 0.0,
-        "initial_extension_m": _INITIAL_EXTENSION_M,
-        "initial_velocity": "zero linear and angular velocity; no warm-up",
+        "initial_extension_m": config.initial_extension_m,
+        "initial_velocity": "outward radial COM speed; zero tangential/angular; no warm-up",
+        "initial_radial_velocity_m_s": config.initial_radial_velocity_m_s,
         "attachment": "payload COM",
         "anchor_position_world_m": [0.0, 0.0, 0.0],
         "payload_inertia_diagonal_kg_m2": [0.004 * config.mass_kg] * 3,
@@ -150,12 +197,20 @@ def backend_description(config: PendulumConfig) -> dict[str, Any]:
         "tension_timing": "preceding interval input stage; unavailable initially",
         "ground_contact": False,
         "drag": False,
-        "supported_envelope": "fixed anchor; taut release from rest; at most 6 s",
+        "geometry_tolerance_m": _GEOMETRY_TOLERANCE_M,
+        "geometry_timing": "endpoint; slack/boundary/extended; no hysteresis",
+        "loading_timing": "tension_time_s; positive loaded, zero unloaded, initially unavailable",
+        "limit_damping": "unilateral constraint regularisation only; not material damping",
+        "supported_envelope": (
+            "fixed anchor; taut release from rest; at most 6 s"
+            if config._is_taut_release
+            else "fixed anchor; shallow transitions; 1 m, -9.81 m/s2; at most 0.2 s"
+        ),
     }
 
 
 def simulate_pendulum(config: PendulumConfig) -> list[PendulumSample]:
-    """Simulate a fresh taut pendulum and return initial plus endpoint samples.
+    """Simulate a fresh suspension and return initial plus endpoint samples.
 
     Owns model construction and all stepping. Optional imports occur here;
     neither configuration nor ordinary package imports require the engine.
@@ -172,7 +227,8 @@ def simulate_pendulum(config: PendulumConfig) -> list[PendulumSample]:
     Raises:
         TypeError: If config is not a PendulumConfig.
         SimulationError: For a missing dependency/device, non-finite state or
-            force, invalid native timing, or departure from the taut envelope.
+            force, invalid native timing, compression, force in demonstrable
+            slack, or departure from the selected operating envelope.
     """
     if not isinstance(config, PendulumConfig):
         raise TypeError("config must be a PendulumConfig")
@@ -195,7 +251,7 @@ def simulate_pendulum(config: PendulumConfig) -> list[PendulumSample]:
             f"{', '.join(sorted(available)) or 'none'}. No automatic fallback."
         )
 
-    radius = config.nominal_length_m + _INITIAL_EXTENSION_M
+    radius = config.nominal_length_m + config.initial_extension_m
     x = radius * sin(config.initial_angle_rad)
     z = -radius * cos(config.initial_angle_rad)
     inertia = 0.004 * config.mass_kg
@@ -244,6 +300,17 @@ def simulate_pendulum(config: PendulumConfig) -> list[PendulumSample]:
     limit_type = int(mujoco.mjtConstraint.mjCNSTR_LIMIT_TENDON)
     current, following = model.state(), model.state()
     control = model.control()
+    speed = config.initial_radial_velocity_m_s
+    current.joint_qd.assign(
+        [
+            speed * sin(config.initial_angle_rad),
+            0.0,
+            -speed * cos(config.initial_angle_rad),
+            0.0,
+            0.0,
+            0.0,
+        ]
+    )
     newton.eval_fk(model, current.joint_q, current.joint_qd, current)
     previous_native_time = 0.0
 
@@ -277,7 +344,8 @@ def simulate_pendulum(config: PendulumConfig) -> list[PendulumSample]:
             tension_time = (step_index - 1) * config.time_step_s
             # MJWarp accumulates time in float32. Check each increment (within
             # a few float32 ULPs), not cumulative drift against a float64 clock.
-            # At <=6 s this is <=6 us, well below the minimum 1 ms step.
+            # Taut: <=6 us at 6 s; transitions: <=1 us at 0.2 s. Both are
+            # below their respective minimum steps (1 ms and 0.25 ms).
             if not isfinite(native_time) or abs(
                 native_time - previous_native_time - config.time_step_s
             ) > 1e-6 * max(1.0, time_s):
@@ -287,14 +355,52 @@ def simulate_pendulum(config: PendulumConfig) -> list[PendulumSample]:
             previous_native_time = native_time
         values = [*pose, *velocity, time_s, length]
         if tension is not None:
-            values.extend((tension, tension_time))
+            values.append(tension)
+        if tension_time is not None:
+            values.append(tension_time)
         if not all(map(isfinite, values)):
             raise SimulationError(f"Non-finite pendulum result at time {time_s} s")
-        if length <= config.nominal_length_m or (tension is not None and tension <= 0):
+        if config._is_taut_release and (
+            length <= config.nominal_length_m or (tension is not None and tension <= 0)
+        ):
             raise SimulationError(
                 f"Pendulum left the supported taut envelope at time {time_s} s: "
                 f"line_length_m={length}, tension_n={tension}"
             )
+        if tension is not None and tension < 0:
+            raise SimulationError(
+                f"Compressive native tension at {tension_time} s: tension_n={tension}"
+            )
+        if not config._is_taut_release:
+            if (
+                not 0.9 * config.nominal_length_m
+                <= length
+                <= config.nominal_length_m + 0.01
+                or sqrt(sum(v * v for v in velocity[:3])) > 1.0
+                or abs(atan2(sqrt(pose[0] ** 2 + pose[1] ** 2), -pose[2])) > 0.1
+            ):
+                raise SimulationError(
+                    f"Pendulum left the supported transition envelope at {time_s} s: "
+                    f"line_length_m={length}, velocity_world_m_s={velocity[:3]}"
+                )
+            if (
+                step_index
+                and samples[-1].line_length_m
+                < config.nominal_length_m - _GEOMETRY_TOLERANCE_M
+                and tension != 0
+            ):
+                raise SimulationError(
+                    f"Native tension in geometric slack at {tension_time} s: "
+                    f"line_length_m={samples[-1].line_length_m}, tension_n={tension}"
+                )
+        extension = length - config.nominal_length_m
+        geometry: Literal["slack", "boundary", "extended"] = (
+            "slack"
+            if extension < -_GEOMETRY_TOLERANCE_M
+            else "extended"
+            if extension > _GEOMETRY_TOLERANCE_M
+            else "boundary"
+        )
         return PendulumSample(
             step_index,
             time_s,
@@ -305,6 +411,8 @@ def simulate_pendulum(config: PendulumConfig) -> list[PendulumSample]:
             length,
             tension,
             tension_time,
+            geometry,
+            None if tension is None else "loaded" if tension > 0 else "unloaded",
         )
 
     samples = [sample(0)]

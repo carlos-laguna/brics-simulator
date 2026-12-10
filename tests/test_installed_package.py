@@ -4,7 +4,7 @@ import json
 import os
 import subprocess
 import sysconfig
-from importlib.metadata import requires, version
+from importlib.metadata import metadata, requires, version
 from importlib.util import find_spec
 from pathlib import Path
 
@@ -32,6 +32,17 @@ def test_modules_are_loaded_from_installed_wheel() -> None:
         brics.recording,
     ):
         assert Path(module.__file__).resolve().is_relative_to(installed)
+
+
+def test_installed_package_exposes_inline_types() -> None:
+    assert (Path(brics.__file__).parent / "py.typed").is_file()
+
+
+def test_installed_metadata_links_to_project_and_documentation() -> None:
+    links = metadata("brics").get_all("Project-URL") or []
+    assert "Documentation, https://carlos-laguna.github.io/brics-simulator/" in links
+    assert "Repository, https://github.com/carlos-laguna/brics-simulator" in links
+    assert "Issues, https://github.com/carlos-laguna/brics-simulator/issues" in links
 
 
 def test_engine_installation_matches_selected_extra() -> None:

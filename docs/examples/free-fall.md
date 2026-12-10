@@ -2,8 +2,8 @@
 
 BRICS simulates a rigid sphere under uniform gravity using Newton's semi-implicit
 Euler solver. The example checks the connection between physical inputs, the solver
-and recorded results. A native installed wheel is checked on CPU, alongside the
-earlier source-based GPU baseline in kit-less Isaac Lab. The repository README
+and recorded results. Source and installed-wheel checks cover CPU and GPU, both
+natively and inside the pinned kit-less Isaac Lab image. The repository README
 owns setup and verification commands for both native and container workflows.
 
 ## Python interface
@@ -53,6 +53,11 @@ with defaults matching the CLI. Validation needs no engine. The original
 validation. Missing Newton or Warp produces an installation hint; a missing
 device reports the available devices. Unrelated import and backend failures keep
 their original exceptions and tracebacks.
+
+Physical inputs use Python's `numbers.Real` contract and are converted to plain
+floats before validation, simulation and recording. Integers and real scalar types
+such as `fractions.Fraction` are accepted; booleans and non-real types are rejected.
+This also applies to pendulum inputs and the probe's timestep and tolerance.
 
 ## Command-line and record format
 
@@ -120,11 +125,13 @@ uninterrupted run. Height and velocity are compared in their SI units against
 bookkeeping derived from the step index and are not compared. Batch invariance is
 not applicable, because this scenario has no parallel execution.
 
-For this scene the recorded sample is the complete dynamic state — nothing
-excites the remaining coordinates — so a matching restored continuation
-demonstrates that the run records are checkpoint-complete here. A scene with
-contact or hidden solver state will need an engine-level snapshot instead, and
-must extend the probe before any paired-comparison claim.
+The reconstruction uses height and vertical velocity because this reference has
+constant gravity and no excited rotation or other motion. Exact agreement is
+evidence for these tested continuations; it does not establish a general checkpoint
+format or restoration of every engine field. A scene with contact or hidden solver
+state needs a separate completeness assessment and an engine-level snapshot before
+paired-comparison claims. The comparator rejects non-finite heights or velocities
+in either trajectory, including invalid later samples.
 
 A probe that completes but detects differences is a completed record with
 `results.passed: false` and exit code 1; dependency, device and numerical
@@ -281,6 +288,8 @@ Checked on the same workstation against the pinned image digest recorded in the
   through the installed CLI inside the container; `probe.json` carries the
   image digest.
 
-This closes the free-fall packaging milestone's verification items. Continuous
-integration still runs host checks only; GPU and container jobs remain manual
-workstation commands by policy.
+This closes the free-fall packaging milestone's verification items. Current CI
+also checks base and CPU wheel installations, documentation and the development
+container; GPU and pinned Isaac-container checks remain workstation commands.
+The [distribution verification record](../distribution.md#verification-record)
+records the later repository audit without replacing these historical results.

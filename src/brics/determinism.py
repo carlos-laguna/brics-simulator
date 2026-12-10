@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from math import isfinite
 
+from brics._validation import _real_float
 from brics.examples.free_fall import FreeFallConfig, FreeFallSample, simulate_free_fall
 
 
@@ -18,7 +19,8 @@ class DeterminismProbeConfig:
 
     The probe runs the free-fall reference with its default physical inputs;
     only execution-relevant settings are configurable. Validation does not
-    import the engine.
+    import the engine. The time step and tolerance are stored as plain floats;
+    booleans are rejected.
 
     Attributes:
         time_step_s: Finite, strictly positive physics step in seconds.
@@ -43,9 +45,11 @@ class DeterminismProbeConfig:
 
     def __post_init__(self) -> None:
         # Reuse the free-fall contract for the step count, time step and device.
-        FreeFallConfig(
+        scenario = FreeFallConfig(
             time_step_s=self.time_step_s, steps=self.steps, device=self.device
         )
+        object.__setattr__(self, "time_step_s", scenario.time_step_s)
+        object.__setattr__(self, "tolerance", _real_float(self.tolerance, "tolerance"))
         if self.steps < 2:
             raise ValueError("steps must be at least 2 to snapshot mid-episode")
         if isinstance(self.snapshot_step, bool) or not isinstance(
@@ -105,7 +109,8 @@ def compare_trajectories(
         The per-field worst-case absolute differences over all aligned pairs.
 
     Raises:
-        ValueError: If the sequences are empty or their lengths differ.
+        ValueError: If the sequences are empty, their lengths differ, or a compared
+            height or velocity is non-finite.
     """
     if len(reference) != len(candidate):
         raise ValueError(
@@ -113,6 +118,10 @@ def compare_trajectories(
         )
     if not reference:
         raise ValueError("Trajectory comparison needs at least one sample")
+    for name, samples in (("reference", reference), ("candidate", candidate)):
+        for index, sample in enumerate(samples):
+            if not isfinite(sample.height_m) or not isfinite(sample.velocity_z_m_s):
+                raise ValueError(f"Non-finite physical state in {name} sample {index}")
     return TrajectoryComparison(
         sample_count=len(reference),
         max_abs_height_difference_m=max(
@@ -147,11 +156,11 @@ def run_determinism_probe(config: DeterminismProbeConfig) -> DeterminismProbeRep
 
     Replay executes the same run twice and compares every sample. Restore
     rebuilds the scene from the recorded state at ``snapshot_step`` and
-    compares the continuation against the uninterrupted run. For this scene
-    the recorded sample is the complete dynamic state, because nothing excites
-    the remaining coordinates, so a restored continuation that matches the
-    uninterrupted run demonstrates checkpoint-complete records. A scene with
-    hidden solver or contact state needs an engine-level snapshot instead.
+    compares the continuation against the uninterrupted run. Reconstruction uses
+    height and vertical velocity because no other motion is excited here. Exact
+    agreement is evidence for the tested continuations, not proof that every
+    engine field has been restored. A scene with hidden solver or contact state
+    needs a separate completeness assessment and an engine-level snapshot.
 
     Args:
         config: Validated probe settings; the free-fall physical inputs keep
@@ -161,9 +170,12 @@ def run_determinism_probe(config: DeterminismProbeConfig) -> DeterminismProbeRep
         The two comparisons and whether both lie within config.tolerance.
 
     Raises:
+        TypeError: If config is not a DeterminismProbeConfig.
         SimulationError: If the engine, device or a finite state is unavailable,
             exactly as for the underlying free-fall runs.
     """
+    if not isinstance(config, DeterminismProbeConfig):
+        raise TypeError("config must be a DeterminismProbeConfig")
     scenario = FreeFallConfig(
         time_step_s=config.time_step_s, steps=config.steps, device=config.device
     )
