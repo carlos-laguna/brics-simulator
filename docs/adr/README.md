@@ -16,6 +16,7 @@ confirmed the physics ownership and Python decisions already followed by the cod
 | [003](003-optional-rendering-and-middleware.md) | Use Unreal for rendering and sensors | Rejected |
 | [004](004-python-application-layer.md) | Use Python for the application layer | Accepted |
 | [005](005-isaac-lab-and-newton.md) | Start with kit-less Isaac Lab and Newton | Accepted |
+| [006](006-safety-as-measured-platform-capability.md) | Represent safety as declared hazards and evaluator-owned measurement | Accepted |
 
 [Read the platform decision brief](platform-decision-brief.md).
 

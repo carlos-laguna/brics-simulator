@@ -178,6 +178,25 @@ tolerances. Do not promise bitwise identity across versions or hardware. Pose pl
 rerunning recorded actions, and restoring a complete simulator checkpoint have different
 guarantees and must be named separately.
 
+## Determinism and state restoration
+
+Paired comparisons — two controllers on identical scenarios, or candidate
+actions branched from one instant — are only as trustworthy as the solver's
+determinism, which GPU execution does not guarantee by default. Before any
+paired-comparison claim on a scene, run and record a determinism probe on the
+selected solver, device and versions:
+
+1. **Replay:** the same seed and commands twice; compare full trajectories,
+   bitwise or within a declared, justified tolerance.
+2. **Restore:** snapshot mid-episode, restore, and continue through a contact;
+   compare against the uninterrupted run under the same comparison rule.
+3. **Invariance:** results do not change with batch size or execution order
+   where parallel execution is used.
+
+A probe that only passes with a tolerance bounds what paired comparisons can
+resolve; record that bound with the scene. If the selected solver cannot pass,
+that is a platform decision point, not a detail to absorb silently.
+
 ## Gates for supported scenarios
 
 A scenario is ready for baseline research when its contract and assumptions are

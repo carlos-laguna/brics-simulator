@@ -9,11 +9,12 @@
 |---|---|---|
 | Development environment | Importable package and kit-less Isaac Lab GPU setup | Package import and Newton GPU stepping verified |
 | Free-fall reference example | Small Python API, installed CLI and CSV/JSON records | Native base and CPU wheel checks pass. Installed-wheel GPU verification and the updated container build/run remain pending. |
-| Suspended-load reference scene | Documented payload, suspension and commands | Equilibrium and swing reference cases; explicit units and frames |
+| Suspended-load reference scene | Documented payload, suspension and commands | Equilibrium and swing reference cases; explicit units and frames; determinism probe passed (see [validation](validation.md#determinism-and-state-restoration)) |
 | Construction asset and camera reference scene | One inspected rig or crane asset, component and receiving fixture, with photorealistic camera observations | Asset dimensions and transforms checked; known camera projections and image/state timing verified; rendering preserves reference dynamics within stated tolerances |
 | Reference perception pipeline | An example estimator consuming camera observations through a documented interface | Errors measured against separate ground truth across declared poses, lighting and occlusion cases; failed estimates recorded |
 | Disturbance and contact cases | Prescribed wind, landing and fixture interaction | Correct forces/moments, contact records and numerical sensitivity studies |
 | Reusable placement scenario | Configurable placement task with observation and metric contracts | Documented assumptions, reset behaviour and successful/unsuccessful reference cases |
+| Safety margins and events | Hazard entities with margin channels and event records for the placement task ([safety framework](safety.md), phase S0) | Reference cases with known margins and events pass; contact-metric sensitivity recorded; failing episodes retained and labelled |
 | Perception-driven placement | A controller using image-derived estimates in the verified placement scenario | Successful and unsuccessful runs under declared sensing variations; comparison with an explicitly identified ground-truth reference controller; observation access checked |
 | Optional integrations | Isaac Sim RTX LiDAR or ROS 2 bridge | Demonstrated need and verified timing, transforms and reset behaviour |
 
@@ -66,7 +67,11 @@ there is an implemented integration with a defined check.
 ## Deferred decisions
 
 Future backends, asset formats and integrations need concrete requirements,
-capability declarations and validation. Reassess dependencies when a supported
+capability declarations and validation. The later
+[safety framework phases](safety.md#implementation-strategy) (the versioned
+safety suite and any adopted candidate hazards) and the
+[interpretability bridge](interpretability.md)
+remain proposals until the placement scenario and its first consumers exist. Reassess dependencies when a supported
 case exposes a documented limitation. Keep architectural decisions in the
 [ADR register](adr/README.md).
 

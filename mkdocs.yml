@@ -12,6 +12,8 @@ nav:
   - Project scope: project-scope.md
   - Architecture: architecture.md
   - Validation and limitations: validation.md
+  - Safety framework: safety.md
+  - Interpretability bridge: interpretability.md
   - Free-fall example: examples/free-fall.md
   - Platform roadmap: roadmap.md
   - Decisions:
@@ -21,6 +23,7 @@ nav:
       - Unreal rendering and sensors: adr/003-optional-rendering-and-middleware.md
       - Python application layer: adr/004-python-application-layer.md
       - Isaac Lab and Newton: adr/005-isaac-lab-and-newton.md
+      - Safety as measured capability: adr/006-safety-as-measured-platform-capability.md
       - Platform decision brief: adr/platform-decision-brief.md
       - Template: adr/template.md
   - References: references.md

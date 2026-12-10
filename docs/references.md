@@ -71,6 +71,53 @@ CARLA's road-specific abstractions or assuming its physics integrations meet
 suspended-load requirements or others. This is an architectural analogy, not an engine
 comparison or a plan to fork CARLA.
 
+## Safety evaluation ecosystems
+
+Checked by targeted search on 10 December 2026, at abstract depth; verify
+before implementation. These support the
+[community-leverage strategy](safety.md#leverage-existing-ecosystems). None of
+the surveyed suites covers construction hazards.
+
+- [Safety Gym](https://cdn.openai.com/safexp-short.pdf) (Ray et al., 2019):
+  origin of the constrained-RL evaluation triple — task performance, constraint
+  satisfaction and safety regret during training.
+- [Safety-Gymnasium](https://arxiv.org/abs/2310.12567): the current standard
+  SafeRL benchmark and its per-step cost API convention.
+- [OmniSafe](https://arxiv.org/abs/2305.09304): constrained-RL algorithm
+  infrastructure and tuned baselines over that convention.
+- [safe-control-gym](https://github.com/utiasDSL/safe-control-gym): constraint
+  and disturbance specifications for safe learning-based control.
+- [HASARD](https://arxiv.org/abs/2503.08241): vision-based safe-RL benchmark
+  with staged difficulty.
+- [OopsieVerse](https://arxiv.org/abs/2606.31993): damage-aware outcome
+  labelling for manipulation safety.
+- [Hazardous human worker behaviour in simulation](https://arxiv.org/abs/2111.14433)
+  and [simulation-based early safety validation](https://arxiv.org/abs/2011.10294):
+  methodology for probing robot safety with deliberately unsafe human
+  behaviour; relevant only if the candidate human-proxy hazard is adopted.
+- [NIST SSM testbed](https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=910293):
+  measurement protocol for speed-and-separation monitoring experiments; same
+  conditional relevance.
+- Suspended-load control baselines:
+  [sampling-based MPC for shipboard crane sway suppression](https://arxiv.org/abs/2603.16407)
+  and [residual RL for large-crane container lifting](https://arxiv.org/abs/2602.05895).
+- [rerun](https://rerun.io): time-aligned multimodal logging and replay,
+  candidate substrate for the [interpretability bridge](interpretability.md).
+
+## Safety thresholds and standards
+
+The [safety framework](safety.md) records the source of every configured
+threshold. For the core catalogue the primary sources are the rig's own rated
+limits and declared assumptions. If candidate hazards are adopted later,
+external sources become relevant: crane operation rules near power lines (for
+example, the minimum clearance distances tabulated in OSHA 29 CFR 1926
+Subpart CC for cranes and derricks in construction) and separation principles
+from collaborative-robotics guidance (for example, speed and separation
+monitoring in ISO/TS 15066). Consult
+and record the exact edition when configuring a scenario. Encoding a value from
+such a source supports reproducibility of the scenario; it is not a compliance
+claim and BRICS redistributes no standard text.
+
 ## Development tooling
 
 - [uv dependency management](https://docs.astral.sh/uv/concepts/projects/dependencies/):
