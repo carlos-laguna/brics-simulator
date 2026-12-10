@@ -8,9 +8,10 @@ reusable simulation of suspended-load handling and placement.
 BRICS was initiated by Carlos Laguna Sanchez during his MPhil research at the University
 of Cambridge.
 
-> **Status:** Free fall has an installed CLI, CSV/JSON run records and an optional
-> Newton installation. Native CPU reference checks pass. The earlier source-based
-> GPU baseline is recorded; verification of the new wheel on GPU remains pending.
+> **Status:** Free fall has an installed CLI, CSV/JSON run records, a
+> replay/restore determinism probe and an optional Newton installation. Native
+> CPU and GPU reference and wheel checks pass; the probe is exact on both
+> devices for this scene. The pinned-container checks remain pending.
 
 ## Vision
 
@@ -124,9 +125,13 @@ uv run --no-sync brics free-fall --device cpu --output-dir outputs/free-fall-cpu
 ```
 
 Use `--device cuda:0` on a configured NVIDIA workstation. The default device is
-`cuda:0`; a missing GPU causes an error rather than switching to CPU. CPU support
-has been checked for this free-fall scenario and solver only. Both devices use
-the same `newton` extra; it installs Newton 1.6.1 and Warp 1.17.0.
+`cuda:0`; a missing GPU causes an error rather than switching to CPU. CPU and GPU
+support have been checked for this free-fall scenario and solver only. Both
+devices use the same `newton` extra; it installs Newton 1.6.1 and Warp 1.17.0.
+
+`brics determinism --device cpu --output-dir outputs/probe-cpu` runs the
+replay/restore determinism probe for the same scene and records `probe.json`;
+see the [probe guide](docs/examples/free-fall.md#determinism-probe).
 
 The default experiment starts at 1 m, with zero vertical velocity and gravity
 -9.81 m/s², and takes 40 steps of 0.01 s. Use `brics free-fall --help` to see the
@@ -179,10 +184,11 @@ command. The writable `outputs/` directory persists after the container exits.
 The GPU check uses the image's Python and pytest. Once the GPU driver and container
 toolkit are configured, Docker supplies the Python environment for this workflow.
 
-Expect 12 passing GPU cases. Six combine the `10ms` and `5ms` step sizes with
+Expect 16 passing GPU cases. Six combine the `10ms` and `5ms` step sizes with
 initial velocities of zero, +2 and -2 m/s. Each checks every recorded sample against
 the expected numerical trajectory. Two check zero steps and non-finite output.
 Four exercise the CLI, exported trajectories and numerical-failure records.
+Four run the determinism probe and its recorded CLI form.
 The launcher forwards pytest arguments, so use `./scripts/test-gpu -k 10ms` to run
 the three coarser cases.
 
@@ -231,8 +237,9 @@ and the [Isaac Sim licence FAQ](https://docs.isaacsim.omniverse.nvidia.com/6.2.0
 - [Architecture decision records](docs/adr/README.md)
 - [References](docs/references.md)
 
-The free-fall packaging implementation is present. Its remaining verification gate
-is installed-wheel GPU execution natively and in the pinned container, plus a fresh
+The free-fall packaging implementation is present, with native CPU and GPU wheel
+checks passing and the determinism probe exact on both devices. Its remaining
+verification gate is the pinned-container checks plus a fresh
 development-container build/run. The next modelling milestone is the suspended-load
 reference scene. Device support must be verified for each scenario and solver; see the
 [dependency and device policy](docs/architecture.md#dependencies-and-execution-devices).

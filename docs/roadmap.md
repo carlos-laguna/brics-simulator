@@ -8,7 +8,7 @@
 | Milestone | Deliverable | Completion evidence |
 |---|---|---|
 | Development environment | Importable package and kit-less Isaac Lab GPU setup | Package import and Newton GPU stepping verified |
-| Free-fall reference example | Small Python API, installed CLI and CSV/JSON records | Native base and CPU wheel checks pass. Installed-wheel GPU verification and the updated container build/run remain pending. |
+| Free-fall reference example | Small Python API, installed CLI, CSV/JSON records and the `brics determinism` probe | Native base, CPU and GPU wheel checks pass; the determinism probe is exact on both devices. The pinned-container checks and updated container build/run remain pending. |
 | Suspended-load reference scene | Documented payload, suspension and commands | Equilibrium and swing reference cases; explicit units and frames; determinism probe passed (see [validation](validation.md#determinism-and-state-restoration)) |
 | Construction asset and camera reference scene | One inspected rig or crane asset, component and receiving fixture, with photorealistic camera observations | Asset dimensions and transforms checked; known camera projections and image/state timing verified; rendering preserves reference dynamics within stated tolerances |
 | Reference perception pipeline | An example estimator consuming camera observations through a documented interface | Errors measured against separate ground truth across declared poses, lighting and occlusion cases; failed estimates recorded |
@@ -19,11 +19,12 @@
 | Optional integrations | Isaac Sim RTX LiDAR or ROS 2 bridge | Demonstrated need and verified timing, transforms and reset behaviour |
 
 The free-fall packaging implementation now includes the Newton extra, a thin
-`brics free-fall` CLI, CSV trajectories, versioned JSON run records and useful
-failure messages. Clean native Python 3.12 base and CPU wheel checks pass.
-CPU evidence covers this scenario and solver only. The packaging milestone still
-needs installed-wheel GPU execution natively and in the pinned container, and
-a build/run of the updated development image. The README gives the commands.
+`brics free-fall` CLI, CSV trajectories, versioned JSON run records, useful
+failure messages and a `brics determinism` replay/restore probe. Clean native
+Python 3.12 base, CPU and GPU wheel checks pass; evidence covers this scenario
+and solver only. The packaging milestone still needs the pinned-container
+checks and a build/run of the updated development image. The README gives the
+commands.
 
 The first application guides priorities. New users and evidence can change
 their order. After packaging, camera and estimator investigations can accompany

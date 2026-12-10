@@ -105,6 +105,29 @@ Unexpected backend exceptions are recorded and re-raised, preserving their trace
 and a non-zero process exit. Run records support inspection and rerunning the stated
 experiment; they are not simulator checkpoints or a bitwise reproducibility promise.
 
+## Determinism probe
+
+`brics determinism` implements the
+[determinism and state restoration checks](../validation.md#determinism-and-state-restoration)
+for this scene and writes `probe.json`. **Replay** runs the reference twice with
+identical inputs and compares every sample. **Restore** rebuilds the scene from the
+recorded sample at `--snapshot-step` and compares the continuation against the
+uninterrupted run. Height and velocity are compared in their SI units against
+`--tolerance`, which defaults to zero (exact equality); time labels are host
+bookkeeping derived from the step index and are not compared. Batch invariance is
+not applicable, because this scenario has no parallel execution.
+
+For this scene the recorded sample is the complete dynamic state — nothing
+excites the remaining coordinates — so a matching restored continuation
+demonstrates that the run records are checkpoint-complete here. A scene with
+contact or hidden solver state will need an engine-level snapshot instead, and
+must extend the probe before any paired-comparison claim.
+
+A probe that completes but detects differences is a completed record with
+`results.passed: false` and exit code 1; dependency, device and numerical
+failures are recorded as `failed`, also with exit code 1. Exit code 2 reports
+invalid arguments, as for `free-fall`.
+
 ## Reference calculation
 
 The test uses three initial velocities, 0, +2 and -2 m/s, at two step sizes. Every
@@ -154,6 +177,9 @@ Review these tolerances when changing the solver or extending the run duration.
 
 - Four CLI cases per device exercise both step sizes, zero steps and numerical
   failure. Exported CSV samples are compared against the independent equations.
+- Four determinism cases per device check exact replay and restore at snapshot
+  steps 1, 20 and 39, plus a recorded CLI probe. Host cases cover probe inputs,
+  comparison logic, probe records and exit codes without the engine.
 - Additional host cases check dependency errors, explicit device selection,
   argument handling, run records, failure propagation and protection of existing data.
 
@@ -210,8 +236,27 @@ and exercised the installed CLI. The CPU result covers all eight physics cases
 and four CLI/recording cases for this solver.
 
 Installed-wheel GPU checks, the pinned-container CLI/wheel checks and the updated
-development-image build/run remain unverified in this session: no NVIDIA device
+development-image build/run remained unverified in that session: no NVIDIA device
 was exposed and Docker socket access was denied. Compose configuration was checked.
-The earlier GPU baseline above is not evidence that the new packaging passes those
-checks. The README provides commands to close this remaining verification gate.
-See the [roadmap](../roadmap.md) and [validation policy](../validation.md).
+The installed-wheel GPU gap was closed on 10 December (below); the container
+checks remain pending.
+
+### Determinism probe and native GPU checks, 10 December 2026
+
+Checked natively on Linux x86-64 with Python 3.12.15, Newton 1.6.1, Warp 1.17.0,
+NumPy 2.5.5 and an NVIDIA GeForce RTX 5070 Ti (driver 595.99.02). Results:
+
+- The determinism probe passed with **zero worst-case difference** — replay and
+  restore exactly identical — on both `cpu` and `cuda:0`, at snapshot steps 1,
+  20 and 39 over 40 steps of 10 ms, through the library and the recorded CLI.
+- The full checkout suite passed 109 cases with both device flags enabled
+  (3 installed-wheel-only skips), covering all earlier CPU and GPU references.
+- `scripts/check_wheel.py --device cuda:0` passed 96 cases in a clean
+  environment outside the checkout, closing the previously pending
+  installed-wheel GPU verification for this scenario and solver.
+
+Exactness here establishes determinism for this single-body scene, solver and
+machine only. It is not a cross-hardware promise, and scenes with contact or
+hidden solver state must re-run the probe with an engine-level snapshot. The
+pinned-container CLI/wheel checks and the updated development-image build/run
+remain the outstanding verification items; the README gives the commands.

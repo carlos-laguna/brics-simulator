@@ -5,8 +5,9 @@ It is an open-source construction robotics project, currently focused on
 simulation of suspended-load handling and placement.
 
 > **Implementation status:** BRICS packages a headless Newton free-fall API and CLI
-> with CSV/JSON records. Native CPU wheel checks pass at two time steps. The earlier
-> source-based Isaac Lab GPU baseline is recorded; new wheel GPU checks are pending.
+> with CSV/JSON records, plus a replay/restore determinism probe. Native CPU and
+> GPU wheel checks pass; the probe is exact on both devices for this scene. The
+> pinned-container checks remain pending.
 
 The [roadmap](roadmap.md) extends the mechanical reference cases towards
 photorealistic camera scenes, reference perception pipelines and perception-driven
