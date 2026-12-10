@@ -3,10 +3,31 @@
 import re
 from dataclasses import dataclass
 from math import isfinite
+from typing import Any
 
 
 class SimulationError(RuntimeError):
     """An expected dependency, device or numerical failure prevented a valid run."""
+
+
+_SPHERE_RADIUS_M = 0.1
+
+
+def backend_description() -> dict[str, Any]:
+    """Return this scene's backend realisation for inclusion in run records.
+
+    The scene module owns these facts because it builds the model; recorders
+    require them as an input instead of assuming any scene's defaults. Returns
+    a new dictionary on each call so callers cannot alter later records.
+    """
+    return {
+        "engine": "newton",
+        "solver": "SolverSemiImplicit",
+        "sphere_radius_m": _SPHERE_RADIUS_M,
+        "world_up_axis": "+Z",
+        "ground_contact": False,
+        "drag": False,
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,7 +184,7 @@ def simulate_free_fall(
     )
     pose = wp.transform(wp.vec3(0.0, 0.0, initial_height_m), wp.quat_identity())
     body = builder.add_body(xform=pose)
-    builder.add_shape_sphere(body, radius=0.1)
+    builder.add_shape_sphere(body, radius=_SPHERE_RADIUS_M)
     model = builder.finalize(device=device)
     solver = newton.solvers.SolverSemiImplicit(model)
     current = model.state()

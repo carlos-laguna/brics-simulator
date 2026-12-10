@@ -17,7 +17,11 @@ from brics.determinism import (
     DeterminismProbeReport,
     run_determinism_probe,
 )
-from brics.examples.free_fall import FreeFallConfig, simulate_free_fall
+from brics.examples.free_fall import (
+    FreeFallConfig,
+    backend_description,
+    simulate_free_fall,
+)
 
 
 def _timestamp() -> str:
@@ -76,22 +80,19 @@ def _device_details(device: str) -> dict[str, Any]:
     return details
 
 
-def _new_record(scenario: str, parameters: dict[str, Any]) -> dict[str, Any]:
+def _new_record(
+    scenario: str, parameters: dict[str, Any], backend: dict[str, Any]
+) -> dict[str, Any]:
     # The shared skeleton of every run record; see the free-fall example guide.
+    # The backend realisation must come from the scene module that builds the
+    # model, so no scenario can inherit another scene's provenance by default.
     return {
         "schema_version": 1,
         "scenario": scenario,
         "status": "running",
         "started_at_utc": _timestamp(),
         "parameters": parameters,
-        "backend": {
-            "engine": "newton",
-            "solver": "SolverSemiImplicit",
-            "sphere_radius_m": 0.1,
-            "world_up_axis": "+Z",
-            "ground_contact": False,
-            "drag": False,
-        },
+        "backend": backend,
         "code_sha256": _code_hash(),
         "environment": {
             "python": platform.python_version(),
@@ -151,7 +152,7 @@ def record_free_fall(config: FreeFallConfig, output_dir: Path) -> None:
         OSError: If the output cannot be written.
         Exception: Original simulation failures, after recording their details.
     """
-    record = _new_record("free-fall", asdict(config))
+    record = _new_record("free-fall", asdict(config), backend_description())
     _create_output_dir(output_dir)
     record_path = output_dir / "run.json"
     _write_record(record_path, record)
@@ -206,7 +207,8 @@ def record_determinism_probe(
         OSError: If the output cannot be written.
         Exception: Original probe failures, after recording their details.
     """
-    record = _new_record("free-fall-determinism", asdict(config))
+    # The probe runs the free-fall scene, so it records that scene's backend.
+    record = _new_record("free-fall-determinism", asdict(config), backend_description())
     record["probe"] = {
         "checks": ["replay", "restore"],
         "compared_fields": ["height_m", "velocity_z_m_s"],
