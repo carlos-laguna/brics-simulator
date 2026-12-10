@@ -128,7 +128,8 @@ uv run --no-sync brics free-fall --device cpu --output-dir outputs/free-fall-cpu
 Use `--device cuda:0` on a configured NVIDIA workstation. The default device is
 `cuda:0`; a missing GPU causes an error rather than switching to CPU. CPU and GPU
 support have been checked for this free-fall scenario and solver only. Both
-devices use the same `newton` extra; it installs Newton 1.6.1 and Warp 1.17.0.
+devices use the same `newton` extra; it installs Newton 1.6.1, Warp 1.17.0,
+MuJoCo 3.12.0 and MuJoCo Warp 3.12.0. The latter two supply the suspension solver.
 
 `brics determinism --device cpu --output-dir outputs/probe-cpu` runs the
 replay/restore determinism probe for the same scene and records `probe.json`;

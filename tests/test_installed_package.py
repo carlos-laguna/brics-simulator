@@ -38,6 +38,25 @@ def test_engine_installation_matches_selected_extra() -> None:
     else:
         assert find_spec("newton") is None
         assert find_spec("warp") is None
+        assert find_spec("mujoco") is None
+        assert find_spec("mujoco_warp") is None
+
+
+def test_newton_extra_pins_suspension_dependencies() -> None:
+    dependencies = [Requirement(item) for item in requires("brics") or []]
+    for name, expected in {
+        "newton": "1.6.1",
+        "warp-lang": "1.17.0",
+        "mujoco": "3.12.0",
+        "mujoco-warp": "3.12.0",
+    }.items():
+        matches = [item for item in dependencies if item.name == name]
+        assert len(matches) == 1, name
+        dependency = matches[0]
+        assert str(dependency.specifier) == f"=={expected}"
+        assert dependency.marker is not None
+        assert dependency.marker.evaluate({"extra": "newton"})
+        assert not dependency.marker.evaluate({"extra": ""})
 
 
 def test_installed_console_script_works_without_source(tmp_path: Path) -> None:

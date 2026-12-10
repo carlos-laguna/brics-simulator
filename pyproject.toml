@@ -15,6 +15,8 @@ dependencies = []
 newton = [
     "newton==1.6.1",
     "warp-lang==1.17.0",
+    "mujoco==3.12.0",
+    "mujoco-warp==3.12.0",
 ]
 
 [project.scripts]
