@@ -26,6 +26,11 @@ and runs; evidence covers this scenario and solver only. The
 [verification record](examples/free-fall.md#verification-record) has the
 details and the README gives the commands.
 
+The [taut pendulum reference](examples/pendulum.md) now covers the fixed-anchor
+part of the suspended-load row, including equilibrium, native tension, swing and
+timestep refinement on CPU and GPU. Slack/re-tension, commands and a solver-specific
+determinism/restore probe remain later gates; the full row is not complete.
+
 The first application guides priorities. New users and evidence can change
 their order. After packaging, camera and estimator investigations can accompany
 the mechanical reference cases. Perception-driven placement depends on both
@@ -48,10 +53,10 @@ and second engine are not prerequisites for the first supported examples.
 
 Keep the contributor environment small. The current GPU environment is pinned by its
 image digest, with package versions recorded in the free-fall reference. The
-optional `newton` extra pins Newton and Warp to that baseline.
+optional `newton` extra pins Newton, Warp, MuJoCo and MuJoCo Warp to that baseline.
 Keep dependency installation separate from runtime CPU/GPU selection, following the
 [dependency and device policy](architecture.md#dependencies-and-execution-devices).
-The native CPU checks exercise the same free-fall references. Update the
+Native CPU and GPU checks exercise both supported reference scenes. Update the
 project metadata, lockfile, Docker, CI and setup documentation together when
 dependencies change. Keep development and documentation tools in their respective
 groups, and keep top-level package imports lightweight.

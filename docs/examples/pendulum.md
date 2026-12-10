@@ -1,10 +1,303 @@
-# Pendulum: solver investigation and scene handoff
+# Suspended-load pendulum reference
 
-**Status: PR 0 findings, 10 December 2026.** There is no supported pendulum API
-or CLI yet. This investigation prepares PR 1; it does not complete the suspended-load
-roadmap milestone or validate placement, contact or physical rope impacts.
+**Status: PR 1, 10 December 2026.** The supported fixed-anchor, single-line
+reference uses Newton's MuJoCo upper-limit spatial tendon and a rigid payload
+attached at its centre of mass (COM). It has a validated configuration, Python
+API, installed CLI, CSV/JSON records and actual CPU/GPU reference tests.
+The [PR 0 investigation](#pr-0-investigation-historical) remains below as evidence.
 
-## Recommendation
+This is a fixed **nominal** length with declared numerical compliance. It is not
+an exactly inextensible line or a calibrated rope. Slack/re-tension, moving anchors,
+wind, contact and safety S0 remain outside this PR. The suspended-load roadmap row
+also requires later commands and determinism work; it is not complete.
+
+## Python interface and operating envelope
+
+```python
+from brics.examples.pendulum import PendulumConfig, simulate_pendulum
+
+samples = simulate_pendulum(PendulumConfig(device="cpu"))
+```
+
+The API takes an immutable `PendulumConfig`, constructs a fresh model and returns
+a caller-owned list of immutable `PendulumSample` objects. Engine objects remain
+inside the implementation. Configuration and ordinary imports work without optional
+engine dependencies. `backend_description(config)` belongs to this scene and returns
+fresh model, solver and timing metadata for its recorder.
+
+| Input | Default | Accepted range |
+| --- | ---: | --- |
+| `nominal_length_m` | 1 m | 0.5–2 m |
+| `mass_kg` | 1 kg | 0.5–2 kg |
+| `initial_angle_rad` | 0.05 rad | −0.05 to +0.05 rad; zero requests a static hang |
+| `gravity_z_m_s2` | −9.81 m/s² | −20 to −1 m/s² |
+| `time_step_s` | 0.002 s | 0.001–0.004 s |
+| `steps` | 3000 | Non-negative integer, excluding booleans; at most 6 s total |
+| `device` | `cuda:0` | Explicit `cpu` or `cuda:N`; unavailable devices fail without fallback |
+
+Physical inputs must be finite real numbers; booleans are rejected. These are
+conservative numerical reference bounds, not a claim about arbitrary crane loads.
+Tests cover the baseline, gravity/mass/length extremes and the fastest and slowest
+natural-frequency corners. They do not exhaust every combination. Wider ranges,
+longer durations and initial velocities need additional validation.
+
+All quantities use SI units. The world frame is right-handed, with +Z up and the
+fixed anchor at `(0, 0, 0)`. Positive angle runs from downward vertical towards +X.
+Initial COM position is `(r*sin(angle), 0, -r*cos(angle))`, where
+`r = nominal_length_m + 0.0004 m`. Linear and angular velocities are zero. Orientation
+is identity. The 0.4 mm geometric preload deliberately avoids the device-sensitive
+nominal-radius activation boundary found in PR 0. It is neither an initial force
+measurement nor an exact equilibrium assertion. There is no hidden settling phase.
+
+The rigid payload has diagonal inertia `0.004 * mass_kg kg·m²` about its COM in
+body axes, equivalent to a uniform sphere of radius 0.1 m. Both gravity and the
+straight, massless two-site tendon act through the COM, so no suspension torque
+couples orientation to translation. The point-pendulum reference is therefore
+appropriate. The original procedural model contains no imported asset, collision
+geometry, wind, drag, actuator or ground.
+
+## Solver and compliance
+
+The `newton` extra pins Newton 1.6.1, Warp 1.17.0, MuJoCo 3.12.0 and MuJoCo Warp
+3.12.0. `SolverMuJoCo` explicitly selects **MuJoCo C on CPU** and **MuJoCo Warp on
+CUDA**. These are distinct numerical paths through Newton's interface.
+
+The named spatial tendon `line` has an upper length limit, range `[0, L]`, zero
+margin, zero material stiffness, zero unconditional damping and zero friction loss.
+Limit regularisation still introduces compliance and radial damping:
+`solreflimit=(0.02, 1)` and `solimplimit=(0.9, 0.95, 0.001, 0.5, 2)`.
+The integrator is `implicitfast`, the constraint solver is `newton`, with 100
+iterations, tolerance `1e-8`, contacts disabled and `update_data_interval=1`.
+The 20 ms limit time constant is at least five times the largest accepted step.
+These are numerical assumptions, not measured rig parameters.
+
+For static extension `e > 0`, let `x = min(e / 0.001 m, 1)`. The declared impedance
+is `d = 0.9 + 0.05*s(x)`, where `s(x)=2*x²` below 0.5 and
+`s(x)=1-2*(1-x)²` otherwise. With `g = -gravity_z_m_s2`, equilibrium obeys
+
+```text
+d(e)² * e / (0.95 * 0.02 s)² = (1 - d(e)) * g
+```
+
+This follows from the scalar soft-constraint equation and positive-format gains in
+[MuJoCo 3.12.0's solver parameter documentation](https://mujoco.readthedocs.io/en/3.12.0/modeling.html#solver-parameters).
+The test solves that equation independently of scene construction. At 9.81 m/s²
+it predicts approximately 0.367182 mm extension, independent of mass for this
+mass-scaled regularisation. Settled tension should nevertheless be `mass_kg * g`.
+This is an equilibrium reference for numerical compliance, not a Hookean rope law.
+
+## Samples, force timing and failures
+
+There are `steps + 1` samples, including time zero. Zero steps still constructs the
+requested engine/device and returns only the initial state. Samples contain copied
+Python floats, integers and tuples; changing the list cannot alter engine state.
+
+| Sample field | Meaning |
+| --- | --- |
+| `step_index`, `time_s` | Completed step count and endpoint time `step_index * time_step_s` |
+| `position_world_m` | COM `(x, y, z)` position, m |
+| `rotation_world_wxyz` | Dimensionless scalar-first `(w, x, y, z)` quaternion rotating body-local vectors into world coordinates; converted from Newton's xyzw |
+| `velocity_world_m_s` | COM linear velocity `(x, y, z)`, m/s |
+| `angular_velocity_world_rad_s` | World angular velocity `(x, y, z)`, rad/s |
+| `line_length_m` | Endpoint anchor-to-COM distance, including numerical extension |
+| `tension_n` | Actual native named-tendon limit multiplier, tensile-positive, N; `None` initially |
+| `tension_time_s` | Preceding interval input-stage time `(step_index-1)*time_step_s`; `None` initially |
+
+Native force extraction filters active constraint rows by tendon-limit type and the
+ID resolved from the name `line`. It does not assume the first row, project
+`qfrc_constraint`, substitute weight, infer force from extension or clip values.
+The integration force and the returned endpoint pose describe different stages.
+An independent vector momentum-balance test uses the preceding position to verify
+this force interpretation.
+
+MuJoCo Warp accumulates its native clock in float32. Each completed native increment
+is checked against the requested timestep, allowing a few float32 rounding units
+(up to 6 µs at 6 s, below the minimum 1 ms step). Public timestamps use the step
+index, avoiding accumulated clock drift. The scene has no time-varying inputs.
+
+Non-finite poses, velocities, lengths, forces or invalid native clock increments
+raise `SimulationError`. A line at/below nominal length or non-positive tension
+also fails explicitly as outside the supported taut envelope; the diagnostic retains
+the actual length and force, including a negative value. These checks reject
+excursions; they do not implement supported slack dynamics. Unexpected import or
+backend exceptions retain their original traceback. No partial trajectory is returned.
+
+## CLI and records
+
+Use a fresh output directory for each command:
+
+```bash
+uv run --no-sync brics pendulum --device cpu --output-dir outputs/pendulum-cpu
+uv run --no-sync brics pendulum --device cuda:0 --output-dir outputs/pendulum-gpu
+uv run --no-sync brics pendulum --device cpu --initial-angle-rad 0 --steps 1000 --output-dir outputs/pendulum-hang
+```
+
+Installation commands belong in the [README](https://github.com/carlos-laguna/brics-simulator#native-installation-and-the-reference-clis).
+`brics pendulum --help` lists unit-labelled flags. `python -m brics pendulum` is
+equivalent. Invalid input exits 2 before creating output; expected runtime/output
+failures exit 1; completed runs and help exit 0. Existing directories are never reused.
+
+`trajectory.csv` flattens the sample fields, in this order:
+
+```text
+step_index,time_s,
+position_x_world_m,position_y_world_m,position_z_world_m,
+rotation_w_world,rotation_x_world,rotation_y_world,rotation_z_world,
+velocity_x_world_m_s,velocity_y_world_m_s,velocity_z_world_m_s,
+angular_velocity_x_world_rad_s,angular_velocity_y_world_rad_s,angular_velocity_z_world_rad_s,
+line_length_m,tension_n,tension_time_s
+```
+
+This is one header row, wrapped here for readability. The initial tension and
+its evaluation time are **empty cells**, representing unavailable values, never
+zero. Later samples retain native force values without intentional rounding.
+
+`run.json` uses the existing schema version 1 with scenario `pendulum`, parameters,
+scene-owned backend metadata, imported-code SHA-256, dependency versions, Python,
+device identity and declared container image. Successful records include the CSV
+hash and sample count. The existing
+[record lifecycle](free-fall.md#command-line-and-record-format) applies: `running`
+until complete, `failed` with the original exception on a caught failure, atomic
+file replacement, and no completed record for an output failure. Consumers must
+require `completed` and verify the trajectory hash. Records are not checkpoints.
+
+## Acceptance references and tolerances
+
+These tolerances were set before running the supported scene. PR 0 screens informed
+the choices but were not adopted as acceptance thresholds.
+
+| Reference | Acceptance | Rationale |
+| --- | --- | --- |
+| Hang, 2 s, final 0.5 s | Each position/length within 2 µm of the implicit compliance solution; each tension within 0.1% of `m*g`; speed below 0.1 mm/s | Resolves the 0.368 mm baseline extension while allowing float32 transfers; force and settling bounds are ten times tighter than the spike screens |
+| Initial state | Position within 0.1 µm; exact zero velocities and identity quaternion; initial force and its time unavailable | Tests preload, angle sign, world frame, quaternion conversion and absence of fabricated force |
+| Swing, 0.05 rad, 6 s at 4/2/1 ms | Downward-crossing periods within 0.01% of the corrected reference | Separates finite-amplitude and static-compliance effects from integration error; allows the smaller dynamic radial-compliance correction |
+| Refinement | Fine-to-medium period difference below 10 µs and below 60% of medium-to-coarse difference plus 2 µs | Requires shrinking timestep differences with a floor for float32 state transfers and crossing interpolation |
+| Interval force balance | Each velocity-increment component within 2 µm/s of `(gravity + tension * inward_direction / mass) * dt` | Tests actual force scale, direction and input-stage timing during the preload transient and swing |
+| Range corners, 6 s | Positive force and extension throughout; angle within `0.6*abs(angle)*omega*dt + 1e-5 rad` of corrected-frequency cosine | Allows the half-step phase error, omitted small waveform terms and preload relaxation at the fastest/slowest natural frequencies |
+
+The period reference is
+
+```text
+T_ref = 2*pi*sqrt((L + e_static)/g) * (1 + angle²/16 + 11*angle⁴/3072)
+```
+
+It combines the small-angle period at the compliant equilibrium length with the
+finite-amplitude expansion of the point pendulum. At 0.05 rad the leading amplitude
+correction is 0.015625%; static compliance adds about 0.01836% at 1 m. This remains an
+approximation because radial extension varies during swing. Refinement therefore
+compares successive numerical periods rather than requiring decreasing error
+against the unmodified inextensible, zero-amplitude ideal.
+
+## Verification record
+
+Verified on 10 December 2026 on Linux x86-64, AMD Ryzen 7 7700X and NVIDIA
+GeForce RTX 5070 Ti, driver 595.99.02. Native wheels used Python 3.12.15 and locked
+NumPy 2.5.5. The pinned Isaac image retains Python 3.12.3 and NumPy 2.5.1;
+its packages were inherited without upgrades. Both use Newton 1.6.1, Warp 1.17.0
+and MuJoCo/MuJoCo Warp 3.12.0. GPU metadata records CUDA toolkit 12.9 and driver
+API 13.2. The image is
+`nvcr.io/nvidia/isaac-lab@sha256:d47169952b55effb46dba8f79761d381532b521561ecba38a3019adc7648884b`.
+
+| Check | Exact outcome |
+| --- | --- |
+| Host pytest, including experiment tests | 164 passed, 79 environment/installed-wheel skips |
+| Native pendulum references and runtime failures, CPU and GPU enabled | 36 passed |
+| Native pendulum CLI checks, both devices enabled | 12 passed |
+| Fresh native base wheel | 143 passed, 66 physics skips; all four engine modules absent |
+| Fresh native CPU wheel | 176 passed, 33 GPU skips |
+| Fresh native GPU wheel | 176 passed, 33 CPU skips |
+| Pinned-container source suite, CPU and GPU enabled | 238 passed, 5 installed-wheel-only skips |
+| Pinned-container CPU wheel | 176 passed, 33 GPU skips |
+| Pinned-container GPU wheel (`scripts/test-gpu-wheel`) | 176 passed, 33 CPU skips |
+| Ruff lint and format | Pass; 60 Python files formatted |
+| Compose configuration, development-image rebuild and installed CLI help | Pass; `pendulum` is listed |
+| Strict MkDocs build and local browser inspection | Pass; desktop/mobile views, section anchors and tables inspected; no browser errors |
+
+Native baseline measurements below use 1 kg, nominal 1 m, 9.81 m/s², the declared
+preload and settings. Hang summaries include every sample from 1.5 to 2 s.
+
+| Quantity | CPU (MuJoCo C) | GPU (MuJoCo Warp) |
+| --- | ---: | ---: |
+| Settled mean extension | 0.367403030 mm | 0.367403030 mm |
+| Settled tension range | 9.810000419–9.810000420 N | 9.810000420–9.810001373 N |
+| Maximum settled COM speed | 0.00728644 mm/s | 0.00728501 mm/s |
+| Swing period, 4 ms | 2.006743015 s | 2.006742897 s |
+| Swing period, 2 ms | 2.006753884 s | 2.006753854 s |
+| Swing period, 1 ms | 2.006756672 s | 2.006756573 s |
+
+The compliance/amplitude-corrected period is approximately 2.006748493 s. The finest
+result differs by about 0.00041%; the remaining difference is not evidence that the
+simulation should converge to the uncorrected 2.006066681 s ideal. Successive period
+differences fall from about 10.9 µs to 2.8 µs. The measured extension is 0.221 µm above the independent 0.367182 mm
+equilibrium prediction. That bias and residual speed fit the declared float32
+transfer budget. These checks establish
+numerical reference behaviour in this bounded scene, not calibration against a rig,
+long-duration energy conservation, exact replay or complete checkpoint restoration.
+
+TDD evidence is retained locally: the dependency declaration test failed because
+MuJoCo was missing; scene tests failed with the absent module; recorder/CLI tests
+failed with absent entry points; a negative-force diagnostic test failed before the
+raw value was included. Each increment was implemented and verified before commit.
+The first GPU refinement run also exposed an over-strict cumulative-clock check at
+step 5969. The final check verifies each native increment and all refinement runs
+pass. Sandbox cache/GPU restrictions were resolved by authorised execution; they
+were not treated as skipped physics passes.
+
+Reproduce using the README installation and fresh output directories:
+
+```bash
+uv run --no-sync pytest -q
+BRICS_RUN_CPU_TESTS=1 BRICS_RUN_GPU_TESTS=1 uv run --no-sync pytest tests/test_pendulum_reference.py tests/test_pendulum_runtime.py -q -s
+BRICS_RUN_CPU_TESTS=1 BRICS_RUN_GPU_TESTS=1 uv run --no-sync pytest tests/test_cli_pendulum.py -q
+uv run --no-sync ruff check .
+uv run --no-sync ruff format --check .
+uv run --locked --extra newton --group docs mkdocs build --strict
+uv run --no-sync python scripts/check_wheel.py
+uv run --no-sync python scripts/check_wheel.py --device cpu
+uv run --no-sync python scripts/check_wheel.py --device cuda:0
+docker compose --profile isaac config --quiet
+docker compose run --build --rm -T brics-dev
+docker compose run --rm -T --no-deps brics-isaac-lab env BRICS_RUN_CPU_TESTS=1 python -m pytest -q
+uv build --wheel --out-dir dist/pendulum-reference
+docker compose run --rm -T --no-deps brics-isaac-lab python scripts/check_wheel.py --wheel dist/pendulum-reference/brics-0.1.0-py3-none-any.whl --device cpu --inherit-engine
+./scripts/test-gpu-wheel
+```
+
+The wheel check copies tests outside the checkout and checks module locations,
+installed CLI execution and dependency isolation. Thus the wheel results include
+this supported pendulum, unlike PR 0's experiment-only checks.
+
+Local logs, screenshots, hang records and summaries are under
+`outputs/pendulum-reference/` and remain untracked. The hang CSVs use imported-code
+SHA-256 `de5d0d90164777e26bb74d3f53c218ab565edce9feaf617046faa879d69f1f4b`.
+Their trajectory hashes are:
+
+```text
+hang-cpu/trajectory.csv a8987bd2cab634eecd67949497a6ed8fb61ae52b2ec6f76ce3cfd33bb9df1e2c
+hang-gpu/trajectory.csv 5a27efa7c8caa0c0194111a5576d9e7cdda7cc2818438d9033e1d19b05196ccd
+```
+
+## PR 2 handoff
+
+The supported scene intentionally rejects slack and re-tension. PR 2 must define
+bounded initial states and transitions, activation/slack thresholds, conditional
+damping semantics, timestep/regularisation sensitivity, force/impulse acceptance
+and failure handling. Test the nominal-radius device boundary explicitly. PR 0's
+short slack and impact runs are screening evidence, not a supported envelope.
+Reopen the tendon choice if the bounded transition checks fail.
+
+Moving support remains deferred: the PR 0 mocap construction produced intermittent
+loading. PR 3 owns replay/probe reuse and solver-specific checkpoint completeness;
+exact observed replay does not establish restoration. Keep the later contact,
+actuation and safety gates open.
+
+## PR 0 investigation (historical)
+
+The following findings were recorded before the supported scene existed. Dependency
+and implementation statements describe that earlier state. PR 0 was squash-merged
+as `f036713` (#19), and PR 1 branches from that updated main.
+
+### Recommendation
 
 Provisionally use **Newton's MuJoCo upper-limit spatial tendon** for PR 1's fixed-anchor
 scene. It passes the static, small-swing and slack screening cases on the tested CPU
@@ -26,7 +319,7 @@ documents these mappings. The existing BRICS `newton` extra lacks `mujoco` and
 add and lock the required dependencies and repeat fresh-install checks. No dependency
 declarations changed in PR 0.
 
-## Models and predeclared checks
+### Models and predeclared checks
 
 The protocol and source live in `experiments/suspension_solver/` in the checkout.
 They are unsupported experiment code, excluded from the installed package. The
@@ -69,7 +362,7 @@ anchor at the endpoint when reporting geometry. Experiment quaternions use Newto
 native local-to-world `x,y,z,w` order, explicitly distinct from the proposed public
 scalar-first pose contract. PR 1 must make its own public conversion deliberate.
 
-## Comparison results
+### Comparison results
 
 Both devices completed 43 cases and explicitly rejected nine inapplicable joint
 cases. No engine run failed. Completion is separate from screening acceptance:
@@ -93,7 +386,7 @@ except where shown; they are not claimed to be identical across devices.
 The new tendon hang measurement is about 0.37 mm, but that conclusion comes from
 this Newton experiment, not reuse of the old MuJoCo result.
 
-### Timestep refinement
+#### Timestep refinement
 
 GPU periods in seconds are below; CPU differences are below 0.3 microseconds at
 these displayed settings. Each successive timestep difference shrinks. The
@@ -119,7 +412,7 @@ closely. PR 1 must define its initial/preloaded state and initial force availabi
 PR 2 must test the slack boundary explicitly. Exact replay within a device does not
 remove this model/precision issue.
 
-### Re-tension and prescribed anchor motion
+#### Re-tension and prescribed anchor motion
 
 For release from rest at radius 0.8 m, the GPU peak model forces are:
 
@@ -171,7 +464,7 @@ now track their stated input time within 4e-9 m. Its held final pose is −0.099
 at 1.998 s, rather than the next command of −0.1 m at 2 s. The failed construction
 and first CPU run remain in local outputs and are not used in the tables.
 
-### Throughput ballpark
+#### Throughput ballpark
 
 One world, sequential Python calls, no CUDA graph, fixed anchor, 2 ms timestep.
 Rates are medians of three 500-step repeats after 50 warm-up steps; compilation
@@ -192,7 +485,7 @@ expose GPU launch overhead; they do not rank batched simulation performance. The
 spring's cost must also be judged at a timestep stable for the eventual stiffness,
 not only by steps per second.
 
-### Determinism scope
+#### Determinism scope
 
 Two fresh-model runs compare all recorded positions, quaternions, linear/angular
 velocities, anchor data and force values with zero numerical tolerance. All five
@@ -208,7 +501,7 @@ Featherstone also owns caches and counters. Restore into a fresh destination and
 after a divergent branch, then compare the continuation. Restore through swing
 does not close the restore-through-contact gate in PR 6.
 
-## Reproduction and verification record
+### Reproduction and verification record
 
 Reference environment: Linux x86-64, AMD Ryzen 7 7700X, NVIDIA GeForce RTX 5070 Ti,
 driver 595.99.02, Python 3.12.3, Newton 1.6.1, Warp 1.17.0, MuJoCo/MuJoCo Warp
@@ -266,7 +559,7 @@ not these uninstalled experiments. The initial sandbox-blocked wheel attempt is
 retained in the local log; the subsequent authorised checks passed. No supported
 package code or dependency versions changed.
 
-## Changes to the proposed PR sequence
+### Changes to the proposed PR sequence
 
 1. **PR 1:** say fixed *nominal* length with declared compliance. Keep the COM
    attachment and explicit force timing; a rigid joint would require the

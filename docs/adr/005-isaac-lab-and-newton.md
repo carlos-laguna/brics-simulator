@@ -39,3 +39,9 @@ As checked on 2026-12-05, the [free-fall example](../examples/free-fall.md) call
 Newton's semi-implicit Euler solver directly inside the Isaac Lab image. The task
 layer, MJWarp suspension model and sensor integrations remain future work. Keep
 exact runtime versions and test results in the example guide.
+
+PR 1 adds the [fixed-anchor taut pendulum](../examples/pendulum.md), using Newton's
+MuJoCo solver with separate CPU (MuJoCo C) and GPU (MuJoCo Warp) references. Its
+optional dependencies are pinned to the tested 3.12.0 baseline. This implements
+a bounded suspension reference within the existing decision; task-layer and sensor
+integrations, slack/re-tension and checkpoint restoration remain later work.

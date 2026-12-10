@@ -4,10 +4,10 @@ BRICS means **Building Robotics Intelligence & Construction Simulator**.
 It is an open-source construction robotics project, currently focused on
 simulation of suspended-load handling and placement.
 
-> **Implementation status:** BRICS packages a headless Newton free-fall API and CLI
-> with CSV/JSON records, plus a replay/restore determinism probe. Native and
+> **Implementation status:** BRICS packages headless Newton free-fall and taut pendulum APIs and CLIs
+> with CSV/JSON records, plus a free-fall replay/restore determinism probe. Native and
 > pinned-container checks pass on CPU and GPU, and the probe is exact in every
-> verified environment for this scene.
+> verified environment for free fall. Pendulum restoration remains later work.
 
 The [roadmap](roadmap.md) extends the mechanical reference cases towards
 photorealistic camera scenes, reference perception pipelines and perception-driven
@@ -23,7 +23,7 @@ placement. These capabilities remain planned.
 | [Safety framework](safety.md) | How will hazards be represented, measured and evaluated? (proposed design) |
 | [Interpretability bridge](interpretability.md) | How could model internals be recorded and shown with the scene? (exploratory) |
 | [Free-fall reference example](examples/free-fall.md) | What does the first working example do and how is it verified? |
-| [Pendulum solver investigation](examples/pendulum.md) | Which suspension construction should the next scene test? (PR 0 findings, not a supported scene) |
+| [Pendulum reference](examples/pendulum.md) | How are the taut scene, native tension, compliance and swing verified? |
 | [Platform roadmap](roadmap.md) | What should we build next, and what must wait? |
 | [Architecture decisions](adr/README.md) | Which choices have been made and which are still open? |
 | [References](references.md) | Which external documents and research informed this plan? |
