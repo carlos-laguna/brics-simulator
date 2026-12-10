@@ -22,6 +22,13 @@ from brics.examples.free_fall import (
     backend_description,
     simulate_free_fall,
 )
+from brics.examples.pendulum import (
+    PendulumConfig,
+    simulate_pendulum,
+)
+from brics.examples.pendulum import (
+    backend_description as pendulum_backend_description,
+)
 
 
 def _timestamp() -> str:
@@ -235,4 +242,87 @@ def record_determinism_probe(
         return report
     except Exception as error:
         _record_failure(record, record_path, error, result_key="results")
+        raise
+
+
+def record_pendulum(config: PendulumConfig, output_dir: Path) -> None:
+    """Record a pendulum run using the existing CSV/JSON success/failure protocol.
+
+    Pose and velocity columns describe endpoints. Native tension columns refer
+    to the preceding interval's input stage; both are empty initially because
+    no force has been evaluated. See the pendulum guide for column definitions.
+    Simulation failures are recorded and re-raised without a partial trajectory.
+    Interrupted ``running`` records must not be interpreted as completed runs.
+
+    Args:
+        config: Validated taut pendulum inputs and explicit execution device.
+        output_dir: New directory for trajectory.csv and run.json; missing
+            parents are created and relative paths resolve from the working
+            directory. Existing directories are never reused.
+
+    Raises:
+        TypeError: If config is not a PendulumConfig.
+        FileExistsError: If output_dir already exists.
+        OSError: If outputs cannot be written.
+        Exception: Original simulation errors, after recording their details.
+    """
+    backend = pendulum_backend_description(config)
+    record = _new_record("pendulum", asdict(config), backend)
+    _create_output_dir(output_dir)
+    record_path = output_dir / "run.json"
+    _write_record(record_path, record)
+    try:
+        samples = simulate_pendulum(config)
+        record["environment"]["device"] = _device_details(config.device)
+        temporary = output_dir / "trajectory.csv.tmp"
+        with temporary.open("x", newline="", encoding="utf-8") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(
+                [
+                    "step_index",
+                    "time_s",
+                    "position_x_world_m",
+                    "position_y_world_m",
+                    "position_z_world_m",
+                    "rotation_w_world",
+                    "rotation_x_world",
+                    "rotation_y_world",
+                    "rotation_z_world",
+                    "velocity_x_world_m_s",
+                    "velocity_y_world_m_s",
+                    "velocity_z_world_m_s",
+                    "angular_velocity_x_world_rad_s",
+                    "angular_velocity_y_world_rad_s",
+                    "angular_velocity_z_world_rad_s",
+                    "line_length_m",
+                    "tension_n",
+                    "tension_time_s",
+                ]
+            )
+            writer.writerows(
+                (
+                    sample.step_index,
+                    sample.time_s,
+                    *sample.position_world_m,
+                    *sample.rotation_world_wxyz,
+                    *sample.velocity_world_m_s,
+                    *sample.angular_velocity_world_rad_s,
+                    sample.line_length_m,
+                    sample.tension_n,
+                    sample.tension_time_s,
+                )
+                for sample in samples
+            )
+        trajectory = output_dir / "trajectory.csv"
+        temporary.replace(trajectory)
+        record["trajectory"] = {
+            "file": trajectory.name,
+            "sample_count": len(samples),
+            "sha256": hashlib.sha256(trajectory.read_bytes()).hexdigest(),
+        }
+        record["status"] = "completed"
+        record["finished_at_utc"] = _timestamp()
+        _write_record(record_path, record)
+    except Exception as error:
+        _record_failure(record, record_path, error, result_key="trajectory")
         raise

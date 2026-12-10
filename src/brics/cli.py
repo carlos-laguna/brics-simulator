@@ -6,7 +6,8 @@ from pathlib import Path
 
 from brics.determinism import DeterminismProbeConfig
 from brics.examples.free_fall import FreeFallConfig, SimulationError
-from brics.recording import record_determinism_probe, record_free_fall
+from brics.examples.pendulum import PendulumConfig
+from brics.recording import record_determinism_probe, record_free_fall, record_pendulum
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -89,7 +90,39 @@ def main(argv: list[str] | None = None) -> int:
         help="New directory for probe.json",
     )
 
+    pendulum = commands.add_parser(
+        "pendulum", help="Record a fixed-anchor taut pendulum reference"
+    )
+    pendulum_defaults = PendulumConfig()
+    pendulum.add_argument(
+        "--nominal-length-m", type=float, default=pendulum_defaults.nominal_length_m
+    )
+    pendulum.add_argument("--mass-kg", type=float, default=pendulum_defaults.mass_kg)
+    pendulum.add_argument(
+        "--initial-angle-rad", type=float, default=pendulum_defaults.initial_angle_rad
+    )
+    pendulum.add_argument(
+        "--gravity-z-m-s2", type=float, default=pendulum_defaults.gravity_z_m_s2
+    )
+    pendulum.add_argument(
+        "--time-step-s", type=float, default=pendulum_defaults.time_step_s
+    )
+    pendulum.add_argument("--steps", type=int, default=pendulum_defaults.steps)
+    pendulum.add_argument(
+        "--device",
+        default=pendulum_defaults.device,
+        help="cpu or explicit cuda:N (default: cuda:0)",
+    )
+    pendulum.add_argument(
+        "--output-dir",
+        type=Path,
+        required=True,
+        help="New directory for trajectory.csv and run.json",
+    )
+
     args = parser.parse_args(argv)
+    if args.command == "pendulum":
+        return _run_pendulum(pendulum, args)
     if args.command == "determinism":
         return _run_determinism(determinism, args)
     return _run_free_fall(free_fall, args)
@@ -142,4 +175,26 @@ def _run_determinism(parser: argparse.ArgumentParser, args: argparse.Namespace) 
         )
         return 1
     print(f"Determinism probe passed. Saved probe record to {args.output_dir}")
+    return 0
+
+
+def _run_pendulum(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    try:
+        config = PendulumConfig(
+            nominal_length_m=args.nominal_length_m,
+            mass_kg=args.mass_kg,
+            initial_angle_rad=args.initial_angle_rad,
+            gravity_z_m_s2=args.gravity_z_m_s2,
+            time_step_s=args.time_step_s,
+            steps=args.steps,
+            device=args.device,
+        )
+    except (TypeError, ValueError) as error:
+        parser.error(str(error))
+    try:
+        record_pendulum(config, args.output_dir)
+    except (SimulationError, OSError) as error:
+        print(f"brics: error: {error}", file=sys.stderr)
+        return 1
+    print(f"Saved trajectory and run record to {args.output_dir}")
     return 0

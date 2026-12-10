@@ -14,6 +14,7 @@ from packaging.requirements import Requirement
 import brics
 import brics.cli
 import brics.examples.free_fall
+import brics.examples.pendulum
 import brics.recording
 
 pytestmark = pytest.mark.skipif(
@@ -23,7 +24,13 @@ pytestmark = pytest.mark.skipif(
 
 def test_modules_are_loaded_from_installed_wheel() -> None:
     installed = Path(sysconfig.get_path("purelib")).resolve()
-    for module in (brics, brics.cli, brics.examples.free_fall, brics.recording):
+    for module in (
+        brics,
+        brics.cli,
+        brics.examples.free_fall,
+        brics.examples.pendulum,
+        brics.recording,
+    ):
         assert Path(module.__file__).resolve().is_relative_to(installed)
 
 
@@ -59,10 +66,13 @@ def test_newton_extra_pins_suspension_dependencies() -> None:
         assert not dependency.marker.evaluate({"extra": ""})
 
 
-def test_installed_console_script_works_without_source(tmp_path: Path) -> None:
+@pytest.mark.parametrize("scenario", ["free-fall", "pendulum"])
+def test_installed_console_script_works_without_source(
+    tmp_path: Path, scenario: str
+) -> None:
     command = str(Path(sysconfig.get_path("scripts")) / "brics")
     result = subprocess.run(
-        [command, "free-fall", "--help"],
+        [command, scenario, "--help"],
         cwd=tmp_path,
         check=False,
         capture_output=True,
@@ -74,7 +84,7 @@ def test_installed_console_script_works_without_source(tmp_path: Path) -> None:
     if os.environ.get("BRICS_EXPECT_ENGINE") != "1":
         output = tmp_path / "missing"
         result = subprocess.run(
-            [command, "free-fall", "--output-dir", str(output)],
+            [command, scenario, "--output-dir", str(output)],
             cwd=tmp_path,
             check=False,
             capture_output=True,
