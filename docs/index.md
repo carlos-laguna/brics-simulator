@@ -19,6 +19,8 @@ placement. These capabilities remain planned.
 | [Project scope](project-scope.md) | What does the platform serve first, and how can its scope grow? |
 | [Architecture](architecture.md) | Who owns physics, time, observations and integration boundaries? |
 | [Validation and limitations](validation.md) | What evidence supports a result, and what can the simulator not establish? |
+| [Safety framework](safety.md) | How will hazards be represented, measured and evaluated? (proposed design) |
+| [Interpretability bridge](interpretability.md) | How could model internals be recorded and shown with the scene? (exploratory) |
 | [Free-fall reference example](examples/free-fall.md) | What does the first working example do and how is it verified? |
 | [Platform roadmap](roadmap.md) | What should we build next, and what must wait? |
 | [Architecture decisions](adr/README.md) | Which choices have been made and which are still open? |
