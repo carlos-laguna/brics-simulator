@@ -167,3 +167,10 @@ def test_recording_failure_does_not_hide_original_simulation_error(
     assert error.value is failure
     assert "Disk full" in " ".join(error.value.__notes__)
     assert json.loads((output / "run.json").read_text())["status"] == "running"
+
+
+def test_free_fall_rejects_wrong_config_before_creating_output(tmp_path: Path) -> None:
+    output = tmp_path / "invalid"
+    with pytest.raises(TypeError, match="FreeFallConfig"):
+        recording.record_free_fall(DeterminismProbeConfig(), output)  # type: ignore[arg-type]
+    assert not output.exists()

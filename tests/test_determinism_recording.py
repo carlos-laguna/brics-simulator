@@ -11,7 +11,7 @@ from brics.determinism import (
     DeterminismProbeReport,
     TrajectoryComparison,
 )
-from brics.examples.free_fall import SimulationError
+from brics.examples.free_fall import FreeFallConfig, SimulationError
 
 
 def _report(passed: bool) -> DeterminismProbeReport:
@@ -102,3 +102,10 @@ def test_existing_output_is_not_overwritten(tmp_path: Path) -> None:
     with pytest.raises(FileExistsError, match="already exists"):
         recording.record_determinism_probe(DeterminismProbeConfig(), tmp_path)
     assert existing.read_text() == "previous probe"
+
+
+def test_probe_rejects_wrong_config_before_creating_output(tmp_path: Path) -> None:
+    output = tmp_path / "invalid"
+    with pytest.raises(TypeError, match="DeterminismProbeConfig"):
+        recording.record_determinism_probe(FreeFallConfig(steps=0), output)  # type: ignore[arg-type]
+    assert not output.exists()

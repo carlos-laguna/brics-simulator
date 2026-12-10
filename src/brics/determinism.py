@@ -105,7 +105,8 @@ def compare_trajectories(
         The per-field worst-case absolute differences over all aligned pairs.
 
     Raises:
-        ValueError: If the sequences are empty or their lengths differ.
+        ValueError: If the sequences are empty, their lengths differ, or a compared
+            height or velocity is non-finite.
     """
     if len(reference) != len(candidate):
         raise ValueError(
@@ -113,6 +114,10 @@ def compare_trajectories(
         )
     if not reference:
         raise ValueError("Trajectory comparison needs at least one sample")
+    for name, samples in (("reference", reference), ("candidate", candidate)):
+        for index, sample in enumerate(samples):
+            if not isfinite(sample.height_m) or not isfinite(sample.velocity_z_m_s):
+                raise ValueError(f"Non-finite physical state in {name} sample {index}")
     return TrajectoryComparison(
         sample_count=len(reference),
         max_abs_height_difference_m=max(
@@ -161,9 +166,12 @@ def run_determinism_probe(config: DeterminismProbeConfig) -> DeterminismProbeRep
         The two comparisons and whether both lie within config.tolerance.
 
     Raises:
+        TypeError: If config is not a DeterminismProbeConfig.
         SimulationError: If the engine, device or a finite state is unavailable,
             exactly as for the underlying free-fall runs.
     """
+    if not isinstance(config, DeterminismProbeConfig):
+        raise TypeError("config must be a DeterminismProbeConfig")
     scenario = FreeFallConfig(
         time_step_s=config.time_step_s, steps=config.steps, device=config.device
     )

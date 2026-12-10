@@ -354,7 +354,9 @@ def simulate_pendulum(config: PendulumConfig) -> list[PendulumSample]:
             previous_native_time = native_time
         values = [*pose, *velocity, time_s, length]
         if tension is not None:
-            values.extend((tension, tension_time))
+            values.append(tension)
+        if tension_time is not None:
+            values.append(tension_time)
         if not all(map(isfinite, values)):
             raise SimulationError(f"Non-finite pendulum result at time {time_s} s")
         if config._is_taut_release and (
