@@ -9,6 +9,7 @@ import argparse
 import os
 import shutil
 import subprocess
+import sys
 import sysconfig
 import tempfile
 import venv
@@ -45,7 +46,10 @@ def main() -> None:
         if not wheel.is_file():
             parser.error(f"Wheel does not exist: {wheel}")
         environment = work / "environment"
-        venv.EnvBuilder(with_pip=True).create(environment)
+        # The pinned Isaac image has pip but no ensurepip, so the child venv
+        # cannot bootstrap its own pip. Create it bare and install from the
+        # launching interpreter's pip or uv targeting the child instead.
+        venv.EnvBuilder(with_pip=False).create(environment)
         python = environment / "bin" / "python"
         if args.inherit_engine:
             # A child venv's --system-site-packages would miss packages installed
@@ -65,9 +69,11 @@ def main() -> None:
             )
             subprocess.run(
                 [
-                    str(python),
+                    sys.executable,
                     "-m",
                     "pip",
+                    "--python",
+                    str(python),
                     "--disable-pip-version-check",
                     "install",
                     "--no-deps",

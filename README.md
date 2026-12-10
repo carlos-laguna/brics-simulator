@@ -10,8 +10,9 @@ of Cambridge.
 
 > **Status:** Free fall has an installed CLI, CSV/JSON run records, a
 > replay/restore determinism probe and an optional Newton installation. Native
-> CPU and GPU reference and wheel checks pass; the probe is exact on both
-> devices for this scene. The pinned-container checks remain pending.
+> and pinned-container checks pass on CPU and GPU, including the wheel checks
+> and a fresh development-image build; the probe is exact in every verified
+> environment for this scene.
 
 ## Vision
 
@@ -237,11 +238,10 @@ and the [Isaac Sim licence FAQ](https://docs.isaacsim.omniverse.nvidia.com/6.2.0
 - [Architecture decision records](docs/adr/README.md)
 - [References](docs/references.md)
 
-The free-fall packaging implementation is present, with native CPU and GPU wheel
-checks passing and the determinism probe exact on both devices. Its remaining
-verification gate is the pinned-container checks plus a fresh
-development-container build/run. The next modelling milestone is the suspended-load
-reference scene. Device support must be verified for each scenario and solver; see the
+The free-fall packaging milestone is verified: native and pinned-container
+checks pass on CPU and GPU, the development image builds and runs, and the
+determinism probe is exact in every verified environment. The next modelling
+milestone is the suspended-load reference scene. Device support must be verified for each scenario and solver; see the
 [dependency and device policy](docs/architecture.md#dependencies-and-execution-devices).
 
 ## Contributing

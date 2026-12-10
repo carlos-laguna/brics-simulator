@@ -238,8 +238,8 @@ and four CLI/recording cases for this solver.
 Installed-wheel GPU checks, the pinned-container CLI/wheel checks and the updated
 development-image build/run remained unverified in that session: no NVIDIA device
 was exposed and Docker socket access was denied. Compose configuration was checked.
-The installed-wheel GPU gap was closed on 10 December (below); the container
-checks remain pending.
+Both gaps were closed on 10 December: the installed-wheel GPU checks in the
+next entry, and the container checks in the one after it.
 
 ### Determinism probe and native GPU checks, 10 December 2026
 
@@ -257,6 +257,27 @@ NumPy 2.5.5 and an NVIDIA GeForce RTX 5070 Ti (driver 595.99.02). Results:
 
 Exactness here establishes determinism for this single-body scene, solver and
 machine only. It is not a cross-hardware promise, and scenes with contact or
-hidden solver state must re-run the probe with an engine-level snapshot. The
-pinned-container CLI/wheel checks and the updated development-image build/run
-remain the outstanding verification items; the README gives the commands.
+hidden solver state must re-run the probe with an engine-level snapshot.
+
+### Container verification, 10 December 2026
+
+Checked on the same workstation against the pinned image digest recorded in the
+5 December entry:
+
+- A fresh `brics:dev` build ran the installed CLI help without the engine,
+  listing both commands.
+- `./scripts/test-gpu` passed all 16 GPU cases in the pinned image, including
+  the four determinism cases.
+- `./scripts/test-gpu-wheel` passed 96 cases for a freshly built wheel
+  inheriting the image's engine, after a launcher fix: the image's Python has
+  pip but no `ensurepip`, so `check_wheel.py` now creates the child environment
+  without pip and installs the wheel from the launching interpreter
+  (`pip --python`). The native base and CPU wheel checks re-passed with the
+  modified script (80 and 96 cases).
+- `./scripts/run-isaac determinism --device cuda:0` recorded an exact probe
+  through the installed CLI inside the container; `probe.json` carries the
+  image digest.
+
+This closes the free-fall packaging milestone's verification items. Continuous
+integration still runs host checks only; GPU and container jobs remain manual
+workstation commands by policy.
