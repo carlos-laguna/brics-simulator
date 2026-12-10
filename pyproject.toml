@@ -11,6 +11,11 @@ authors = [
 requires-python = ">=3.12, <3.13"
 dependencies = []
 
+[project.urls]
+Documentation = "https://carlos-laguna.github.io/brics-simulator/"
+Repository = "https://github.com/carlos-laguna/brics-simulator"
+Issues = "https://github.com/carlos-laguna/brics-simulator/issues"
+
 [project.optional-dependencies]
 newton = [
     "newton==1.6.1",
@@ -28,6 +33,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "mypy==1.19.0",
     "packaging>=26.3",
     "pytest>=9.1.1",
     "ruff>=0.17.1",
@@ -42,3 +48,13 @@ markers = [
     "gpu: requires the simulation environment and a CUDA-capable GPU",
     "cpu: requires the simulation environment and runs physics on the CPU",
 ]
+
+[tool.mypy]
+files = ["src/brics"]
+follow_imports = "skip"
+disallow_untyped_defs = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["newton.*", "warp.*", "mujoco.*", "mujoco_warp.*"]
+ignore_missing_imports = true

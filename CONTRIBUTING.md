@@ -141,9 +141,11 @@ and host pytest. Ruff checks its enabled lint rules; it does not verify physical
 or replace a static type checker. See the
 [Ruff rule-selection guide](https://docs.astral.sh/ruff/linter/#rule-selection).
 
-VS Code currently enables basic Python type analysis. A dedicated static type-checking
-command and CI step have not yet been configured. Review these conventions in PRs,
-and introduce additional automated rules through a focused tooling change.
+Run `uv run --no-sync mypy` to check application modules under `src/brics`; CI runs
+the same command. It requires annotated functions and checks their use within BRICS.
+Optional engine imports may remain untyped, and imported implementations are not
+recursively checked. This does not verify native solver interfaces, units or physics;
+the integration references remain required. VS Code also enables basic type analysis.
 
 ## Testing and development
 
@@ -170,7 +172,7 @@ actual physics engine.
 
 Use `pytest` in the activated project environment, or `uv run --no-sync pytest`.
 The default host run skips GPU tests with a reason in the summary. Use the
-[GPU workflow](README.md#run-the-free-fall-check-on-an-nvidia-gpu) to execute them.
+[GPU workflow](README.md#run-physics-checks-on-an-nvidia-gpu) to execute them.
 Keep simulator imports inside integration test functions or fixtures so collection
 works on the host. CPU tests opt in through `BRICS_RUN_CPU_TESTS=1`; GPU tests use
 `BRICS_RUN_GPU_TESTS=1`, also set by the Isaac Compose service. Once enabled,
@@ -182,6 +184,11 @@ copy the tests outside the checkout and verify imports, the console script and
 dependency isolation. Use `--device cuda:0` on a configured GPU host and
 `./scripts/test-gpu-wheel` for the pinned container. The README owns installation
 commands and the example guide records which environments have actually passed.
+Also run `uv build` followed by
+`BRICS_DIST_DIR=dist uv run --no-sync pytest tests/test_distribution.py` to check
+the actual wheel and source archive. Use a clean build directory with one version
+of each artifact. The [distribution guide](docs/distribution.md) defines their
+contents, supported environments and release boundaries.
 
 For numerical and physics checks, document the reference result, physical
 assumptions, units and tolerance. Use analytic solutions, conservation laws
@@ -209,7 +216,7 @@ interpreter versions the project tests.
 The `dev` group contains development tools and `docs` contains documentation tools.
 The optional `newton` extra supplies the simulation engine. Extras are published
 package metadata; contributor groups are not. Runtime device selection is separate.
-Use the [GPU test launcher](README.md#run-the-free-fall-check-on-an-nvidia-gpu)
+Use the [GPU test launcher](README.md#run-physics-checks-on-an-nvidia-gpu)
 for the current GPU simulator tests. Mark tests that require a GPU with
 `pytest.mark.gpu` so the launcher can select them. CPU reference cases use
 `pytest.mark.cpu`. The `simulation_device` fixture marks each device case separately;

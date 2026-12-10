@@ -119,6 +119,7 @@ def main() -> None:
             "PYTHONHOME",
             "BRICS_RUN_CPU_TESTS",
             "BRICS_RUN_GPU_TESTS",
+            "BRICS_DIST_DIR",
         ):
             process_environment.pop(key, None)
         if args.run is not None:
