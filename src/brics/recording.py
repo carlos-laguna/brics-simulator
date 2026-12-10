@@ -255,7 +255,7 @@ def record_pendulum(config: PendulumConfig, output_dir: Path) -> None:
     Interrupted ``running`` records must not be interpreted as completed runs.
 
     Args:
-        config: Validated taut pendulum inputs and explicit execution device.
+        config: Validated suspension inputs and explicit execution device.
         output_dir: New directory for trajectory.csv and run.json; missing
             parents are created and relative paths resolve from the working
             directory. Existing directories are never reused.
@@ -297,6 +297,8 @@ def record_pendulum(config: PendulumConfig, output_dir: Path) -> None:
                     "line_length_m",
                     "tension_n",
                     "tension_time_s",
+                    "geometry_state",
+                    "loading_state",
                 ]
             )
             writer.writerows(
@@ -310,6 +312,8 @@ def record_pendulum(config: PendulumConfig, output_dir: Path) -> None:
                     sample.line_length_m,
                     sample.tension_n,
                     sample.tension_time_s,
+                    sample.geometry_state,
+                    sample.loading_state,
                 )
                 for sample in samples
             )

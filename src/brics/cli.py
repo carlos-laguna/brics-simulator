@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     pendulum = commands.add_parser(
-        "pendulum", help="Record a fixed-anchor taut pendulum reference"
+        "pendulum", help="Record a fixed-anchor suspension reference"
     )
     pendulum_defaults = PendulumConfig()
     pendulum.add_argument(
@@ -100,6 +100,18 @@ def main(argv: list[str] | None = None) -> int:
     pendulum.add_argument("--mass-kg", type=float, default=pendulum_defaults.mass_kg)
     pendulum.add_argument(
         "--initial-angle-rad", type=float, default=pendulum_defaults.initial_angle_rad
+    )
+    pendulum.add_argument(
+        "--initial-extension-m",
+        type=float,
+        default=pendulum_defaults.initial_extension_m,
+        help="Initial radius minus nominal length, m; negative is slack",
+    )
+    pendulum.add_argument(
+        "--initial-radial-velocity-m-s",
+        type=float,
+        default=pendulum_defaults.initial_radial_velocity_m_s,
+        help="Initial outward COM speed, m/s; transition inputs need 0.25--0.5 ms steps and <=0.2 s",
     )
     pendulum.add_argument(
         "--gravity-z-m-s2", type=float, default=pendulum_defaults.gravity_z_m_s2
@@ -184,6 +196,8 @@ def _run_pendulum(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             nominal_length_m=args.nominal_length_m,
             mass_kg=args.mass_kg,
             initial_angle_rad=args.initial_angle_rad,
+            initial_extension_m=args.initial_extension_m,
+            initial_radial_velocity_m_s=args.initial_radial_velocity_m_s,
             gravity_z_m_s2=args.gravity_z_m_s2,
             time_step_s=args.time_step_s,
             steps=args.steps,

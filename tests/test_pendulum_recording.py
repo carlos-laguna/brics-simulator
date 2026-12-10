@@ -26,6 +26,8 @@ def samples() -> list[PendulumSample]:
             1.0004,
             None,
             None,
+            "extended",
+            None,
         ),
         PendulumSample(
             1,
@@ -37,6 +39,8 @@ def samples() -> list[PendulumSample]:
             1.00039,
             12.31,
             0.0,
+            "extended",
+            "loaded",
         ),
     ]
 
@@ -68,6 +72,10 @@ def test_completed_record_preserves_plain_samples_and_native_force_times(
         rows = list(csv.DictReader(stream))
     assert rows[0]["tension_n"] == ""
     assert rows[0]["tension_time_s"] == ""
+    assert rows[0]["loading_state"] == ""
+    assert rows[0]["geometry_state"] == "extended"
+    assert rows[1]["loading_state"] == "loaded"
+    assert record["backend"]["geometry_tolerance_m"] == 1e-6
     assert rows[1]["tension_n"] == "12.31"
     assert rows[1]["tension_time_s"] == "0.0"
     assert rows[1]["time_s"] == "0.002"
@@ -133,3 +141,27 @@ def test_backend_description_returns_independent_copies() -> None:
     first["solreflimit"][0] = 123
     assert backend_description(config)["solreflimit"] == [0.02, 1.0]
     assert backend_description(config)["execution"] == "MuJoCo Warp"
+
+
+def test_zero_force_and_slack_are_retained_as_independent_record_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, samples: list[PendulumSample]
+) -> None:
+    from dataclasses import replace
+
+    samples[1] = replace(
+        samples[1], tension_n=0.0, geometry_state="extended", loading_state="unloaded"
+    )
+    monkeypatch.setattr(recording, "simulate_pendulum", lambda config: samples)
+    monkeypatch.setattr(recording, "_device_details", lambda device: {})
+    output = tmp_path / "unloaded"
+    config = PendulumConfig(
+        initial_radial_velocity_m_s=-0.08, time_step_s=0.0005, steps=1
+    )
+    recording.record_pendulum(config, output)
+    record = json.loads((output / "run.json").read_text())
+    assert record["parameters"]["initial_radial_velocity_m_s"] == -0.08
+    with (output / "trajectory.csv").open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert rows[1]["tension_n"] == "0.0"
+    assert rows[1]["loading_state"] == "unloaded"
+    assert rows[1]["geometry_state"] == "extended"
