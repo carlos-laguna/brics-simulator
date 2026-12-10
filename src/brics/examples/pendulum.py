@@ -35,7 +35,8 @@ class PendulumConfig:
         mass_kg: Payload mass, from 0.5 to 2 kg inclusive. Spherical inertia is
             0.004 * mass_kg kg m² about the COM in body axes.
         initial_angle_rad: Signed angle from downward vertical towards +X,
-            in [-0.05, 0.05] rad. Zero requests a static hang.
+            in [-0.05, 0.05] rad. Zero is vertical; with the default preload
+            and zero initial speed it requests a static hang.
         gravity_z_m_s2: Constant world-Z gravity, in [-20, -1] m/s².
         time_step_s: Fixed physics step, in [0.001, 0.004] s for the default
             preloaded release, or [0.00025, 0.0005] s for transition inputs.
@@ -342,7 +343,8 @@ def simulate_pendulum(config: PendulumConfig) -> list[PendulumSample]:
             tension_time = (step_index - 1) * config.time_step_s
             # MJWarp accumulates time in float32. Check each increment (within
             # a few float32 ULPs), not cumulative drift against a float64 clock.
-            # At <=6 s this is <=6 us, well below the minimum 1 ms step.
+            # Taut: <=6 us at 6 s; transitions: <=1 us at 0.2 s. Both are
+            # below their respective minimum steps (1 ms and 0.25 ms).
             if not isfinite(native_time) or abs(
                 native_time - previous_native_time - config.time_step_s
             ) > 1e-6 * max(1.0, time_s):

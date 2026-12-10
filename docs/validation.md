@@ -1,7 +1,7 @@
 # Validation and evaluation
 
 **Status:** platform validation policy. The [free-fall reference](examples/free-fall.md)
-and [taut pendulum](examples/pendulum.md) record the completed numerical checks.
+and [suspension reference](examples/pendulum.md) record the completed numerical checks.
 Construction scenarios will need additional model validation and experimental evidence.
 
 The aim is to establish what each model can support scientifically, detect numerical
@@ -202,7 +202,8 @@ scene and records `probe.json`; the
 [example guide](examples/free-fall.md#determinism-probe) documents the command
 and the verified results. Each new scene extends the probe before its paired
 comparisons are used. The pendulum reference currently verifies equilibrium,
-force and swing only; its solver-specific checkpoint work remains PR 3.
+force, swing and bounded slack/unloading/re-tension; its solver-specific
+checkpoint work remains PR 3.
 
 ## Gates for supported scenarios
 

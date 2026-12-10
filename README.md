@@ -8,10 +8,11 @@ reusable simulation of suspended-load handling and placement.
 BRICS was initiated by Carlos Laguna Sanchez during his MPhil research at the University
 of Cambridge.
 
-> **Status:** Free fall and the fixed-anchor taut pendulum have installed CLIs,
+> **Status:** Free fall and the fixed-anchor suspension reference have installed CLIs,
 > CSV/JSON records and CPU/GPU physical references. Free fall also has a verified
-> replay/restore determinism probe. Pendulum slack/re-tension, actuation, contact
-> and checkpoint restoration remain later work; see its
+> replay/restore determinism probe. Suspension supports taut release and a bounded
+> 0.2 s slack/unloading/re-tension family. Actuation, contact and suspension
+> checkpoint restoration remain later work; see its
 > [reference guide](docs/examples/pendulum.md).
 
 ## Vision
@@ -127,7 +128,7 @@ uv run --no-sync brics free-fall --device cpu --output-dir outputs/free-fall-cpu
 
 Use `--device cuda:0` on a configured NVIDIA workstation. The default device is
 `cuda:0`; a missing GPU causes an error rather than switching to CPU. CPU and GPU
-support are verified separately for free fall and the fixed-anchor taut pendulum. Both
+support are verified separately for free fall and the fixed-anchor suspension. Both
 devices use the same `newton` extra; it installs Newton 1.6.1, Warp 1.17.0,
 MuJoCo 3.12.0 and MuJoCo Warp 3.12.0. The latter two supply the suspension solver.
 
@@ -140,7 +141,14 @@ uv run --no-sync brics pendulum --device cpu --output-dir outputs/pendulum-cpu
 Its default is a 1 kg payload, nominal 1 m line, 0.05 rad release from rest and
 3000 steps of 0.002 s. The [pendulum guide](docs/examples/pendulum.md) defines the
 preload, compliance, accepted parameter ranges, native tension and its evaluation
-time. `brics pendulum --help` works without an engine installation.
+time. For the bounded transition family, choose initial extension/radial speed,
+0.25–0.5 ms steps and at most 0.2 s, for example:
+
+```bash
+uv run --no-sync brics pendulum --device cpu --initial-extension-m -0.01 --initial-radial-velocity-m-s 0.08 --time-step-s 0.0005 --steps 400 --output-dir outputs/pendulum-transition
+```
+
+`brics pendulum --help` works without an engine installation.
 
 `brics determinism --device cpu --output-dir outputs/probe-cpu` runs the
 replay/restore determinism probe for free fall and records `probe.json`;
@@ -197,8 +205,10 @@ command. The writable `outputs/` directory persists after the container exits.
 The GPU check uses the image's Python and pytest. Once the GPU driver and container
 toolkit are configured, Docker supplies the Python environment for this workflow.
 
-The supported suites contain 33 GPU cases: 16 for free fall and 17 for the
-pendulum. The default repository run also discovers the PR 0 experiment tests. Six free-fall cases
+The supported suites contain 66 GPU cases: 16 for free fall and 50 for the
+suspension reference. The latter includes shallow slack, unloading, re-tension,
+nominal-length activation, impulse balance and numerical sensitivity. The default
+repository run also discovers the PR 0 experiment tests. Six free-fall cases
 combine the `10ms` and `5ms` step sizes with
 initial velocities of zero, +2 and -2 m/s. Each checks every recorded sample against
 the expected numerical trajectory. Two check zero steps and non-finite output.
@@ -257,9 +267,9 @@ and the [Isaac Sim licence FAQ](https://docs.isaacsim.omniverse.nvidia.com/6.2.0
 The free-fall packaging milestone is verified: native and pinned-container
 checks pass on CPU and GPU, the development image builds and runs, and the
 determinism probe is exact in every verified environment. The fixed-anchor taut
-pendulum now supplies the first supported suspended-load reference. Slack/re-tension,
-commands and solver-specific checkpoint restoration remain separate gates before the
-full milestone is complete. Device support must be verified for each scenario and
+pendulum and bounded suspension transitions now supply the first supported
+suspended-load references. Commands and solver-specific checkpoint restoration
+remain separate gates before the full milestone is complete. Device support must be verified for each scenario and
 solver; see the
 [dependency and device policy](docs/architecture.md#dependencies-and-execution-devices).
 

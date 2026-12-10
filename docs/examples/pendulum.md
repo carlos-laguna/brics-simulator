@@ -1,15 +1,15 @@
 # Suspended-load pendulum reference
 
-**Status: PR 1, 10 December 2026.** The supported fixed-anchor, single-line
+**Status: PR 2, 10 December 2026.** The supported fixed-anchor, single-line
 reference uses Newton's MuJoCo upper-limit spatial tendon and a rigid payload
 attached at its centre of mass (COM). It has a validated configuration, Python
 API, installed CLI, CSV/JSON records and actual CPU/GPU reference tests.
 The [PR 0 investigation](#pr-0-investigation-historical) remains below as evidence.
 
 This is a fixed **nominal** length with declared numerical compliance. It is not
-an exactly inextensible line or a calibrated rope. Slack/re-tension, moving anchors,
-wind, contact and safety S0 remain outside this PR. The suspended-load roadmap row
-also requires later commands and determinism work; it is not complete.
+an exactly inextensible line or a calibrated rope. PR 2 adds a deliberately bounded
+slack/unloading/re-tension family. Moving anchors, wind, contact and safety S0 remain
+outside this PR. The suspended-load roadmap row also requires later commands and determinism work; it is not complete.
 
 ## Python interface and operating envelope
 
@@ -29,23 +29,41 @@ fresh model, solver and timing metadata for its recorder.
 | --- | ---: | --- |
 | `nominal_length_m` | 1 m | 0.5–2 m |
 | `mass_kg` | 1 kg | 0.5–2 kg |
-| `initial_angle_rad` | 0.05 rad | −0.05 to +0.05 rad; zero requests a static hang |
+| `initial_angle_rad` | 0.05 rad | −0.05 to +0.05 rad; zero is vertical |
 | `gravity_z_m_s2` | −9.81 m/s² | −20 to −1 m/s² |
 | `time_step_s` | 0.002 s | 0.001–0.004 s |
 | `steps` | 3000 | Non-negative integer, excluding booleans; at most 6 s total |
 | `device` | `cuda:0` | Explicit `cpu` or `cuda:N`; unavailable devices fail without fallback |
+| `initial_extension_m` | 0.0004 m | Signed initial radius minus nominal length; −0.01 to +0.0004 m |
+| `initial_radial_velocity_m_s` | 0 m/s | Outward radial COM speed; −0.08 to +0.08 m/s |
+
+The original preload and zero initial speed select the **taut release** family,
+with the timestep, duration, gravity and length ranges in the table. Changing either
+initial extension or radial speed selects the **transition** family, restricted to:
+
+- Nominal length **1 m**, gravity **−9.81 m/s²** and mass **0.5–2 kg**.
+- Initial angle **−0.05 to +0.05 rad**, signed extension **−10 to +0.4 mm**,
+  radial speed **−0.08 to +0.08 m/s**; no tangential or angular initial velocity.
+- Timestep **0.00025–0.0005 s**, duration **at most 0.2 s** (including zero steps).
+
+Set timestep and step count explicitly for transitions; defaults retain the taut
+release. The family is inferred from the two initial-condition fields; there is no
+additional mode flag. These bounds intentionally exclude PR 0's 0.2 m drops and
+1 m/s launches. They are not general slack-rope support.
 
 Physical inputs must be finite real numbers; booleans are rejected. These are
 conservative numerical reference bounds, not a claim about arbitrary crane loads.
 Tests cover the baseline, gravity/mass/length extremes and the fastest and slowest
 natural-frequency corners. They do not exhaust every combination. Wider ranges,
-longer durations and initial velocities need additional validation.
+longer durations and other initial velocities need additional validation.
 
 All quantities use SI units. The world frame is right-handed, with +Z up and the
 fixed anchor at `(0, 0, 0)`. Positive angle runs from downward vertical towards +X.
 Initial COM position is `(r*sin(angle), 0, -r*cos(angle))`, where
-`r = nominal_length_m + 0.0004 m`. Linear and angular velocities are zero. Orientation
-is identity. The 0.4 mm geometric preload deliberately avoids the device-sensitive
+`r = nominal_length_m + initial_extension_m`. Initial COM velocity is
+`initial_radial_velocity_m_s * (sin(angle), 0, -cos(angle))`: negative radial speed
+is upward at zero angle. Angular velocity is zero and orientation is identity.
+The default 0.4 mm geometric preload deliberately avoids the device-sensitive
 nominal-radius activation boundary found in PR 0. It is neither an initial force
 measurement nor an exact equilibrium assertion. There is no hidden settling phase.
 
@@ -68,8 +86,17 @@ Limit regularisation still introduces compliance and radial damping:
 `solreflimit=(0.02, 1)` and `solimplimit=(0.9, 0.95, 0.001, 0.5, 2)`.
 The integrator is `implicitfast`, the constraint solver is `newton`, with 100
 iterations, tolerance `1e-8`, contacts disabled and `update_data_interval=1`.
-The 20 ms limit time constant is at least five times the largest accepted step.
-These are numerical assumptions, not measured rig parameters.
+The 20 ms limit time constant is at least five times the largest taut step and
+40 times the largest transition step. Constraint damping is unilateral: the
+native upper-limit row can unload even while geometrically extended. No
+unconditional velocity-dependent force acts while slack; the complete free-flight
+and momentum references check this on both devices. The library does not clamp a
+spring/damper expression or replace native multipliers with inferred forces.
+These are numerical assumptions, not measured rig parameters. In positive-format
+`solref`, changing the time constant changes both restoring and damping gains;
+changing its damping ratio also changes effective stiffness. The sensitivity study
+therefore perturbs numerical regularisation, not an independently calibrated physical
+damper.
 
 For static extension `e > 0`, let `x = min(e / 0.001 m, 1)`. The declared impedance
 is `d = 0.9 + 0.05*s(x)`, where `s(x)=2*x²` below 0.5 and
@@ -90,7 +117,7 @@ This is an equilibrium reference for numerical compliance, not a Hookean rope la
 
 There are `steps + 1` samples, including time zero. Zero steps still constructs the
 requested engine/device and returns only the initial state. Samples contain copied
-Python floats, integers and tuples; changing the list cannot alter engine state.
+Python floats, integers, strings and tuples; changing the list cannot alter engine state.
 
 | Sample field | Meaning |
 | --- | --- |
@@ -102,6 +129,8 @@ Python floats, integers and tuples; changing the list cannot alter engine state.
 | `line_length_m` | Endpoint anchor-to-COM distance, including numerical extension |
 | `tension_n` | Actual native named-tendon limit multiplier, tensile-positive, N; `None` initially |
 | `tension_time_s` | Preceding interval input-stage time `(step_index-1)*time_step_s`; `None` initially |
+| `geometry_state` | At `time_s`: `slack` below `L−1 µm`, `extended` above `L+1 µm`, otherwise `boundary` |
+| `loading_state` | At `tension_time_s`: `loaded` for positive native tension, `unloaded` for zero, `None` initially |
 
 Native force extraction filters active constraint rows by tendon-limit type and the
 ID resolved from the name `line`. It does not assume the first row, project
@@ -110,17 +139,35 @@ The integration force and the returned endpoint pose describe different stages.
 An independent vector momentum-balance test uses the preceding position to verify
 this force interpretation.
 
+The 1 µm geometry band exceeds float32 radius round-off at the supported lengths;
+it changes labels only, never native activation or raw geometry. There is no
+hysteresis and no positive force threshold. A small positive native multiplier
+still means loaded. Every negative multiplier fails, with its raw value retained in
+the error. A boundary label is deliberately inconclusive about limit activation.
+
+Loading transitions are changes between consecutive **available** loading labels;
+initial availability is not a loading event. Their brackets use the two
+`tension_time_s` values, one step apart. Geometry crossings instead use consecutive
+endpoint times and the 1 µm uncertainty band. Do not combine a row's endpoint
+geometry and earlier force into a simultaneous state: during unloading, a sample
+can already be geometrically slack while its preceding interval was loaded.
+Raw length and native tension remain in every record so labels can be audited.
+
 MuJoCo Warp accumulates its native clock in float32. Each completed native increment
 is checked against the requested timestep, allowing a few float32 rounding units
-(up to 6 µs at 6 s, below the minimum 1 ms step). Public timestamps use the step
-index, avoiding accumulated clock drift. The scene has no time-varying inputs.
+(up to 6 µs at 6 s for taut runs, 1 µs for the short transition family). Public
+timestamps use the step index, avoiding accumulated clock drift. The scene has no time-varying inputs.
 
 Non-finite poses, velocities, lengths, forces or invalid native clock increments
 raise `SimulationError`. A line at/below nominal length or non-positive tension
-also fails explicitly as outside the supported taut envelope; the diagnostic retains
-the actual length and force, including a negative value. These checks reject
-excursions; they do not implement supported slack dynamics. Unexpected import or
-backend exceptions retain their original traceback. No partial trajectory is returned.
+also fails explicitly in the original taut release family. Transition runs instead
+reject negative native tension, non-zero native tension evaluated in demonstrable
+slack (using the preceding geometry), radius outside `[0.9 L, L+0.01 m]`, COM speed
+above 1 m/s, or polar angle above 0.1 rad. The latter are excursion guards, not
+additional permitted initial conditions. Diagnostics include raw geometry/velocity
+or force and its relevant time. These bounds and non-finite checks fail the whole
+run, with no partial trajectory. Unexpected import or backend exceptions retain
+their original traceback.
 
 ## CLI and records
 
@@ -130,6 +177,10 @@ Use a fresh output directory for each command:
 uv run --no-sync brics pendulum --device cpu --output-dir outputs/pendulum-cpu
 uv run --no-sync brics pendulum --device cuda:0 --output-dir outputs/pendulum-gpu
 uv run --no-sync brics pendulum --device cpu --initial-angle-rad 0 --steps 1000 --output-dir outputs/pendulum-hang
+# Initially slack, moving downwards; 0.2 s at 0.5 ms.
+uv run --no-sync brics pendulum --device cpu --initial-angle-rad 0 --initial-extension-m -0.01 --initial-radial-velocity-m-s 0.08 --time-step-s 0.0005 --steps 400 --output-dir outputs/pendulum-retension
+# Initially loaded motion towards the anchor, then slack and re-tension.
+uv run --no-sync brics pendulum --device cuda:0 --initial-angle-rad 0 --initial-radial-velocity-m-s -0.08 --time-step-s 0.0005 --steps 400 --output-dir outputs/pendulum-unload
 ```
 
 Installation commands belong in the [README](https://github.com/carlos-laguna/brics-simulator#native-installation-and-the-reference-clis).
@@ -145,12 +196,21 @@ position_x_world_m,position_y_world_m,position_z_world_m,
 rotation_w_world,rotation_x_world,rotation_y_world,rotation_z_world,
 velocity_x_world_m_s,velocity_y_world_m_s,velocity_z_world_m_s,
 angular_velocity_x_world_rad_s,angular_velocity_y_world_rad_s,angular_velocity_z_world_rad_s,
-line_length_m,tension_n,tension_time_s
+line_length_m,tension_n,tension_time_s,geometry_state,loading_state
 ```
 
 This is one header row, wrapped here for readability. The initial tension and
 its evaluation time are **empty cells**, representing unavailable values, never
-zero. Later samples retain native force values without intentional rounding.
+zero. Initial `loading_state` is also empty; `geometry_state` is available initially.
+Later zero forces remain numeric zero. Later samples retain native force values
+without intentional rounding.
+
+Compatibility: original config positional arguments, defaults and sample fields retain
+their meanings. The two new config fields are appended. The two classification
+fields are appended to samples and CSV columns; older manually constructed samples
+may omit them and receive `None`. Fixed-width CSV consumers must accept the new
+columns. JSON retains schema version 1 and adds the initial inputs and scene-owned
+classification definitions; existing field meanings and lifecycle are unchanged.
 
 `run.json` uses the existing schema version 1 with scenario `pendulum`, parameters,
 scene-owned backend metadata, imported-code SHA-256, dependency versions, Python,
@@ -188,7 +248,167 @@ approximation because radial extension varies during swing. Refinement therefore
 compares successive numerical periods rather than requiring decreasing error
 against the unmodified inextensible, zero-amplitude ideal.
 
+## Transition acceptance and scope decisions
+
+Criteria were declared locally before each candidate investigation and before the
+supported tests. The new `test_pendulum_transitions.py` runs the actual engine on
+each device. Original taut, timing and failure references remain unchanged.
+
+| Reference | Acceptance and rationale |
+| --- | --- |
+| Initially slack, upward/downward ±0.08 m/s and angles ±0.05 rad, first 0.02 s | Every sample within 2 µm and 2 µm/s of independent semi-implicit constant-gravity flight; exactly zero native force. Resolves motion while allowing float32 transfers. |
+| Every demonstrably slack input interval | Exactly zero native multiplier, including with varied limit regularisation/damping; no compression anywhere. |
+| Every transition interval | Each velocity component agrees within 2 µm/s with `(gravity + T * inward_direction / mass) * dt`, using the preceding position; same budget as PR 1. |
+| Complete 0.2 s vector impulse | Native tension integral plus gravity impulse agrees with COM momentum change within `1e-5 N s/kg * mass`; independent direction, scale and timing check. |
+| Activation boundary | Test −10, −0.5, 0, +0.5 and +10 µm offsets at 0 and 0.05 rad on both devices; zero force below the band, positive first force above it at rest, no activation equality promise within it. |
+| First loading from slack | Independent discrete ballistic radius crosses nominal within one input-stage step and the 1 µm geometry band. No substep impact-time claim. |
+| Unloading | Measured positive force, then zero force and geometric slack, then positive force again; loading brackets are one timestep wide. |
+| Timestep refinement, 0.5/0.25 ms over 0.2 s | Peak model force changes ≤5%; fixed 0.1 s event-window impulse changes ≤2.5%; complete-run tension integral changes ≤0.5% of `m*g*0.2 s`. These bound resolution, not physical accuracy. |
+| Regularisation sensitivity, 0.5 ms | Change time constant to 16/24 ms or damping ratio to 0.8/1.2 separately: reference loading sequence unchanged, peak within 30%, event-window impulse within 5%, total integral within 0.5% of `m*g*0.2 s`. Settings are diagnostic, not supported user options. |
+
+For free flight, each component obeys `v=v0+g*t` and
+`x=x0+v0*t+0.5*g*t*(t+dt)` under the chosen integrator. Only the Z component has
+non-zero gravity. For vertical initially slack cases the fixed event window begins
+at the continuous ballistic crossing
+`(-v_radial + sqrt(v_radial² - 2*g*initial_extension_m))/g`, with positive `g=9.81`,
+and ends 0.1 s later. For the preloaded unload case it is `[0, 0.1 s]`.
+Intersect each native-force interval with these fixed windows, including fractional
+boundary intervals. This avoids comparing different physical durations or confusing
+force with impulse. Gravity contributes `mass * gravity_vector * duration` to net
+momentum. No other applied forces are present.
+
+The peak is a sampled **model force in N**. Its interval integral is a **tension
+impulse in N s**; its direction can change during swing. Net COM momentum change
+also includes gravity and is generally different from that integral. None is a
+calibrated rope impact or damage prediction.
+
+The first candidate (up to 0.1 m/s, 1 s, 1–2 ms) failed predeclared sensitivity
+checks. In the 0.4 mm / −0.1 m/s unload case, 2-to-1 ms refinement changed peak
+force by about 13%, above the 10% coarse-step screen. Altered regularisation also
+introduced an initial unloaded interval. Reducing speed to 0.08 m/s preserved the
+reference sequence, but 1-to-0.5 ms still changed its peak by about 6%, above the
+5% fine-step criterion. These failures led to the shorter timestep bound.
+
+Further 1 s runs at 0.25 ms failed the original 2 µm settled-compliance and
+0.1 mm/s speed criteria: the slack-release cases reached about 6 µm bias and
+0.196 mm/s residual speed; 0.125 ms worsened them to about 9 µm and 0.29 mm/s.
+Both devices showed the same pattern. During settling, displacement per step can
+fall below float32 coordinate resolution; Newton transfers reduced coordinates
+back into the native solver every step. Reducing the timestep alone does not cure
+that precision floor. Thus transition support stops at 0.2 s, retaining the pinned
+baseline and all original taut settling criteria. The finer 0.125 ms runs are
+out-of-envelope diagnostics, not extra supported settings. Longer transition runs,
+other lengths/gravity and calibrated impact claims remain unverified.
+
 ## Verification record
+
+### PR 2 verification, 10 December 2026
+
+Verified from `feat/suspension-transitions`, based on updated `main` at `a2cf608`
+(the merged PR 1, GitHub #20). The tree was clean before work. No dependency or
+container baseline changed. Linux x86-64, AMD Ryzen 7 7700X, NVIDIA GeForce RTX
+5070 Ti, driver 595.99.02; native Python 3.12.15/NumPy 2.5.5, pinned-container
+Python 3.12.3/NumPy 2.5.1. Both environments retain Newton 1.6.1, Warp 1.17.0 and
+MuJoCo/MuJoCo Warp 3.12.0. The Isaac image digest is the same as PR 1 below.
+
+| Check | Outcome |
+| --- | --- |
+| Host pytest, including historical experiment tests | 195 passed, 145 environment/installed-wheel skips |
+| Native configuration, original taut references, transition references and original runtime checks, both devices | 151 passed |
+| Native recorder/CLI and all runtime failure checks, both devices | 57 passed |
+| Fresh base wheel, outside checkout | 174 passed, 132 physics skips; optional engines absent |
+| Fresh native CPU wheel | 240 passed, 66 GPU skips |
+| Fresh native GPU wheel | 240 passed, 66 CPU skips |
+| Pinned-container source suite, both devices | 335 passed, 5 installed-wheel-only skips |
+| Pinned-container CPU wheel, inherited engine | 240 passed, 66 GPU skips |
+| Pinned-container GPU wheel, inherited engine | 240 passed, 66 CPU skips |
+| Ruff lint/format | Pass, 61 Python files |
+| Compose configuration and development-image rebuild/installed CLI help | Pass |
+| Strict MkDocs and desktop/mobile rendered guide inspection | Pass; section anchors/tables inspected, no browser errors |
+
+The overlapping native selections are separate command outcomes, not additive
+counts of unique tests. Enabled device cases never skip missing engines/devices.
+The first sandbox attempts lacked GPU, Docker socket or cache access; authorised
+reruns passed. Container wheel installation used `--inherit-engine --no-deps`
+(the latter is applied internally), preserving the image's engine packages.
+
+The following final recorded cases use 1 kg, 1 m, vertical motion, 0.5 ms steps
+and 0.2 s duration. Up/down identify initial COM motion; radial speed is positive
+outwards. Native tension is exactly zero in demonstrably slack input stages.
+
+| Initial state | Peak N, CPU / GPU | Total tension impulse N s, CPU / GPU | Net vertical momentum change kg m/s, CPU / GPU |
+| --- | --- | --- | --- |
+| −10 mm, upward 0.08 m/s | 51.771681 / 51.771740 | 1.882087434 / 1.882088530 | −0.079912127 / −0.079912126 |
+| −10 mm, downward 0.08 m/s | 52.481755 / 52.481899 | 2.041827250 / 2.041828437 | 0.079827742 / 0.079827742 |
+| +0.4 mm, upward 0.08 m/s | 11.999609 / 11.999612 | 1.882023150 / 1.882023160 | −0.079976924 / −0.079976927 |
+
+Gravity impulse is **−1.962 N s** in each row. The largest per-interval velocity
+balance residual in these six records is 2.46e-8 m/s, below the 2e-6 m/s criterion.
+Maximum extensions are respectively 3.319, 3.409 and 0.410 mm. Initial tension and
+loading are unavailable in all records. First loading from slack is bracketed by
+[53.5, 54.0] ms for the upward launch and [37.5, 38.0] ms for the downward launch.
+The preloaded case has a measured first force about 2.202 N, unloads in
+[7.0, 7.5] ms and reloads in [14.0, 14.5] ms. These brackets agree between the two
+verified devices; this is not a cross-device exactness promise.
+
+At 0.25 ms the CPU peaks are 51.559903, 51.635621 and 12.339973 N; GPU differs
+by less than 0.00015 N. The largest coarse/fine relative peak difference is 2.76%,
+below 5%. The fixed event-window and total impulses pass their separate criteria.
+Changing the 20 ms regularisation time constant to 16 ms raises the downward-slack
+peak from 52.48 to 63.54 N, about 21.1%, despite the small impulse variation.
+This numerical-model sensitivity is material and explicitly rules out calibrated
+physical peak-load claims. The rejected coarser/longer candidates are described
+above, not counted as successful supported runs.
+
+TDD evidence under `outputs/suspension-transitions/` includes the expected absent
+initial-condition/sample-field failures and missing CLI/CSV field failures,
+followed by passing implementations. One fault-injection test originally changed
+only `body_q`; the reduced-coordinate solver consumed `joint_q`, so the intended
+fault did not occur. The corrected test corrupts the actual input before a real
+engine step and verifies rejection of force attributed to recorded slack geometry.
+No mocked physics supplies a physical reference.
+
+Exact verification commands (redirect stdout/stderr under `outputs/` as needed):
+
+```bash
+.venv/bin/python -m pytest -q
+BRICS_RUN_CPU_TESTS=1 BRICS_RUN_GPU_TESTS=1 .venv/bin/python -m pytest tests/test_pendulum_inputs.py tests/test_pendulum_reference.py tests/test_pendulum_transitions.py tests/test_pendulum_runtime.py -q -s
+BRICS_RUN_CPU_TESTS=1 BRICS_RUN_GPU_TESTS=1 .venv/bin/python -m pytest tests/test_cli_pendulum.py tests/test_pendulum_recording.py tests/test_pendulum_runtime.py -q
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+uv run --locked --extra newton --group docs mkdocs build --strict
+.venv/bin/mkdocs serve --dev-addr 127.0.0.1:8768
+uv run --no-sync python scripts/check_wheel.py
+uv run --no-sync python scripts/check_wheel.py --device cpu
+uv run --no-sync python scripts/check_wheel.py --device cuda:0
+docker compose --profile isaac config --quiet
+docker compose run --build --rm -T brics-dev
+docker compose run --rm -T --no-deps brics-isaac-lab env BRICS_RUN_CPU_TESTS=1 python -m pytest -q
+uv build --wheel --out-dir dist/suspension-transitions
+docker compose run --rm -T --no-deps brics-isaac-lab python scripts/check_wheel.py --wheel dist/suspension-transitions/brics-0.1.0-py3-none-any.whl --device cpu --inherit-engine
+docker compose run --rm -T --no-deps brics-isaac-lab python scripts/check_wheel.py --wheel dist/suspension-transitions/brics-0.1.0-py3-none-any.whl --device cuda:0 --inherit-engine
+```
+
+The first native selection reported 151 before the five new fault cases per device
+were added; rerunning that selection now includes those additional ten cases. The
+57-case recorder/runtime selection and final container/wheel suites include them.
+The last two commands exercise the same inherited-wheel workflow as
+`scripts/test-gpu-wheel`, using the explicitly retained wheel.
+
+Local predeclared protocols, exploratory sources/full trajectories, failed attempts,
+final six CSV/JSON runs, summaries and rendered screenshots remain untracked under
+`outputs/suspension-transitions/`. The reference records from functional implementation `2f9d9d5`, before
+documentation-only edits, identify imported source SHA-256 `8cc6b88b76b07f3f7bb957668c936d39421f2686a37dacb1b4275ed0a6d08925`.
+Representative trajectory hashes:
+
+```text
+slack-down-cpu/trajectory.csv a5f80e3899c3d86035b85517bf41ed6b2cb6948f870a38b397c302ad98a24f68
+slack-down-gpu/trajectory.csv ffd8371db306866732fdc0298d440f95b5e46af6452da17c8fba7ef2ca191ec0
+unload-cpu/trajectory.csv 0f5d3754babc0b855127603ccfadf96b8836d80bc6fb2d6cdb9bbbae2e3ed4ee
+unload-gpu/trajectory.csv 45ef89cae9005a69de5a8be136fb877cf99c7062a277da9ad871f148b6c03cc8
+```
+
+### PR 1 historical verification, 10 December 2026
 
 Verified on 10 December 2026 on Linux x86-64, AMD Ryzen 7 7700X and NVIDIA
 GeForce RTX 5070 Ti, driver 595.99.02. Native wheels used Python 3.12.15 and locked
@@ -277,7 +497,27 @@ hang-cpu/trajectory.csv a8987bd2cab634eecd67949497a6ed8fb61ae52b2ec6f76ce3cfd33b
 hang-gpu/trajectory.csv 5a27efa7c8caa0c0194111a5576d9e7cdda7cc2818438d9033e1d19b05196ccd
 ```
 
-## PR 2 handoff
+## PR 3 handoff
+
+This PR adds no checkpoint machinery or new determinism claim. Inventory the
+selected solver's complete continuation state on CPU and GPU: Newton reduced
+coordinates/velocities and force buffers, native MuJoCo/MJWarp warm starts and
+integration/control state, applied forces, time, solver step/update counters and
+any caches that affect continuation. Determine what is necessary by controlled
+restoration tests; a copied Newton `State` or matching observed replay is insufficient.
+
+Restore into a fresh destination and after a divergent branch. Compare full
+continuations through swing, unloading and re-tension, including native force,
+separate timestamps, classification and transition brackets. Preserve requested
+settings and distinguish public step-index time from the native clock. Test
+unavailable initial force deliberately when choosing checkpoint observation semantics.
+Characterise float32 transfer effects before extending the short transition envelope.
+Contact restoration stays a separate PR 6 gate; no actuation, wind or safety gate
+is closed here.
+
+## PR 1 handoff (historical)
+
+This handoff describes the PR 1 state before the transition implementation above.
 
 The supported scene intentionally rejects slack and re-tension. PR 2 must define
 bounded initial states and transitions, activation/slack thresholds, conditional

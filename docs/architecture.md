@@ -44,9 +44,10 @@ The [recorded checks](examples/free-fall.md#verification-record) cover the GPU
 source baseline and the native CPU and GPU wheel checks, including the exact
 determinism probe on both devices. The
 [pendulum guide](examples/pendulum.md#verification-record) separately records
-MuJoCo C CPU and MuJoCo Warp GPU checks for its taut reference envelope. Keep engine
-imports at the runtime boundary so the base
-package remains usable; device selection never silently falls back.
+MuJoCo C CPU and MuJoCo Warp GPU checks for its taut and bounded transition
+families. Geometry labels use endpoint time; native loading labels retain their
+separate force evaluation time. Keep engine imports at the runtime boundary so the
+base package remains usable; device selection never silently falls back.
 
 ## Component boundaries
 

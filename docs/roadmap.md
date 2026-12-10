@@ -28,8 +28,10 @@ details and the README gives the commands.
 
 The [taut pendulum reference](examples/pendulum.md) now covers the fixed-anchor
 part of the suspended-load row, including equilibrium, native tension, swing and
-timestep refinement on CPU and GPU. Slack/re-tension, commands and a solver-specific
-determinism/restore probe remain later gates; the full row is not complete.
+timestep refinement on CPU and GPU. A deliberately bounded 0.2 s
+slack/unloading/re-tension family now has force, impulse and sensitivity references.
+Commands and a solver-specific determinism/restore probe remain later gates; the
+full row is not complete.
 
 The first application guides priorities. New users and evidence can change
 their order. After packaging, camera and estimator investigations can accompany

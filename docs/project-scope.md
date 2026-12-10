@@ -1,7 +1,8 @@
 # Project scope
 
 > **Status:** proposed platform scope. The development environment and free-fall
-> reference example and fixed-anchor taut pendulum are implemented. The broader
+> reference example and fixed-anchor suspension (taut and bounded transitions)
+> are implemented. The broader
 > construction scenarios below are planned.
 
 ## Purpose
