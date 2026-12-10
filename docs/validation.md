@@ -197,6 +197,12 @@ A probe that only passes with a tolerance bounds what paired comparisons can
 resolve; record that bound with the scene. If the selected solver cannot pass,
 that is a platform decision point, not a detail to absorb silently.
 
+`brics determinism` implements the replay and restore checks for the free-fall
+scene and records `probe.json`; the
+[example guide](examples/free-fall.md#determinism-probe) documents the command
+and the verified results. Each new scene extends the probe before its paired
+comparisons are used.
+
 ## Gates for supported scenarios
 
 A scenario is ready for baseline research when its contract and assumptions are

@@ -1,4 +1,4 @@
-"""Persist a free-fall trajectory and an auditable success or failure record."""
+"""Persist trajectories and probe results as auditable success or failure records."""
 
 import csv
 import hashlib
@@ -12,6 +12,11 @@ from importlib.metadata import distributions
 from pathlib import Path
 from typing import Any
 
+from brics.determinism import (
+    DeterminismProbeConfig,
+    DeterminismProbeReport,
+    run_determinism_probe,
+)
 from brics.examples.free_fall import FreeFallConfig, simulate_free_fall
 
 
@@ -71,32 +76,14 @@ def _device_details(device: str) -> dict[str, Any]:
     return details
 
 
-def record_free_fall(config: FreeFallConfig, output_dir: Path) -> None:
-    """Run free fall and write ``trajectory.csv`` and ``run.json`` in a new directory.
-
-    The JSON status is ``running`` until both outputs are complete. Simulation
-    failures are recorded as ``failed`` and re-raised; no partial trajectory is
-    returned. Existing directories are never reused. Interrupted processes can
-    leave a ``running`` record, which must not be interpreted as success.
-
-    Args:
-        config: Validated physical inputs and requested execution device.
-            Dependency and device availability are checked during simulation.
-        output_dir: New directory for the CSV trajectory and JSON run record.
-            Missing parents are created. Relative paths are resolved from the
-            current working directory.
-
-    Raises:
-        FileExistsError: If output_dir already exists.
-        OSError: If the output cannot be written.
-        Exception: Original simulation failures, after recording their details.
-    """
-    record: dict[str, Any] = {
+def _new_record(scenario: str, parameters: dict[str, Any]) -> dict[str, Any]:
+    # The shared skeleton of every run record; see the free-fall example guide.
+    return {
         "schema_version": 1,
-        "scenario": "free-fall",
+        "scenario": scenario,
         "status": "running",
         "started_at_utc": _timestamp(),
-        "parameters": asdict(config),
+        "parameters": parameters,
         "backend": {
             "engine": "newton",
             "solver": "SolverSemiImplicit",
@@ -119,6 +106,9 @@ def record_free_fall(config: FreeFallConfig, output_dir: Path) -> None:
             "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES"),
         },
     }
+
+
+def _create_output_dir(output_dir: Path) -> None:
     try:
         output_dir.mkdir(parents=True, exist_ok=False)
     except FileExistsError as error:
@@ -126,6 +116,43 @@ def record_free_fall(config: FreeFallConfig, output_dir: Path) -> None:
             f"Output directory already exists: {output_dir}. Choose a new --output-dir."
         ) from error
 
+
+def _record_failure(
+    record: dict[str, Any], record_path: Path, error: Exception, result_key: str
+) -> None:
+    record["status"] = "failed"
+    record.pop(result_key, None)
+    record["finished_at_utc"] = _timestamp()
+    record["error"] = {"type": type(error).__name__, "message": str(error)}
+    try:
+        _write_record(record_path, record)
+    except OSError as recording_error:
+        # Preserve the original failure even if the output disk also fails.
+        error.add_note(f"Could not update the failed run record: {recording_error}")
+
+
+def record_free_fall(config: FreeFallConfig, output_dir: Path) -> None:
+    """Run free fall and write ``trajectory.csv`` and ``run.json`` in a new directory.
+
+    The JSON status is ``running`` until both outputs are complete. Simulation
+    failures are recorded as ``failed`` and re-raised; no partial trajectory is
+    returned. Existing directories are never reused. Interrupted processes can
+    leave a ``running`` record, which must not be interpreted as success.
+
+    Args:
+        config: Validated physical inputs and requested execution device.
+            Dependency and device availability are checked during simulation.
+        output_dir: New directory for the CSV trajectory and JSON run record.
+            Missing parents are created. Relative paths are resolved from the
+            current working directory.
+
+    Raises:
+        FileExistsError: If output_dir already exists.
+        OSError: If the output cannot be written.
+        Exception: Original simulation failures, after recording their details.
+    """
+    record = _new_record("free-fall", asdict(config))
+    _create_output_dir(output_dir)
     record_path = output_dir / "run.json"
     _write_record(record_path, record)
     try:
@@ -150,13 +177,60 @@ def record_free_fall(config: FreeFallConfig, output_dir: Path) -> None:
         record["finished_at_utc"] = _timestamp()
         _write_record(record_path, record)
     except Exception as error:
-        record["status"] = "failed"
-        record.pop("trajectory", None)
+        _record_failure(record, record_path, error, result_key="trajectory")
+        raise
+
+
+def record_determinism_probe(
+    config: DeterminismProbeConfig, output_dir: Path
+) -> DeterminismProbeReport:
+    """Run the determinism probe and write ``probe.json`` in a new directory.
+
+    A detected non-determinism is a completed probe with ``passed: false`` and
+    recorded worst-case differences, not an execution failure. The JSON status
+    is ``running`` until the results are complete; engine, device and numerical
+    failures are recorded as ``failed`` and re-raised. Existing directories are
+    never reused, and an interrupted ``running`` record is not a result.
+
+    Args:
+        config: Validated probe settings. Dependency and device availability
+            are checked while the probe runs.
+        output_dir: New directory for the JSON probe record. Missing parents
+            are created; relative paths resolve from the working directory.
+
+    Returns:
+        The probe report, so callers can act on ``passed``.
+
+    Raises:
+        FileExistsError: If output_dir already exists.
+        OSError: If the output cannot be written.
+        Exception: Original probe failures, after recording their details.
+    """
+    record = _new_record("free-fall-determinism", asdict(config))
+    record["probe"] = {
+        "checks": ["replay", "restore"],
+        "compared_fields": ["height_m", "velocity_z_m_s"],
+        "restore_source": "recorded sample at snapshot_step",
+        "batch_invariance": "not applicable: no parallel execution in this scenario",
+    }
+    _create_output_dir(output_dir)
+    record_path = output_dir / "probe.json"
+    _write_record(record_path, record)
+    try:
+        report = run_determinism_probe(config)
+        record["environment"]["device"] = _device_details(config.device)
+        record["results"] = {
+            "passed": report.passed,
+            "replay": {**asdict(report.replay), "identical": report.replay.identical},
+            "restore": {
+                **asdict(report.restore),
+                "identical": report.restore.identical,
+            },
+        }
+        record["status"] = "completed"
         record["finished_at_utc"] = _timestamp()
-        record["error"] = {"type": type(error).__name__, "message": str(error)}
-        try:
-            _write_record(record_path, record)
-        except OSError as recording_error:
-            # Preserve the original failure even if the output disk also fails.
-            error.add_note(f"Could not update the failed run record: {recording_error}")
+        _write_record(record_path, record)
+        return report
+    except Exception as error:
+        _record_failure(record, record_path, error, result_key="results")
         raise

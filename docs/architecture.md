@@ -38,11 +38,11 @@ unavailable must produce a useful failure rather than silently change the
 experiment. Renderer requirements are also separate from physics device selection.
 
 The current free-fall API accepts a `device` argument and defaults to `cuda:0`.
-The [recorded checks](examples/free-fall.md#verification-record) distinguish the
-earlier GPU source baseline from the native CPU wheel checks. CPU verification is
-limited to this free-fall example and solver. The new installed-wheel GPU checks
-remain to be run on a GPU workstation. Keep engine imports at the runtime boundary
-so the base package remains usable; device selection never silently falls back.
+The [recorded checks](examples/free-fall.md#verification-record) cover the GPU
+source baseline and the native CPU and GPU wheel checks, including the exact
+determinism probe on both devices. Verification is limited to this free-fall
+example and solver. Keep engine imports at the runtime boundary so the base
+package remains usable; device selection never silently falls back.
 
 ## Component boundaries
 
