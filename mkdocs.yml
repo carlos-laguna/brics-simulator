@@ -15,6 +15,7 @@ nav:
   - Safety framework: safety.md
   - Interpretability bridge: interpretability.md
   - Free-fall example: examples/free-fall.md
+  - Pendulum solver investigation: examples/pendulum.md
   - Platform roadmap: roadmap.md
   - Decisions:
       - Register: adr/README.md

@@ -23,6 +23,7 @@ placement. These capabilities remain planned.
 | [Safety framework](safety.md) | How will hazards be represented, measured and evaluated? (proposed design) |
 | [Interpretability bridge](interpretability.md) | How could model internals be recorded and shown with the scene? (exploratory) |
 | [Free-fall reference example](examples/free-fall.md) | What does the first working example do and how is it verified? |
+| [Pendulum solver investigation](examples/pendulum.md) | Which suspension construction should the next scene test? (PR 0 findings, not a supported scene) |
 | [Platform roadmap](roadmap.md) | What should we build next, and what must wait? |
 | [Architecture decisions](adr/README.md) | Which choices have been made and which are still open? |
 | [References](references.md) | Which external documents and research informed this plan? |
