@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Any
 
+from brics._validation import _real_float
+
 
 class SimulationError(RuntimeError):
     """An expected dependency, device or numerical failure prevented a valid run."""
@@ -35,6 +37,8 @@ class FreeFallConfig:
     """Validated free-fall inputs in SI units and world coordinates (positive Z up).
 
     Validation does not import the engine or establish device availability.
+    Real physical inputs are stored as plain floats for the engine and records;
+    booleans are rejected.
 
     Attributes:
         initial_height_m: Initial world-Z position of the sphere's centre in
@@ -65,6 +69,13 @@ class FreeFallConfig:
     device: str = "cuda:0"
 
     def __post_init__(self) -> None:
+        for name in (
+            "initial_height_m",
+            "initial_velocity_z_m_s",
+            "gravity_z_m_s2",
+            "time_step_s",
+        ):
+            object.__setattr__(self, name, _real_float(getattr(self, name), name))
         if isinstance(self.steps, bool) or not isinstance(self.steps, int):
             raise TypeError("steps must be an integer")
         if self.steps < 0:
@@ -151,7 +162,7 @@ def simulate_free_fall(
             or the simulator produces a non-finite recorded state.
     """
     # Validate before loading Newton so input errors can be checked on the host.
-    FreeFallConfig(
+    config = FreeFallConfig(
         initial_height_m,
         initial_velocity_z_m_s,
         gravity_z_m_s2,
@@ -180,9 +191,11 @@ def simulate_free_fall(
         )
 
     builder = newton.ModelBuilder(
-        up_axis=newton.Axis.Z, gravity=(0.0, 0.0, gravity_z_m_s2)
+        up_axis=newton.Axis.Z, gravity=(0.0, 0.0, config.gravity_z_m_s2)
     )
-    pose = wp.transform(wp.vec3(0.0, 0.0, initial_height_m), wp.quat_identity())
+    pose = wp.transform(
+        wp.vec3(0.0, 0.0, config.initial_height_m), wp.quat_identity(dtype=wp.float32)
+    )
     body = builder.add_body(xform=pose)
     builder.add_shape_sphere(body, radius=_SPHERE_RADIUS_M)
     model = builder.finalize(device=device)
@@ -192,7 +205,7 @@ def simulate_free_fall(
     control = model.control()
 
     # Newton stores world-frame linear velocity first, followed by angular velocity.
-    current.body_qd.assign([[0.0, 0.0, initial_velocity_z_m_s, 0.0, 0.0, 0.0]])
+    current.body_qd.assign([[0.0, 0.0, config.initial_velocity_z_m_s, 0.0, 0.0, 0.0]])
 
     def sample(time_s: float) -> FreeFallSample:
         # Copy scalars out of the state before the solver reuses this buffer.
@@ -206,8 +219,8 @@ def simulate_free_fall(
 
     samples = [sample(0.0)]
     for step in range(1, steps + 1):
-        solver.step(current, following, control, None, time_step_s)
+        solver.step(current, following, control, None, config.time_step_s)
         # The completed state becomes the input for the next step.
         current, following = following, current
-        samples.append(sample(step * time_step_s))
+        samples.append(sample(step * config.time_step_s))
     return samples

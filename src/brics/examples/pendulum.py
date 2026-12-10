@@ -7,9 +7,9 @@ The taut release and shallow slack families have separate numerical bounds. See
 import re
 from dataclasses import dataclass
 from math import atan2, cos, isfinite, sin, sqrt
-from numbers import Real
 from typing import Any, Literal
 
+from brics._validation import _real_float
 from brics.examples.free_fall import SimulationError
 
 _INITIAL_EXTENSION_M = 0.0004
@@ -27,6 +27,7 @@ class PendulumConfig:
     This geometric preload is not a measured initial force. No warm-up is hidden.
     Orientation starts at identity and has no influence on COM dynamics.
     Validation needs no engine and does not establish device availability.
+    Real physical inputs are stored as plain floats for the engine and records.
 
     Attributes:
         nominal_length_m: Fixed tendon upper limit, from 0.5 to 2 m inclusive.
@@ -79,13 +80,13 @@ class PendulumConfig:
             ("initial_extension_m", -0.01, _INITIAL_EXTENSION_M),
             ("initial_radial_velocity_m_s", -0.08, 0.08),
         ):
-            value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, Real):
-                raise TypeError(f"{name} must be a real number, excluding booleans")
+            value = _real_float(getattr(self, name), name)
+            object.__setattr__(self, name, value)
             if not isfinite(value) or not lower <= value <= upper:
                 raise ValueError(f"{name} must be finite and in [{lower}, {upper}]")
-        if isinstance(self.time_step_s, bool) or not isinstance(self.time_step_s, Real):
-            raise TypeError("time_step_s must be a real number, excluding booleans")
+        object.__setattr__(
+            self, "time_step_s", _real_float(self.time_step_s, "time_step_s")
+        )
         lower, upper = (0.001, 0.004) if self._is_taut_release else (0.00025, 0.0005)
         if not isfinite(self.time_step_s) or not lower <= self.time_step_s <= upper:
             raise ValueError(f"time_step_s must be finite and in [{lower}, {upper}]")

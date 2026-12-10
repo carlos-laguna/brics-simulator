@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from math import isfinite
 
+from brics._validation import _real_float
 from brics.examples.free_fall import FreeFallConfig, FreeFallSample, simulate_free_fall
 
 
@@ -18,7 +19,8 @@ class DeterminismProbeConfig:
 
     The probe runs the free-fall reference with its default physical inputs;
     only execution-relevant settings are configurable. Validation does not
-    import the engine.
+    import the engine. The time step and tolerance are stored as plain floats;
+    booleans are rejected.
 
     Attributes:
         time_step_s: Finite, strictly positive physics step in seconds.
@@ -43,9 +45,11 @@ class DeterminismProbeConfig:
 
     def __post_init__(self) -> None:
         # Reuse the free-fall contract for the step count, time step and device.
-        FreeFallConfig(
+        scenario = FreeFallConfig(
             time_step_s=self.time_step_s, steps=self.steps, device=self.device
         )
+        object.__setattr__(self, "time_step_s", scenario.time_step_s)
+        object.__setattr__(self, "tolerance", _real_float(self.tolerance, "tolerance"))
         if self.steps < 2:
             raise ValueError("steps must be at least 2 to snapshot mid-episode")
         if isinstance(self.snapshot_step, bool) or not isinstance(
