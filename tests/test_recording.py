@@ -9,7 +9,17 @@ from typing import Any
 import pytest
 
 from brics import recording
-from brics.examples.free_fall import FreeFallConfig, FreeFallSample, SimulationError
+from brics.determinism import (
+    DeterminismProbeConfig,
+    DeterminismProbeReport,
+    TrajectoryComparison,
+)
+from brics.examples.free_fall import (
+    FreeFallConfig,
+    FreeFallSample,
+    SimulationError,
+    backend_description,
+)
 
 
 def test_completed_run_records_parameters_versions_and_csv(
@@ -60,6 +70,45 @@ def test_failure_is_recorded_and_original_exception_propagates(
     assert record["error"]["message"] == str(failure)
     assert "trajectory" not in record
     assert not (output / "trajectory.csv").exists()
+
+
+def test_records_persist_the_scene_declared_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The backend block must come from the scene module that builds the model,
+    # so a future scene cannot silently inherit another scene's provenance.
+    monkeypatch.setattr(
+        recording,
+        "simulate_free_fall",
+        lambda **kwargs: [FreeFallSample(0.0, 1.0, 0.0)],
+    )
+    exact = TrajectoryComparison(
+        sample_count=41,
+        max_abs_height_difference_m=0.0,
+        max_abs_velocity_difference_m_s=0.0,
+    )
+    monkeypatch.setattr(
+        recording,
+        "run_determinism_probe",
+        lambda config: DeterminismProbeReport(replay=exact, restore=exact, passed=True),
+    )
+    monkeypatch.setattr(recording, "_device_details", lambda device: {"alias": device})
+
+    recording.record_free_fall(FreeFallConfig(steps=0), tmp_path / "run")
+    recording.record_determinism_probe(DeterminismProbeConfig(), tmp_path / "probe")
+
+    for name in ("run/run.json", "probe/probe.json"):
+        record = json.loads((tmp_path / name).read_text())
+        assert record["backend"] == backend_description(), name
+
+
+def test_backend_description_returns_equal_independent_copies() -> None:
+    first = backend_description()
+    second = backend_description()
+    assert first == second
+    assert first is not second
+    first["solver"] = "mutated"
+    assert backend_description()["solver"] == "SolverSemiImplicit"
 
 
 def test_existing_output_is_not_overwritten(tmp_path: Path) -> None:

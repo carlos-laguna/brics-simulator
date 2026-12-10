@@ -101,7 +101,10 @@ Separate three kinds of information:
    numerical regularisation and approximations used to represent the intent.
 
 The first two should remain understandable without importing an engine's Python
-objects. The third remains explicitly backend-specific.
+objects. The third remains explicitly backend-specific. Each scene module
+declares its own backend realisation for run records (the free-fall example's
+`backend_description()`); recorders require that declaration as an input
+rather than assuming any scene's defaults.
 
 An eventual adapter should expose only capabilities needed by implemented
 experiments: loading, resetting, applying named commands, advancing a specified

@@ -71,6 +71,9 @@ row per sample, including time zero. Floats are written without intentional roun
 `run.json` has `schema_version: 1` and records:
 
 - Scenario, validated parameters, solver and the fixed sphere/no-contact assumptions.
+  The backend block is supplied by the scene module's `backend_description()`,
+  so recorded provenance is owned by the code that builds the model and a new
+  scene cannot inherit another scene's facts.
 - Start/finish UTC times, separately from the simulated timestamps in the CSV.
 - The installed BRICS Python source hash, Python/platform information and installed
   distribution versions, including transitive dependencies.
