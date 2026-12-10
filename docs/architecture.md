@@ -31,7 +31,7 @@ ordinary imports,
 application data and simulator-independent validation usable without the engine.
 Development and documentation tools remain in their respective dependency groups.
 The extra is declared and has a clean native installation check. Installed-wheel
-tests separately check the base package and actual CPU physics execution.
+tests separately check the base package and actual CPU and GPU physics execution.
 
 An extra selects Python dependencies. Choose the execution device separately at
 runtime, and verify support for each scenario, solver and device combination.
@@ -50,6 +50,27 @@ separate force evaluation time. Keep engine imports at the runtime boundary so t
 base package remains usable; device selection never silently falls back.
 
 ## Component boundaries
+
+The current implementation has a small set of working boundaries:
+
+| Module | Current responsibility |
+| --- | --- |
+| `examples.free_fall`, `examples.pendulum` | Validated configuration, model construction, sole ownership of stepping, backend provenance and plain samples |
+| `cli` | Argument parsing, configuration construction and process exit behaviour |
+| `recording` | New output directories, trajectory files and explicit run outcomes |
+| `determinism` | Free-fall replay and state reconstruction comparisons |
+| `_validation` | Internal real-scalar conversion shared by the supported configurations |
+
+Engine imports remain inside simulation calls. Samples contain copied scalar values
+and tuples, with units and timing documented at the public types. The package carries
+inline type information; [distribution checks](distribution.md) verify installed
+imports, metadata and artifact contents.
+
+These are diagnostic reference implementations: each call constructs a fresh model,
+each physics step copies observations to the host, and recording retains a complete
+trajectory in memory. There is no batched execution or throughput benchmark yet.
+The first batched workload will need profiling and a device-transfer and recording
+strategy that preserves the current timing and failure contracts.
 
 ![Planned component boundaries: the episode runner coordinates one physics backend,
 observations, rendering and evaluation.](assets/architecture-components.svg)

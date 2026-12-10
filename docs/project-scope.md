@@ -1,9 +1,8 @@
 # Project scope
 
-> **Status:** proposed platform scope. The development environment and free-fall
-> reference example and fixed-anchor suspension (taut and bounded transitions)
-> are implemented. The broader
-> construction scenarios below are planned.
+> **Status:** proposed platform scope. The development environment, free-fall
+> reference and fixed-anchor suspension (taut release and bounded transitions)
+> are implemented. The broader construction scenarios below are planned.
 
 ## Purpose
 
@@ -48,8 +47,8 @@ rig described in SwingRL is not automatically a calibrated digital twin.
 | A few inspected collision geometries | General BIM and point-cloud import pipelines |
 | Local headless execution and run records | Distributed services, cluster scheduling and exact checkpoints |
 
-The current packaging milestone comes first. A camera investigation can then
-accompany the suspended-load reference scene: one inspected rig or crane asset,
+The free-fall packaging milestone is complete. A camera investigation can
+accompany further suspended-load work: one inspected rig or crane asset,
 one component and receiving fixture, and a calibrated camera. Existing articulated
 models are candidate assets, subject to inspection and checks with the selected
 backend. The [roadmap](roadmap.md) separates this scene, a reference perception

@@ -302,6 +302,11 @@ other lengths/gravity and calibrated impact claims remain unverified.
 
 ## Verification record
 
+The later [repository audit](../distribution.md#verification-record) rechecks
+these physical references through native and pinned-container wheels and records
+packaging, input-contract and documentation improvements. The PR 0, PR 1 and PR 2
+results below remain historical evidence with their original counts and tolerances.
+
 ### PR 2 verification, 10 December 2026
 
 Verified from `feat/suspension-transitions`, based on updated `main` at `a2cf608`

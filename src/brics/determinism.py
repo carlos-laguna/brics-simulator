@@ -156,11 +156,11 @@ def run_determinism_probe(config: DeterminismProbeConfig) -> DeterminismProbeRep
 
     Replay executes the same run twice and compares every sample. Restore
     rebuilds the scene from the recorded state at ``snapshot_step`` and
-    compares the continuation against the uninterrupted run. For this scene
-    the recorded sample is the complete dynamic state, because nothing excites
-    the remaining coordinates, so a restored continuation that matches the
-    uninterrupted run demonstrates checkpoint-complete records. A scene with
-    hidden solver or contact state needs an engine-level snapshot instead.
+    compares the continuation against the uninterrupted run. Reconstruction uses
+    height and vertical velocity because no other motion is excited here. Exact
+    agreement is evidence for the tested continuations, not proof that every
+    engine field has been restored. A scene with hidden solver or contact state
+    needs a separate completeness assessment and an engine-level snapshot.
 
     Args:
         config: Validated probe settings; the free-fall physical inputs keep

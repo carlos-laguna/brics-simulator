@@ -35,10 +35,10 @@ checks also passed (see the example guide's verification record). This preserves
 the selected physics environment; see the
 [dependency and device policy](../architecture.md#dependencies-and-execution-devices).
 
-As checked on 2026-12-05, the [free-fall example](../examples/free-fall.md) calls
-Newton's semi-implicit Euler solver directly inside the Isaac Lab image. The task
-layer, MJWarp suspension model and sensor integrations remain future work. Keep
-exact runtime versions and test results in the example guide.
+At the 2026-12-05 verification, the [free-fall example](../examples/free-fall.md)
+called Newton's semi-implicit Euler solver directly inside the Isaac Lab image.
+The task layer, MJWarp suspension model and sensor integrations were then future
+work. Keep exact runtime versions and test results in the example guide.
 
 PR 1 adds the [fixed-anchor taut pendulum](../examples/pendulum.md), using Newton's
 MuJoCo solver with separate CPU (MuJoCo C) and GPU (MuJoCo Warp) references. Its
