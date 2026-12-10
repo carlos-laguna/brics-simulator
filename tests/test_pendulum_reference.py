@@ -151,3 +151,39 @@ def test_tension_matches_interval_momentum_balance(simulation_device: str) -> No
             # Float32 velocity round-off and GPU solver residual; 2e-6 m/s
             # resolves the preload transient and distinguishes endpoint force.
             assert observed == pytest.approx(expected, abs=2e-6, rel=0)
+
+
+@pytest.mark.parametrize(
+    "mass_kg,length_m,gravity,dt", [(2.0, 0.5, 20.0, 0.004), (0.5, 2.0, 1.0, 0.001)]
+)
+def test_envelope_corners_remain_taut_and_follow_small_swing(
+    simulation_device: str, mass_kg: float, length_m: float, gravity: float, dt: float
+) -> None:
+    # Fastest and slowest natural frequency, both mass extremes and the negative
+    # release direction. A cosine with corrected frequency neglects O(angle^3)
+    # waveform terms (<1e-6 rad here). Allow half-step phase error plus 1e-5 rad
+    # for that approximation and radial compliance during the preload transient.
+    angle = -0.05
+    radius = length_m + _static_extension_m(gravity)
+    omega = sqrt(gravity / radius) / (1 + angle**2 / 16 + 11 * angle**4 / 3072)
+    samples = simulate_pendulum(
+        PendulumConfig(
+            mass_kg=mass_kg,
+            nominal_length_m=length_m,
+            gravity_z_m_s2=-gravity,
+            initial_angle_rad=angle,
+            time_step_s=dt,
+            steps=round(6 / dt),
+            device=simulation_device,
+        )
+    )
+    for sample in samples:
+        measured = atan2(sample.position_world_m[0], -sample.position_world_m[2])
+        assert measured == pytest.approx(
+            angle * cos(omega * sample.time_s),
+            abs=0.6 * abs(angle) * omega * dt + 1e-5,
+            rel=0,
+        )
+        assert sample.line_length_m > length_m
+        if sample.step_index:
+            assert sample.tension_n is not None and sample.tension_n > 0

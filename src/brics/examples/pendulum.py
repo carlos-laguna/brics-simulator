@@ -292,7 +292,8 @@ def simulate_pendulum(config: PendulumConfig) -> list[PendulumSample]:
             raise SimulationError(f"Non-finite pendulum result at time {time_s} s")
         if length <= config.nominal_length_m or (tension is not None and tension <= 0):
             raise SimulationError(
-                f"Pendulum left the supported taut envelope at time {time_s} s"
+                f"Pendulum left the supported taut envelope at time {time_s} s: "
+                f"line_length_m={length}, tension_n={tension}"
             )
         return PendulumSample(
             step_index,

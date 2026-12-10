@@ -58,7 +58,9 @@ def test_unavailable_device_never_falls_back(monkeypatch: pytest.MonkeyPatch) ->
         simulate_pendulum(PendulumConfig(device="cuda:7", steps=0))
 
 
-@pytest.mark.parametrize("channel", ["pose", "velocity", "force", "clock", "unloaded"])
+@pytest.mark.parametrize(
+    "channel", ["pose", "velocity", "force", "clock", "unloaded", "negative_force"]
+)
 def test_invalid_engine_result_fails_without_partial_trajectory(
     simulation_device: str, monkeypatch: pytest.MonkeyPatch, channel: str
 ) -> None:
@@ -87,7 +89,11 @@ def test_invalid_engine_result_fails_without_partial_trajectory(
                 solver.mj_data.time = float("nan")
             else:
                 solver.mj_data.efc_force[:] = (
-                    0 if channel == "unloaded" else float("nan")
+                    0
+                    if channel == "unloaded"
+                    else -0.25
+                    if channel == "negative_force"
+                    else float("nan")
                 )
         else:
             array = (
@@ -95,12 +101,20 @@ def test_invalid_engine_result_fails_without_partial_trajectory(
                 if channel == "clock"
                 else solver.mjw_data.efc.force
             )
-            array.fill_(0 if channel == "unloaded" else float("nan"))
+            array.fill_(
+                0
+                if channel == "unloaded"
+                else -0.25
+                if channel == "negative_force"
+                else float("nan")
+            )
 
     monkeypatch.setattr(newton.solvers.SolverMuJoCo, "step", corrupt)
     match = (
         "taut envelope"
         if channel == "unloaded"
+        else "taut envelope.*-0.25"
+        if channel == "negative_force"
         else "Non-finite|native simulation time"
     )
     with pytest.raises(SimulationError, match=match):
