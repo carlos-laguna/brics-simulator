@@ -30,7 +30,8 @@ unsupported needs.
 Packaging clarification agreed on 2026-12-08: provide Newton and Warp through one
 optional `newton` extra, with CPU/GPU selection handled separately at runtime.
 The extra was implemented on 2026-12-09, with native CPU checks for the free-fall
-example. Installed-wheel GPU verification remains pending. This preserves
+example; on 2026-12-10 the native GPU, pinned-container and development-image
+checks also passed (see the example guide's verification record). This preserves
 the selected physics environment; see the
 [dependency and device policy](../architecture.md#dependencies-and-execution-devices).
 
