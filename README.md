@@ -8,11 +8,11 @@ reusable simulation of suspended-load handling and placement.
 BRICS was initiated by Carlos Laguna Sanchez during his MPhil research at the University
 of Cambridge.
 
-> **Status:** Free fall has an installed CLI, CSV/JSON run records, a
-> replay/restore determinism probe and an optional Newton installation. Native
-> and pinned-container checks pass on CPU and GPU, including the wheel checks
-> and a fresh development-image build; the probe is exact in every verified
-> environment for this scene.
+> **Status:** Free fall and the fixed-anchor taut pendulum have installed CLIs,
+> CSV/JSON records and CPU/GPU physical references. Free fall also has a verified
+> replay/restore determinism probe. Pendulum slack/re-tension, actuation, contact
+> and checkpoint restoration remain later work; see its
+> [reference guide](docs/examples/pendulum.md).
 
 ## Vision
 
@@ -116,7 +116,7 @@ physics through an installed wheel. GPU checks require a GPU workstation.
 For the installed CLI help check in Docker, run
 `docker compose run --build --rm brics-dev`.
 
-### Native installation and the free-fall CLI
+### Native installation and the reference CLIs
 
 From the checkout, install the optional engine and development tools:
 
@@ -127,14 +127,26 @@ uv run --no-sync brics free-fall --device cpu --output-dir outputs/free-fall-cpu
 
 Use `--device cuda:0` on a configured NVIDIA workstation. The default device is
 `cuda:0`; a missing GPU causes an error rather than switching to CPU. CPU and GPU
-support have been checked for this free-fall scenario and solver only. Both
-devices use the same `newton` extra; it installs Newton 1.6.1 and Warp 1.17.0.
+support are verified separately for free fall and the fixed-anchor taut pendulum. Both
+devices use the same `newton` extra; it installs Newton 1.6.1, Warp 1.17.0,
+MuJoCo 3.12.0 and MuJoCo Warp 3.12.0. The latter two supply the suspension solver.
+
+Run the pendulum with the same installation, selecting `cuda:0` explicitly for GPU:
+
+```bash
+uv run --no-sync brics pendulum --device cpu --output-dir outputs/pendulum-cpu
+```
+
+Its default is a 1 kg payload, nominal 1 m line, 0.05 rad release from rest and
+3000 steps of 0.002 s. The [pendulum guide](docs/examples/pendulum.md) defines the
+preload, compliance, accepted parameter ranges, native tension and its evaluation
+time. `brics pendulum --help` works without an engine installation.
 
 `brics determinism --device cpu --output-dir outputs/probe-cpu` runs the
-replay/restore determinism probe for the same scene and records `probe.json`;
+replay/restore determinism probe for free fall and records `probe.json`;
 see the [probe guide](docs/examples/free-fall.md#determinism-probe).
 
-The default experiment starts at 1 m, with zero vertical velocity and gravity
+The default free-fall experiment starts at 1 m, with zero vertical velocity and gravity
 -9.81 m/s², and takes 40 steps of 0.01 s. Use `brics free-fall --help` to see the
 unit-labelled flags. Each run needs a new output directory. It contains
 `trajectory.csv` and `run.json`, including parameters, dependency versions,
@@ -185,13 +197,16 @@ command. The writable `outputs/` directory persists after the container exits.
 The GPU check uses the image's Python and pytest. Once the GPU driver and container
 toolkit are configured, Docker supplies the Python environment for this workflow.
 
-Expect 16 passing GPU cases. Six combine the `10ms` and `5ms` step sizes with
+The supported suites contain 33 GPU cases: 16 for free fall and 17 for the
+pendulum. The default repository run also discovers the PR 0 experiment tests. Six free-fall cases
+combine the `10ms` and `5ms` step sizes with
 initial velocities of zero, +2 and -2 m/s. Each checks every recorded sample against
 the expected numerical trajectory. Two check zero steps and non-finite output.
 Four exercise the CLI, exported trajectories and numerical-failure records.
 Four run the determinism probe and its recorded CLI form.
 The launcher forwards pytest arguments, so use `./scripts/test-gpu -k 10ms` to run
-the three coarser cases.
+the three coarser free-fall cases. Use `./scripts/test-gpu -k pendulum` to select
+the pendulum checks.
 
 This workflow runs the example from the mounted checkout. The
 [free-fall reference guide](docs/examples/free-fall.md) explains the Python API,
@@ -202,6 +217,7 @@ To run the installed CLI or verify a wheel in that same pinned environment:
 
 ```bash
 ./scripts/run-isaac free-fall --device cuda:0 --output-dir free-fall-isaac
+./scripts/run-isaac pendulum --device cuda:0 --output-dir pendulum-isaac
 ./scripts/test-gpu-wheel
 ```
 
@@ -240,8 +256,11 @@ and the [Isaac Sim licence FAQ](https://docs.isaacsim.omniverse.nvidia.com/6.2.0
 
 The free-fall packaging milestone is verified: native and pinned-container
 checks pass on CPU and GPU, the development image builds and runs, and the
-determinism probe is exact in every verified environment. The next modelling
-milestone is the suspended-load reference scene. Device support must be verified for each scenario and solver; see the
+determinism probe is exact in every verified environment. The fixed-anchor taut
+pendulum now supplies the first supported suspended-load reference. Slack/re-tension,
+commands and solver-specific checkpoint restoration remain separate gates before the
+full milestone is complete. Device support must be verified for each scenario and
+solver; see the
 [dependency and device policy](docs/architecture.md#dependencies-and-execution-devices).
 
 ## Contributing

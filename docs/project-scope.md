@@ -1,7 +1,8 @@
 # Project scope
 
 > **Status:** proposed platform scope. The development environment and free-fall
-> reference example are implemented. The construction scenarios below are planned.
+> reference example and fixed-anchor taut pendulum are implemented. The broader
+> construction scenarios below are planned.
 
 ## Purpose
 

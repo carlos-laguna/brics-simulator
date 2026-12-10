@@ -1,8 +1,8 @@
 # Validation and evaluation
 
 **Status:** platform validation policy. The [free-fall reference](examples/free-fall.md)
-records the completed numerical checks. Construction scenarios will need additional
-model validation and experimental evidence.
+and [taut pendulum](examples/pendulum.md) record the completed numerical checks.
+Construction scenarios will need additional model validation and experimental evidence.
 
 The aim is to establish what each model can support scientifically, detect numerical
 artefacts, and compare learned methods fairly. A visually convincing rollout is useful
@@ -201,7 +201,8 @@ that is a platform decision point, not a detail to absorb silently.
 scene and records `probe.json`; the
 [example guide](examples/free-fall.md#determinism-probe) documents the command
 and the verified results. Each new scene extends the probe before its paired
-comparisons are used.
+comparisons are used. The pendulum reference currently verifies equilibrium,
+force and swing only; its solver-specific checkpoint work remains PR 3.
 
 ## Gates for supported scenarios
 

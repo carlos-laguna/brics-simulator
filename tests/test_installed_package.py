@@ -14,6 +14,7 @@ from packaging.requirements import Requirement
 import brics
 import brics.cli
 import brics.examples.free_fall
+import brics.examples.pendulum
 import brics.recording
 
 pytestmark = pytest.mark.skipif(
@@ -23,7 +24,13 @@ pytestmark = pytest.mark.skipif(
 
 def test_modules_are_loaded_from_installed_wheel() -> None:
     installed = Path(sysconfig.get_path("purelib")).resolve()
-    for module in (brics, brics.cli, brics.examples.free_fall, brics.recording):
+    for module in (
+        brics,
+        brics.cli,
+        brics.examples.free_fall,
+        brics.examples.pendulum,
+        brics.recording,
+    ):
         assert Path(module.__file__).resolve().is_relative_to(installed)
 
 
@@ -38,12 +45,34 @@ def test_engine_installation_matches_selected_extra() -> None:
     else:
         assert find_spec("newton") is None
         assert find_spec("warp") is None
+        assert find_spec("mujoco") is None
+        assert find_spec("mujoco_warp") is None
 
 
-def test_installed_console_script_works_without_source(tmp_path: Path) -> None:
+def test_newton_extra_pins_suspension_dependencies() -> None:
+    dependencies = [Requirement(item) for item in requires("brics") or []]
+    for name, expected in {
+        "newton": "1.6.1",
+        "warp-lang": "1.17.0",
+        "mujoco": "3.12.0",
+        "mujoco-warp": "3.12.0",
+    }.items():
+        matches = [item for item in dependencies if item.name == name]
+        assert len(matches) == 1, name
+        dependency = matches[0]
+        assert str(dependency.specifier) == f"=={expected}"
+        assert dependency.marker is not None
+        assert dependency.marker.evaluate({"extra": "newton"})
+        assert not dependency.marker.evaluate({"extra": ""})
+
+
+@pytest.mark.parametrize("scenario", ["free-fall", "pendulum"])
+def test_installed_console_script_works_without_source(
+    tmp_path: Path, scenario: str
+) -> None:
     command = str(Path(sysconfig.get_path("scripts")) / "brics")
     result = subprocess.run(
-        [command, "free-fall", "--help"],
+        [command, scenario, "--help"],
         cwd=tmp_path,
         check=False,
         capture_output=True,
@@ -55,7 +84,7 @@ def test_installed_console_script_works_without_source(tmp_path: Path) -> None:
     if os.environ.get("BRICS_EXPECT_ENGINE") != "1":
         output = tmp_path / "missing"
         result = subprocess.run(
-            [command, "free-fall", "--output-dir", str(output)],
+            [command, scenario, "--output-dir", str(output)],
             cwd=tmp_path,
             check=False,
             capture_output=True,

@@ -1,0 +1,72 @@
+"""The taut reference envelope is validated without optional engine imports."""
+
+from dataclasses import FrozenInstanceError
+from typing import Any
+
+import pytest
+
+from brics.examples.pendulum import PendulumConfig, simulate_pendulum
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "mass_kg",
+        "nominal_length_m",
+        "gravity_z_m_s2",
+        "initial_angle_rad",
+        "time_step_s",
+    ],
+)
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_inputs_are_rejected(field: str, value: float) -> None:
+    with pytest.raises(ValueError, match=field):
+        PendulumConfig(**{field: value})
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("mass_kg", 0.49),
+        ("mass_kg", 2.01),
+        ("nominal_length_m", 0.49),
+        ("nominal_length_m", 2.01),
+        ("gravity_z_m_s2", -20.01),
+        ("gravity_z_m_s2", -0.99),
+        ("initial_angle_rad", -0.051),
+        ("initial_angle_rad", 0.051),
+        ("time_step_s", 0.0009),
+        ("time_step_s", 0.0041),
+        ("steps", -1),
+        ("steps", 3001),
+        ("device", "cuda"),
+        ("device", "cuda:-1"),
+        ("device", None),
+    ],
+)
+def test_inputs_outside_supported_envelope_are_rejected(field: str, value: Any) -> None:
+    with pytest.raises(ValueError, match=field):
+        PendulumConfig(**{field: value})
+
+
+@pytest.mark.parametrize("value", [True, 1.5, "2", None])
+def test_step_count_requires_an_integer(value: Any) -> None:
+    with pytest.raises(TypeError, match="steps"):
+        PendulumConfig(steps=value)
+
+
+@pytest.mark.parametrize("value", [True, "1", None])
+def test_physical_inputs_require_real_numbers(value: Any) -> None:
+    with pytest.raises(TypeError, match="mass_kg"):
+        PendulumConfig(mass_kg=value)
+
+
+def test_configuration_is_immutable() -> None:
+    config = PendulumConfig(steps=0)
+    with pytest.raises(FrozenInstanceError):
+        config.steps = 1  # type: ignore[misc]
+
+
+def test_simulation_validates_public_config_boundary() -> None:
+    with pytest.raises(TypeError, match="PendulumConfig"):
+        simulate_pendulum(None)  # type: ignore[arg-type]

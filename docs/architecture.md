@@ -3,7 +3,8 @@
 > **Status:** accepted platform, physics ownership and Python decisions; proposed
 > component interfaces and integrations. The [ADR register](adr/README.md) records
 > the decisions. The [free-fall example](examples/free-fall.md) is implemented;
-> the general task runner and sensors remain planned.
+> the [fixed-anchor pendulum](examples/pendulum.md) is also implemented. The general
+> task runner and sensors remain planned.
 
 ## Design objective
 
@@ -25,7 +26,8 @@ kit-less Isaac Lab environment. Its local loop owns all step requests.
 ## Dependencies and execution devices
 
 The agreed packaging direction is a small base package plus one optional `newton`
-extra containing Newton and Warp. The base package keeps ordinary imports,
+extra containing Newton, Warp, MuJoCo and MuJoCo Warp. The base package keeps
+ordinary imports,
 application data and simulator-independent validation usable without the engine.
 Development and documentation tools remain in their respective dependency groups.
 The extra is declared and has a clean native installation check. Installed-wheel
@@ -40,8 +42,10 @@ experiment. Renderer requirements are also separate from physics device selectio
 The current free-fall API accepts a `device` argument and defaults to `cuda:0`.
 The [recorded checks](examples/free-fall.md#verification-record) cover the GPU
 source baseline and the native CPU and GPU wheel checks, including the exact
-determinism probe on both devices. Verification is limited to this free-fall
-example and solver. Keep engine imports at the runtime boundary so the base
+determinism probe on both devices. The
+[pendulum guide](examples/pendulum.md#verification-record) separately records
+MuJoCo C CPU and MuJoCo Warp GPU checks for its taut reference envelope. Keep engine
+imports at the runtime boundary so the base
 package remains usable; device selection never silently falls back.
 
 ## Component boundaries
