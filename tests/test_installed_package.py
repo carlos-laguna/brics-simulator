@@ -12,7 +12,9 @@ import pytest
 from packaging.requirements import Requirement
 
 import brics
+import brics.actuation_probe
 import brics.cli
+import brics.examples.actuation
 import brics.examples.free_fall
 import brics.examples.pendulum
 import brics.pendulum_probe
@@ -28,6 +30,8 @@ def test_modules_are_loaded_from_installed_wheel() -> None:
     for module in (
         brics,
         brics.cli,
+        brics.actuation_probe,
+        brics.examples.actuation,
         brics.examples.free_fall,
         brics.examples.pendulum,
         brics.pendulum_probe,
@@ -79,7 +83,7 @@ def test_newton_extra_pins_suspension_dependencies() -> None:
         assert not dependency.marker.evaluate({"extra": ""})
 
 
-@pytest.mark.parametrize("scenario", ["free-fall", "pendulum"])
+@pytest.mark.parametrize("scenario", ["free-fall", "pendulum", "actuation"])
 def test_installed_console_script_works_without_source(
     tmp_path: Path, scenario: str
 ) -> None:

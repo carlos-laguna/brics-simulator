@@ -12,6 +12,19 @@ contains checkpoint dumps, experiments or generated probe results. The
 same-device lifetime and separate replay/restoration verification. Installed-wheel
 checks exercise these interfaces and the original free-fall reconstruction.
 
+The [actuation slice](examples/suspension-actuation.md) adds typed configuration,
+velocity commands, full samples, same-process/device checkpoints and its probe.
+`brics actuation` and `brics determinism --scene actuation` use the same optional
+extra, installed workflows and record lifecycle. There are no new dependencies,
+packaged assets or persistent checkpoint formats. Tests copied outside the checkout
+exercise actuation on each enabled device; engine-free imports/help and independent
+installed typing remain separate checks.
+
+The [PR 4 verification record](examples/suspension-actuation.md#verification-record)
+records the tested artifacts, host/container device checks, independent installed
+type consumer and runtime/source-archive equivalence. Historical verification
+entries below retain their original scope and counts.
+
 ## Verified boundary
 
 The verified platform is **Linux x86-64 with Python 3.12**. Metadata restricts the

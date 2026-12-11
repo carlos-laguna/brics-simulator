@@ -213,6 +213,22 @@ Bitwise identity, exact numerical equality and tolerance agreement are distinct
 claims. The current suspension probe requires exact numerical equality; its
 physical-reference tolerances are not restoration tolerances.
 
+## Bounded actuation references
+
+The [jointed servo](examples/suspension-actuation.md) checks requested, limited and
+native inputs separately from actual effort and realised motion. References include
+hold, 50 mm/s lowering, stopping, return, both soft travel boundaries, effort
+saturation and off-axis swing. Settled windows and instantaneous speed/force bounds
+are predeclared; zero-tension intervals cannot disappear behind mean weight support.
+Two-mass equilibrium, separate payload/support momentum and combined impulse provide
+independent checks across command changes. Timestep and gain/regularisation
+sensitivity remain distinct from exact replay/restoration acceptance.
+
+Its command schedule is part of checkpoint compatibility. Full continuations cover
+fresh, real command-divergent and reused destinations around command, saturation
+and travel-limit boundaries. PR 4 does not establish wind, contact, safety S0,
+batching or portable/persistent restoration.
+
 ## Gates for supported scenarios
 
 A scenario is ready for baseline research when its contract and assumptions are
