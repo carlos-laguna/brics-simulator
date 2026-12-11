@@ -20,6 +20,8 @@ class WindProbeConfig:
         snapshot_step: Absolute completed-step capture, zero through steps minus one.
         destination: Fresh scene or a privately force/command-divergent history.
             Both restore the original future, never an alternate public schedule.
+            Zero-wind initial angles outside +/-0.01 rad use command divergence
+            alone, preserving the original wider zero-wind envelope.
     """
 
     scene: WindConfig = field(default_factory=WindConfig)

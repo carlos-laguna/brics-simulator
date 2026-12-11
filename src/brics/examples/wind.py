@@ -495,6 +495,10 @@ def _probe_trajectories(
         count = min(100, config.actuation.steps)
         native = snapshot.sample.native_wind_force_world_n
         force = -0.2 if native and native[0] > 0 else 0.2
+        # Entirely zero-wind episodes retain PR 4's wider initial-angle range.
+        # Their private history must also remain a valid zero-wind configuration.
+        if abs(config.actuation.initial_angle_rad) > 0.01:
+            force = 0.0
         first = (
             config.actuation.commands[0].velocity_z_world_m_s
             if config.actuation.commands
@@ -511,6 +515,7 @@ def _probe_trajectories(
         target.config = replace(config.actuation, commands=commands)
         target.advance_wind(count)
         history = {
+            "kind": "command-only" if force == 0 else "force-and-command",
             "steps": count,
             "baseline_force_x_world_n": force,
             "gust": None,

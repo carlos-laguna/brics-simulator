@@ -261,3 +261,24 @@ def test_output_failure_never_publishes_completed_wind(
 def test_wind_unavailable_device_does_not_fall_back(simulation_device: str) -> None:
     with pytest.raises(SimulationError, match="unavailable"):
         simulate_wind(WindConfig(ActuationConfig(device="cuda:999999", steps=0)))
+
+
+@pytest.mark.parametrize("angle", [-0.05, 0.05])
+def test_zero_wind_divergent_probe_retains_original_initial_angle_envelope(
+    simulation_device: str, angle: float
+) -> None:
+    from brics.wind_probe import run_wind_probe
+
+    config = WindConfig(
+        ActuationConfig(device=simulation_device, initial_angle_rad=angle, steps=80)
+    )
+    report = run_wind_probe(WindProbeConfig(config, 40, "divergent"))
+    assert report.passed
+    history = report.checkpoint["divergent_history"]
+    assert history["baseline_force_x_world_n"] == 0
+    assert history["endpoint"]["actuation"]["position_world_m"] != list(
+        report.reference_samples[80].actuation.position_world_m
+    )
+    assert all(
+        s.native_wind_force_world_n == (0, 0, 0) for s in report.replay_samples[1:]
+    )
