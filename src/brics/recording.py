@@ -7,16 +7,29 @@ import os
 import platform
 import subprocess
 from collections.abc import Sequence
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from datetime import UTC, datetime
 from importlib.metadata import distributions
 from pathlib import Path
 from typing import Any
 
+from brics.actuation_probe import (
+    ActuationProbeConfig,
+    ActuationProbeReport,
+    run_actuation_probe,
+)
 from brics.determinism import (
     DeterminismProbeConfig,
     DeterminismProbeReport,
     run_determinism_probe,
+)
+from brics.examples.actuation import (
+    ActuationConfig,
+    ActuationSample,
+    simulate_actuation,
+)
+from brics.examples.actuation import (
+    backend_description as actuation_backend_description,
 )
 from brics.examples.free_fall import (
     FreeFallConfig,
@@ -402,6 +415,157 @@ def record_pendulum_probe(
         record["checkpoint"] = report.checkpoint
         record["trajectories"] = {
             name: _write_pendulum_trajectory(output_dir, name, samples)
+            for name, samples in (
+                ("reference", report.reference_samples),
+                ("replay", report.replay_samples),
+                ("restored", report.restored_samples),
+            )
+        }
+        record["results"] = {
+            "passed": report.passed,
+            "replay": {**asdict(report.replay), "identical": report.replay.identical},
+            "restore": {
+                **asdict(report.restore),
+                "identical": report.restore.identical,
+            },
+        }
+        record["status"] = "completed"
+        record["finished_at_utc"] = _timestamp()
+        _write_record(record_path, record)
+        return report
+    except Exception as error:
+        _record_failure(record, record_path, error, result_key="results")
+        raise
+
+
+def record_actuation(config: ActuationConfig, output_dir: Path) -> None:
+    """Record a actuation run using the existing CSV/JSON success/failure protocol.
+
+    Pose and velocity columns describe endpoints. Native tension columns refer
+    to the preceding interval's input stage; both are empty initially because
+    no force has been evaluated. See the actuation guide for column definitions.
+    Simulation failures are recorded and re-raised without a partial trajectory.
+    Interrupted ``running`` records must not be interpreted as completed runs.
+
+    Args:
+        config: Validated actuation inputs and explicit execution device.
+        output_dir: New directory for trajectory.csv and run.json; missing
+            parents are created and relative paths resolve from the working
+            directory. Existing directories are never reused.
+
+    Raises:
+        TypeError: If config is not a ActuationConfig.
+        FileExistsError: If output_dir already exists.
+        OSError: If outputs cannot be written.
+        Exception: Original simulation errors, after recording their details.
+    """
+    backend = actuation_backend_description(config)
+    record = _new_record("actuation", asdict(config), backend)
+    _create_output_dir(output_dir)
+    record_path = output_dir / "run.json"
+    _write_record(record_path, record)
+    try:
+        samples = simulate_actuation(config)
+        record["environment"]["device"] = _device_details(config.device)
+        record["trajectory"] = _write_actuation_trajectory(
+            output_dir, "trajectory", samples
+        )
+        record["status"] = "completed"
+        record["finished_at_utc"] = _timestamp()
+        _write_record(record_path, record)
+    except Exception as error:
+        _record_failure(record, record_path, error, result_key="trajectory")
+        raise
+
+
+def _write_actuation_trajectory(
+    output_dir: Path,
+    name: str,
+    samples: Sequence[ActuationSample],
+) -> dict[str, Any]:
+    """Write every plain servo observation without rounding; None stays empty."""
+    vectors = {
+        "position_world_m": [f"position_{axis}_world_m" for axis in "xyz"],
+        "rotation_world_wxyz": [f"rotation_{axis}_world" for axis in "wxyz"],
+        "velocity_world_m_s": [f"velocity_{axis}_world_m_s" for axis in "xyz"],
+        "angular_velocity_world_rad_s": [
+            f"angular_velocity_{axis}_world_rad_s" for axis in "xyz"
+        ],
+        "anchor_position_world_m": [
+            f"anchor_position_{axis}_world_m" for axis in "xyz"
+        ],
+        "anchor_velocity_world_m_s": [
+            f"anchor_velocity_{axis}_world_m_s" for axis in "xyz"
+        ],
+    }
+    names = [item.name for item in fields(ActuationSample)]
+    temporary = output_dir / f"{name}.csv.tmp"
+    with temporary.open("x", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(
+            [column for name in names for column in vectors.get(name, [name])]
+        )
+        for sample in samples:
+            row: list[Any] = []
+            for field_name in names:
+                value = getattr(sample, field_name)
+                row.extend(value if isinstance(value, tuple) else [value])
+            writer.writerow(row)
+    trajectory = temporary.with_suffix("")
+    temporary.replace(trajectory)
+    return {
+        "file": trajectory.name,
+        "sample_count": len(samples),
+        "sha256": hashlib.sha256(trajectory.read_bytes()).hexdigest(),
+    }
+
+
+def record_actuation_probe(
+    config: ActuationProbeConfig,
+    output_dir: Path,
+) -> ActuationProbeReport:
+    """Record separate actuation replay/restore outcomes and three raw CSVs.
+
+    Args:
+        config: Validated original scene, capture boundary and destination mode.
+        output_dir: New directory; existing directories are never overwritten.
+
+    Returns:
+        The plain probe report. Differences produce completed/passed=False;
+        execution or non-finite results produce failed records and are re-raised.
+
+    Raises:
+        TypeError: For an incorrect config, before any output or engine work.
+        OSError: For output failures, preserving the running/failed lifecycle.
+        Exception: Original engine or comparison failure after recording details.
+    """
+    if not isinstance(config, ActuationProbeConfig):
+        raise TypeError("config must be a ActuationProbeConfig")
+    record = _new_record(
+        "actuation-determinism",
+        asdict(config),
+        actuation_backend_description(config.scene),
+    )
+    record["probe"] = {
+        "checks": ["replay", "restore"],
+        "capture_step": config.snapshot_step,
+        "capture_time_s": config.snapshot_step * config.scene.time_step_s,
+        "continuation_steps": config.scene.steps - config.snapshot_step,
+        "comparison": "exact numerical equality of every public field; no bitwise claim",
+        "quaternion": "scalar-first components including sign; dimensionless",
+        "times": "absolute endpoint, command, actuator and tendon force-stage seconds; no rebasing",
+        "transitions": "geometry, loading, schedule, speed saturation, effort saturation and joint-limit brackets; one-step resolution",
+        "batch_invariance": "not applicable: no batched execution",
+    }
+    _create_output_dir(output_dir)
+    record_path = output_dir / "probe.json"
+    _write_record(record_path, record)
+    try:
+        report = run_actuation_probe(config)
+        record["environment"]["device"] = _device_details(config.scene.device)
+        record["checkpoint"] = report.checkpoint
+        record["trajectories"] = {
+            name: _write_actuation_trajectory(output_dir, name, samples)
             for name, samples in (
                 ("reference", report.reference_samples),
                 ("replay", report.replay_samples),

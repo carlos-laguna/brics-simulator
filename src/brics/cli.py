@@ -4,11 +4,15 @@ import argparse
 import sys
 from pathlib import Path
 
+from brics.actuation_probe import ActuationProbeConfig
 from brics.determinism import DeterminismProbeConfig
+from brics.examples.actuation import ActuationConfig, VelocityCommand
 from brics.examples.free_fall import FreeFallConfig, SimulationError
 from brics.examples.pendulum import PendulumConfig
 from brics.pendulum_probe import PendulumProbeConfig
 from brics.recording import (
+    record_actuation,
+    record_actuation_probe,
     record_determinism_probe,
     record_free_fall,
     record_pendulum,
@@ -69,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     probe_defaults = DeterminismProbeConfig()
     determinism.add_argument(
-        "--scene", choices=("free-fall", "pendulum"), default="free-fall"
+        "--scene", choices=("free-fall", "pendulum", "actuation"), default="free-fall"
     )
     determinism.add_argument(
         "--time-step-s",
@@ -163,7 +167,29 @@ def main(argv: list[str] | None = None) -> int:
         help="New directory for trajectory.csv and run.json",
     )
 
+    actuation = commands.add_parser(
+        "actuation", help="Record the bounded jointed velocity servo"
+    )
+    for name in ("time-step-s", "initial-angle-rad"):
+        actuation.add_argument(f"--{name}", type=float)
+    actuation.add_argument("--steps", type=int)
+    actuation.add_argument("--device", default="cuda:0")
+    actuation.add_argument("--output-dir", type=Path, required=True)
+    for selected in (actuation, determinism):
+        selected.add_argument(
+            "--sequence",
+            choices=("hold", "motion", "lower-limit", "upper-limit"),
+            help="Actuation reference sequence; default motion, cut at original episode end",
+        )
+        selected.add_argument(
+            "--effort-limit-n",
+            type=float,
+            help="Actuation native effort limit, 22--25 N (default 25)",
+        )
+
     args = parser.parse_args(argv)
+    if args.command == "actuation":
+        return _run_actuation(actuation, args, probe=False)
     if args.command == "pendulum":
         return _run_pendulum(pendulum, args)
     if args.command == "determinism":
@@ -194,6 +220,10 @@ def _run_free_fall(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
 
 
 def _run_determinism(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    if args.scene == "actuation":
+        return _run_actuation(parser, args, probe=True)
+    if args.sequence is not None or args.effort_limit_n is not None:
+        parser.error("Servo sequence and effort limit require --scene actuation")
     if args.scene == "pendulum":
         return _run_pendulum_probe(parser, args)
     physical_names = (
@@ -308,4 +338,78 @@ def _run_pendulum(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         print(f"brics: error: {error}", file=sys.stderr)
         return 1
     print(f"Saved trajectory and run record to {args.output_dir}")
+    return 0
+
+
+def _run_actuation(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, *, probe: bool
+) -> int:
+    if probe:
+        if args.tolerance != 0:
+            parser.error(
+                "Actuation comparisons require exact equality: --tolerance must be zero"
+            )
+        if any(
+            getattr(args, name) is not None
+            for name in (
+                "mass_kg",
+                "nominal_length_m",
+                "gravity_z_m_s2",
+                "initial_extension_m",
+                "initial_radial_velocity_m_s",
+            )
+        ):
+            parser.error(
+                "Actuation uses fixed masses, gravity and initial line geometry"
+            )
+    try:
+        dt = 0.002 if args.time_step_s is None else args.time_step_s
+        # Validate timing before deriving any integer reference event boundary.
+        base = ActuationConfig(time_step_s=dt, steps=0)
+        steps = int(5 / base.time_step_s) if args.steps is None else args.steps
+        sequence = args.sequence or "motion"
+        if sequence == "hold":
+            events: tuple[tuple[float, float], ...] = ()
+        elif sequence == "motion":
+            events = ((0.5, -0.05), (2.0, 0.0), (2.5, 0.05), (4.0, 0.0))
+        else:
+            sign = -1 if sequence == "lower-limit" else 1
+            events = ((0.0, sign * 0.08), (3.0, -sign * 0.05), (3.75, 0.0))
+        commands = tuple(
+            VelocityCommand(int(time / dt), speed)
+            for time, speed in events
+            if time / dt < steps
+        )
+        scene = ActuationConfig(
+            commands=commands,
+            initial_angle_rad=0.0
+            if args.initial_angle_rad is None
+            else args.initial_angle_rad,
+            effort_limit_n=25.0 if args.effort_limit_n is None else args.effort_limit_n,
+            time_step_s=dt,
+            steps=steps,
+            device=args.device,
+        )
+        if probe:
+            snapshot = (
+                scene.steps // 2 if args.snapshot_step is None else args.snapshot_step
+            )
+            config = ActuationProbeConfig(scene, snapshot, args.destination)
+    except (TypeError, ValueError) as error:
+        parser.error(str(error))
+    try:
+        if probe:
+            report = record_actuation_probe(config, args.output_dir)
+            if not report.passed:
+                print(
+                    f"brics: actuation probe differed. See {args.output_dir / 'probe.json'}.",
+                    file=sys.stderr,
+                )
+                return 1
+        else:
+            record_actuation(scene, args.output_dir)
+    except (SimulationError, OSError, ValueError) as error:
+        print(f"brics: error: {error}", file=sys.stderr)
+        return 1
+    print(f"Saved actuation {'probe' if probe else 'run'} record to {args.output_dir}")
     return 0
