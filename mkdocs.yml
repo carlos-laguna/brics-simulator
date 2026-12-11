@@ -16,6 +16,7 @@ nav:
   - Interpretability bridge: interpretability.md
   - Free-fall example: examples/free-fall.md
   - Pendulum reference: examples/pendulum.md
+  - Suspension checkpoints: examples/suspension-checkpoints.md
   - Distribution: distribution.md
   - Platform roadmap: roadmap.md
   - Decisions:

@@ -58,7 +58,8 @@ The current implementation has a small set of working boundaries:
 | `examples.free_fall`, `examples.pendulum` | Validated configuration, model construction, sole ownership of stepping, backend provenance and plain samples |
 | `cli` | Argument parsing, configuration construction and process exit behaviour |
 | `recording` | New output directories, trajectory files and explicit run outcomes |
-| `determinism` | Free-fall replay and state reconstruction comparisons |
+| `determinism`, `pendulum_probe` | Scene-specific replay/continuation comparison and plain reports |
+| `_comparison` | Finite scalar subtraction shared by both probes |
 | `_validation` | Internal real-scalar conversion shared by the supported configurations |
 
 Engine imports remain inside simulation calls. Samples contain copied scalar values
@@ -281,8 +282,14 @@ Distinguish three uses of recorded data:
 - **Checkpoint continuation:** restoring enough hidden state to continue exactly.
 
 The first does not establish the second, and neither establishes complete
-checkpoint support. Checkpoints are deferred until a concrete research need
-justifies their backend-specific requirements.
+checkpoint support. The suspension now has a bounded [solver-specific in-memory
+checkpoint](examples/suspension-checkpoints.md), owned by its internal scene lifecycle.
+Capture preserves native integration state, Newton inputs, clocks/counter and the
+cached observation. Restore preserves the original family and episode budget.
+Free fall retains its restricted height/vertical-speed reconstruction. Only finite
+comparison arithmetic and existing record helpers are shared; model construction,
+native state, stepping and backend provenance remain with each scene.
+Persistent or portable checkpoints and contact restoration remain unverified.
 
 ## Cameras and rendering
 
@@ -338,7 +345,7 @@ required output must produce an invalid-run outcome, not a successful episode.
 ## Implementation limits
 
 The initial system does not promise a universal scene format, live backend
-switching, mixed-engine dynamics, distributed execution, exact checkpointing,
+switching, mixed-engine dynamics, distributed execution, general checkpointing,
 large-scale photorealistic training, full ROS integration or real-world safety.
 Physical fidelity and sensor realism must be assessed for the specific
 experiments in which they are used.

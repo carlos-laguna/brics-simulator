@@ -43,7 +43,12 @@ work. Keep exact runtime versions and test results in the example guide.
 PR 1 adds the [fixed-anchor taut pendulum](../examples/pendulum.md), using Newton's
 MuJoCo solver with separate CPU (MuJoCo C) and GPU (MuJoCo Warp) references. Its
 optional dependencies are pinned to the tested 3.12.0 baseline. This implements
-a bounded suspension reference within the existing decision; task-layer and sensor
-integrations and checkpoint restoration remain later work. PR 2 adds a bounded
+a bounded suspension reference within the existing decision. Checkpoint restoration
+was outside PR 1; task-layer and sensor integrations remain later work. PR 2 adds a bounded
 0.2 s slack/unloading/re-tension family within the same solver decision; it does
 not extend support to general rope impacts or moving anchors.
+
+PR 3 adds [bounded suspension checkpoints](../examples/suspension-checkpoints.md)
+within the same pinned solver decision. CPU and GPU state transfers remain distinct;
+this is no new promise of backend or checkpoint portability. Actuation, wind and
+restore-through-contact retain their own validation gates.

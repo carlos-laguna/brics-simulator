@@ -6,9 +6,9 @@ simulation of suspended-load handling and placement.
 
 > **Implementation status:** BRICS packages headless Newton free-fall and fixed-anchor
 > suspension APIs and CLIs, including taut release and bounded slack/unloading/re-tension.
-> It provides CSV/JSON records and a free-fall replay/restore determinism probe. Native and
-> pinned-container checks pass on CPU and GPU, and the probe is exact in every
-> verified environment for free fall. Pendulum restoration remains later work.
+> It provides CSV/JSON records and scene-specific replay/restore probes. Suspension
+> checkpoints preserve bounded same-device continuation in memory. Actuation, wind,
+> contact restoration, persistence and portability retain separate validation gates.
 
 The [roadmap](roadmap.md) extends the mechanical reference cases towards
 photorealistic camera scenes, reference perception pipelines and perception-driven
@@ -25,6 +25,7 @@ placement. These capabilities remain planned.
 | [Interpretability bridge](interpretability.md) | How could model internals be recorded and shown with the scene? (exploratory) |
 | [Free-fall reference example](examples/free-fall.md) | What does the first working example do and how is it verified? |
 | [Pendulum reference](examples/pendulum.md) | How are taut motion, bounded transitions, native tension and compliance verified? |
+| [Suspension checkpoints](examples/suspension-checkpoints.md) | What native state and timing are preserved, and what remains unverified? |
 | [Distribution](distribution.md) | What do the artifacts contain, and which installation and tooling checks apply? |
 | [Platform roadmap](roadmap.md) | What should we build next, and what must wait? |
 | [Architecture decisions](adr/README.md) | Which choices have been made and which are still open? |
