@@ -42,6 +42,13 @@ def check_contact_momentum(config: ContactConfig, samples: list[ContactSample]) 
                 - c.fixture_point_velocity_world_m_s,
                 abs=1e-15,
             )
+            expected_point_velocity = np.asarray(a.velocity_world_m_s) + np.cross(
+                a.angular_velocity_world_rad_s,
+                np.asarray(c.point_world_m) - a.position_world_m,
+            )
+            assert c.payload_point_velocity_world_m_s == pytest.approx(
+                expected_point_velocity, abs=2e-6, rel=0
+            )
             normal = np.asarray(c.normal_towards_payload_world)
             assert np.dot(f, normal) == pytest.approx(c.normal_force_n, abs=1e-6)
         direction = (
@@ -91,6 +98,17 @@ def test_native_construction_keeps_inertia_com_and_collision_pairs(
     config = contact_reference("seat", device=simulation_device, steps=0)
     scene, original = _ContactScene(config), _WindScene(config.wind)
     m, old = scene.solver.mj_model, original.solver.mj_model
+    import mujoco
+
+    assert m.opt.disableflags & int(mujoco.mjtDisableBit.mjDSBL_NATIVECCD)
+    assert m.opt.tolerance == 1e-12 and old.opt.tolerance == 1e-8
+    if simulation_device != "cpu":
+        assert scene.solver.mjw_model.opt.disableflags & int(
+            mujoco.mjtDisableBit.mjDSBL_NATIVECCD
+        )
+        assert float(scene.solver.mjw_model.opt.tolerance.numpy()[0]) == pytest.approx(
+            1e-12, rel=1e-7, abs=0
+        )
     assert m.body_mass == pytest.approx(old.body_mass, abs=0, rel=0)
     assert m.body_inertia == pytest.approx(old.body_inertia, abs=0, rel=0)
     assert m.body_ipos == pytest.approx(np.zeros((3, 3)), abs=0)

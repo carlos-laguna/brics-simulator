@@ -23,6 +23,7 @@ _CONTACT_SOLIMP = (0.9, 0.95, 0.001, 0.5, 2.0)
 _SURFACES = ("seat", "rim_x_neg", "rim_x_pos", "rim_y_neg", "rim_y_pos")
 _CONTACT_CAPACITY = 64
 _ROW_CAPACITY = 128
+_CONTACT_SOLVER_TOLERANCE = 1e-12
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,6 +239,7 @@ def backend_description(config: ContactConfig) -> dict[str, Any]:
         **_wind_description(config.wind),
         "ground_contact": False,
         "fixture_contact": True,
+        "tolerance": _CONTACT_SOLVER_TOLERANCE,
         "payload_collision": {
             "shape": "box",
             "half_extents_m": [0.05] * 3,
@@ -264,7 +266,7 @@ def backend_description(config: ContactConfig) -> dict[str, Any]:
             "solref": _CONTACT_SOLREF,
             "solimp": _CONTACT_SOLIMP,
             "provenance": "assumed numerical regularisation; not calibrated materials",
-            "collision_path": "native MuJoCo C CPU / MuJoCo Warp GPU",
+            "collision_path": "native box-box primitives: MuJoCo C CPU / MuJoCo Warp GPU; NATIVECCD disabled",
             "capacity": _CONTACT_CAPACITY,
             "constraint_capacity": _ROW_CAPACITY,
             "continuous_collision_detection": False,
@@ -307,7 +309,19 @@ class _ContactScene(_WindScene):
             raise TypeError("config must be a ContactConfig")
         self.contact_config = config
         super().__init__(config.wind)
+        import mujoco
+
         native = self.solver.mj_model
+        # CPU already dispatches box pairs to mjc_BoxBox. This flag selects the
+        # corresponding native primitive path on GPU, avoiding the rejected
+        # generic-convex shallow-contact gaps. It does not disable any pair.
+        native.opt.disableflags |= int(mujoco.mjtDisableBit.mjDSBL_NATIVECCD)
+        native.opt.tolerance = _CONTACT_SOLVER_TOLERANCE
+        if config.wind.actuation.device != "cpu":
+            self.solver.mjw_model.opt.disableflags |= int(
+                mujoco.mjtDisableBit.mjDSBL_NATIVECCD
+            )
+            self.solver.mjw_model.opt.tolerance.fill_(_CONTACT_SOLVER_TOLERANCE)
         names = {
             native.geom(i).name.rsplit("/", 1)[-1].rsplit("_", 1)[0]: i
             for i in range(native.ngeom)
@@ -678,6 +692,16 @@ class _ContactScene(_WindScene):
             "deterministic": str(self.solver._deterministic),
             "integration": "Euler",
             "native_collision": self.solver._use_mujoco_contacts,
+            "solver_tolerance": float(m.opt.tolerance),
+            "solver_iterations": int(m.opt.iterations),
+            "gpu_disableflags": int(self.solver.mjw_model.opt.disableflags)
+            if self.config.device != "cpu"
+            else None,
+            "gpu_solver_tolerance": float(
+                self.solver.mjw_model.opt.tolerance.numpy()[0]
+            )
+            if self.config.device != "cpu"
+            else None,
         }
 
     def capture_contact(self) -> "ContactCheckpoint":
@@ -702,6 +726,12 @@ class _ContactScene(_WindScene):
         self.contact_sample = checkpoint.sample
 
     def _checkpoint_compatibility(self) -> str:
+        if self.config.device != "cpu" and any(
+            value is not None for value in vars(self.solver.mjw_model.callback).values()
+        ):
+            raise SimulationError(
+                "Contact checkpoints require no MuJoCo Warp callbacks"
+            )
         return hashlib.sha256(
             json.dumps(
                 {
@@ -897,3 +927,13 @@ def _probe_trajectories(
         "construction": source.native_description(),
     }
     return reference, replay, restored, provenance
+
+
+def _recorded_contact(
+    config: ContactConfig,
+) -> tuple[list[ContactSample], dict[str, Any]]:
+    """Run the scene-owned lifecycle and copy actual construction for the recorder."""
+    scene = _ContactScene(config)
+    return scene.advance_contact(
+        config.wind.actuation.steps
+    ), scene.native_description()
