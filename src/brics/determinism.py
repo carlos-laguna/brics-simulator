@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from math import isfinite
 
+from brics._comparison import _absolute_difference
 from brics._validation import _real_float
 from brics.examples.free_fall import FreeFallConfig, FreeFallSample, simulate_free_fall
 
@@ -125,11 +126,11 @@ def compare_trajectories(
     return TrajectoryComparison(
         sample_count=len(reference),
         max_abs_height_difference_m=max(
-            abs(first.height_m - second.height_m)
+            _absolute_difference(first.height_m, second.height_m)
             for first, second in zip(reference, candidate, strict=True)
         ),
         max_abs_velocity_difference_m_s=max(
-            abs(first.velocity_z_m_s - second.velocity_z_m_s)
+            _absolute_difference(first.velocity_z_m_s, second.velocity_z_m_s)
             for first, second in zip(reference, candidate, strict=True)
         ),
     )
