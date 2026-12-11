@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     determinism.add_argument(
         "--steps",
         type=int,
-        help="Original episode steps: free fall 40; suspension 3000",
+        help="Original episode steps: free fall 40; pendulum 3000; actuation/wind 2500",
     )
     determinism.add_argument(
         "--snapshot-step",

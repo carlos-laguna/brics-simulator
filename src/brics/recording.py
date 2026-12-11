@@ -622,9 +622,10 @@ def record_actuation_probe(
 def record_wind(config: WindConfig, output_dir: Path) -> None:
     """Record a wind run using the existing CSV/JSON success/failure protocol.
 
-    Pose and velocity columns describe endpoints. Native tension columns refer
-    to the preceding interval's input stage; both are empty initially because
-    no force has been evaluated. See the wind guide for column definitions.
+    Pose and velocity columns describe endpoints, including the initial state.
+    Wind and native force columns describe the preceding interval's input stage
+    and are empty initially because no interval has been evaluated. See the wind
+    guide for column definitions.
     Simulation failures are recorded and re-raised without a partial trajectory.
     Interrupted ``running`` records must not be interpreted as completed runs.
 
