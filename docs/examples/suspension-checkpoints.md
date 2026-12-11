@@ -6,7 +6,8 @@ PR 2 scene without changing its physics, numerical settings or operating envelop
 Replay and restoration are separate checks. PR 3 does not establish actuation,
 wind, contact, batching, persistence or portability. The later
 [PR 4 actuated continuation](suspension-actuation.md) has a separate construction,
-non-zero control inventory and reference matrix; this guide retains the PR 3 record.
+non-zero control inventory and reference matrix. The [PR 5 wind continuation](suspension-wind.md)
+adds non-zero external force evidence; this guide retains the PR 3 record.
 
 ## Python and CLI contracts
 
@@ -371,12 +372,14 @@ Its direct native control and schedule state extend the inventory with actual
 non-zero inputs. There is no moving-anchor mocap in that construction. The original
 handoff below remains the requirement for any newly introduced mechanisms.
 
-Actuation extensions and PR 5 wind must inventory realised commands,
-actuator activation/delay history, moving-anchor mocap/model state, applied forces
-and torques, schedule position and any random/gust generator state. The currently
-captured zero/absent channels do not establish those future mechanisms. Add actual
-engine branch tests with non-zero inputs, force/torque direction and application
-point references, and separate command/force timestamps before claiming continuation.
+The [PR 5 inventory](suspension-wind.md#checkpoint-inventory) now verifies non-zero
+payload `body_f` to native `xfrc_applied`, with cached force/application-point times,
+immutable original wind profile and complete disturbed continuation. Body-force work
+buffers are cleared before next ordinary use; native applied inputs are captured
+but overwritten by the next transfer. The stateless gust needs no cursor or clock.
+It adds no activation, delay, moving-anchor mocap or random state. Those absent
+mechanisms still require their own inventory if introduced. Captured zero channels
+in PR 3/4 alone were not evidence for non-zero wind completeness.
 
 PR 6 must inventory contact manifolds/constraints, collision caches, friction and
 contact warm starts, sleeping/islands if enabled, fixture state and contact-event

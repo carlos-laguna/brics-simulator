@@ -229,6 +229,35 @@ fresh, real command-divergent and reused destinations around command, saturation
 and travel-limit boundaries. PR 4 does not establish wind, contact, safety S0,
 batching or portable/persistent restoration.
 
+## Bounded prescribed wind references
+
+The [wind guide](examples/suspension-wind.md) defines a separate ±0.2 N world-X
+payload-COM envelope with one rectangular gust, ±0.01 rad initial angle, unchanged
+1/2 ms steps, six-second maximum and original taut/travel/speed guards. It is a
+prescribed load approximation in newtons. It adds no tangential damping, warm-up,
+aerodynamic calibration or settling claim. Static tilted equilibrium and the
+ordinary load-onset transient are separate references; residual oscillation is
+expected. The static derivation distinguishes the current tendon Jacobian from
+MuJoCo's reference-state regularisation weight.
+
+CPU/GPU references use actual native applied wrench, preceding force-stage geometry
+and named tendon tension for every payload momentum interval. Support Z momentum
+also includes actual servo and signed joint-limit force. Combined Z cancels the
+internal tendon; combined horizontal momentum is not claimed without an independent
+slide reaction. A rotated, offset-COM free-body diagnostic establishes world-frame
+COM torque semantics. Public COM loading has zero moment and angular response.
+
+Gust impulse is counted independently from the integer profile and integrated
+separately from native inputs. Exact onset/removal and zero stale tail are checked
+through command changes and restored futures. Support tracking windows are distinct
+from wind-driven payload swing. Every raw tension remains positive; actuated wind
+unloading/re-tension is excluded and fails execution. Physical and sensitivity
+budgets are separate from exact numerical replay/restoration comparisons.
+
+The extended inventory and complete remaining-episode checks cover fresh,
+force-divergent, command-divergent and reused destinations. They do not establish
+contact restoration, safety S0, batching, persistence or portability.
+
 ## Gates for supported scenarios
 
 A scenario is ready for baseline research when its contract and assumptions are

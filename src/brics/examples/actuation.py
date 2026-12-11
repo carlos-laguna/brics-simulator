@@ -746,6 +746,7 @@ class _ActuationScene:
             try:
                 self._select_command(self.sample.step_index)
                 self.current.clear_forces()
+                self._apply_body_forces()
                 self.solver.step(
                     self.current,
                     self.following,
@@ -760,6 +761,9 @@ class _ActuationScene:
                 raise
             samples.append(self.sample)
         return samples
+
+    def _apply_body_forces(self) -> None:
+        """Leave external loads zero; the bounded wind scene supplies its COM load."""
 
     def _sample(self, step_index: int) -> ActuationSample:
         current, config, solver = self.current, self.config, self.solver

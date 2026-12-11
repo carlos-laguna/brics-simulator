@@ -44,11 +44,14 @@ from brics.examples.pendulum import (
 from brics.examples.pendulum import (
     backend_description as pendulum_backend_description,
 )
+from brics.examples.wind import WindConfig, WindSample, simulate_wind
+from brics.examples.wind import backend_description as wind_backend_description
 from brics.pendulum_probe import (
     PendulumProbeConfig,
     PendulumProbeReport,
     run_pendulum_probe,
 )
+from brics.wind_probe import WindProbeConfig, WindProbeReport, run_wind_probe
 
 
 def _timestamp() -> str:
@@ -484,21 +487,37 @@ def _write_actuation_trajectory(
     samples: Sequence[ActuationSample],
 ) -> dict[str, Any]:
     """Write every plain servo observation without rounding; None stays empty."""
-    vectors = {
-        "position_world_m": [f"position_{axis}_world_m" for axis in "xyz"],
-        "rotation_world_wxyz": [f"rotation_{axis}_world" for axis in "wxyz"],
-        "velocity_world_m_s": [f"velocity_{axis}_world_m_s" for axis in "xyz"],
-        "angular_velocity_world_rad_s": [
-            f"angular_velocity_{axis}_world_rad_s" for axis in "xyz"
-        ],
-        "anchor_position_world_m": [
-            f"anchor_position_{axis}_world_m" for axis in "xyz"
-        ],
-        "anchor_velocity_world_m_s": [
-            f"anchor_velocity_{axis}_world_m_s" for axis in "xyz"
-        ],
-    }
+    return _write_jointed_trajectory(output_dir, name, samples)
+
+
+def _write_jointed_trajectory(
+    output_dir: Path,
+    name: str,
+    samples: Sequence[ActuationSample] | Sequence[WindSample],
+) -> dict[str, Any]:
+    """Flatten the two jointed scene records, retaining empty unavailable vectors."""
+    is_wind = isinstance(samples[0], WindSample)
     names = [item.name for item in fields(ActuationSample)]
+    vector_names = {
+        "position_world_m",
+        "rotation_world_wxyz",
+        "velocity_world_m_s",
+        "angular_velocity_world_rad_s",
+        "anchor_position_world_m",
+        "anchor_velocity_world_m_s",
+    }
+    wind_names = (
+        [f.name for f in fields(WindSample) if f.name != "actuation"] if is_wind else []
+    )
+    names += wind_names
+    vector_names.update(n for n in wind_names if "_world_" in n)
+    vectors = {}
+    for key in vector_names:
+        if key == "rotation_world_wxyz":
+            vectors[key] = [f"rotation_{axis}_world" for axis in "wxyz"]
+        else:
+            stem, unit = key.rsplit("_world_", 1)
+            vectors[key] = [f"{stem}_{axis}_world_{unit}" for axis in "xyz"]
     temporary = output_dir / f"{name}.csv.tmp"
     with temporary.open("x", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
@@ -508,8 +527,19 @@ def _write_actuation_trajectory(
         for sample in samples:
             row: list[Any] = []
             for field_name in names:
-                value = getattr(sample, field_name)
-                row.extend(value if isinstance(value, tuple) else [value])
+                owner = (
+                    sample.actuation
+                    if isinstance(sample, WindSample) and field_name not in wind_names
+                    else sample
+                )
+                value = getattr(owner, field_name)
+                row.extend(
+                    value
+                    if isinstance(value, tuple)
+                    else [None] * len(vectors[field_name])
+                    if value is None and field_name in vectors
+                    else [value]
+                )
             writer.writerow(row)
     trajectory = temporary.with_suffix("")
     temporary.replace(trajectory)
@@ -566,6 +596,116 @@ def record_actuation_probe(
         record["checkpoint"] = report.checkpoint
         record["trajectories"] = {
             name: _write_actuation_trajectory(output_dir, name, samples)
+            for name, samples in (
+                ("reference", report.reference_samples),
+                ("replay", report.replay_samples),
+                ("restored", report.restored_samples),
+            )
+        }
+        record["results"] = {
+            "passed": report.passed,
+            "replay": {**asdict(report.replay), "identical": report.replay.identical},
+            "restore": {
+                **asdict(report.restore),
+                "identical": report.restore.identical,
+            },
+        }
+        record["status"] = "completed"
+        record["finished_at_utc"] = _timestamp()
+        _write_record(record_path, record)
+        return report
+    except Exception as error:
+        _record_failure(record, record_path, error, result_key="results")
+        raise
+
+
+def record_wind(config: WindConfig, output_dir: Path) -> None:
+    """Record a wind run using the existing CSV/JSON success/failure protocol.
+
+    Pose and velocity columns describe endpoints, including the initial state.
+    Wind and native force columns describe the preceding interval's input stage
+    and are empty initially because no interval has been evaluated. See the wind
+    guide for column definitions.
+    Simulation failures are recorded and re-raised without a partial trajectory.
+    Interrupted ``running`` records must not be interpreted as completed runs.
+
+    Args:
+        config: Validated wind inputs and explicit execution device.
+        output_dir: New directory for trajectory.csv and run.json; missing
+            parents are created and relative paths resolve from the working
+            directory. Existing directories are never reused.
+
+    Raises:
+        TypeError: If config is not a WindConfig.
+        FileExistsError: If output_dir already exists.
+        OSError: If outputs cannot be written.
+        Exception: Original simulation errors, after recording their details.
+    """
+    backend = wind_backend_description(config)
+    record = _new_record("wind", asdict(config), backend)
+    _create_output_dir(output_dir)
+    record_path = output_dir / "run.json"
+    _write_record(record_path, record)
+    try:
+        samples = simulate_wind(config)
+        record["environment"]["device"] = _device_details(config.actuation.device)
+        record["trajectory"] = _write_jointed_trajectory(
+            output_dir, "trajectory", samples
+        )
+        record["status"] = "completed"
+        record["finished_at_utc"] = _timestamp()
+        _write_record(record_path, record)
+    except Exception as error:
+        _record_failure(record, record_path, error, result_key="trajectory")
+        raise
+
+
+def record_wind_probe(
+    config: WindProbeConfig,
+    output_dir: Path,
+) -> WindProbeReport:
+    """Record separate wind replay/restore outcomes and three raw CSVs.
+
+    Args:
+        config: Validated original scene, capture boundary and destination mode.
+        output_dir: New directory; existing directories are never overwritten.
+
+    Returns:
+        The plain probe report. Differences produce completed/passed=False;
+        execution or non-finite results produce failed records and are re-raised.
+
+    Raises:
+        TypeError: For an incorrect config, before any output or engine work.
+        OSError: For output failures, preserving the running/failed lifecycle.
+        Exception: Original engine or comparison failure after recording details.
+    """
+    if not isinstance(config, WindProbeConfig):
+        raise TypeError("config must be a WindProbeConfig")
+    record = _new_record(
+        "wind-determinism",
+        asdict(config),
+        wind_backend_description(config.scene),
+    )
+    record["probe"] = {
+        "checks": ["replay", "restore"],
+        "capture_step": config.snapshot_step,
+        "capture_time_s": config.snapshot_step * config.scene.actuation.time_step_s,
+        "continuation_steps": config.scene.actuation.steps - config.snapshot_step,
+        "comparison": "exact numerical equality of every public field; no bitwise claim",
+        "quaternion": "scalar-first components including sign; dimensionless",
+        "times": "absolute endpoint, command, actuator, tendon, wind/native force and application-point seconds; no rebasing",
+        "transitions": "geometry, loading, schedule, speed saturation, effort saturation joint-limit and wind-phase brackets; one-step resolution",
+        "batch_invariance": "not applicable: no batched execution",
+    }
+    _create_output_dir(output_dir)
+    record_path = output_dir / "probe.json"
+    _write_record(record_path, record)
+    try:
+        report = run_wind_probe(config)
+        record["environment"]["device"] = _device_details(config.scene.actuation.device)
+        record["checkpoint"] = report.checkpoint
+        record["trajectories"] = {
+            name: _write_jointed_trajectory(output_dir, name, samples)
             for name, samples in (
                 ("reference", report.reference_samples),
                 ("replay", report.replay_samples),

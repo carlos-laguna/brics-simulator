@@ -9,6 +9,7 @@ from brics.determinism import DeterminismProbeConfig
 from brics.examples.actuation import ActuationConfig, VelocityCommand
 from brics.examples.free_fall import FreeFallConfig, SimulationError
 from brics.examples.pendulum import PendulumConfig
+from brics.examples.wind import RectangularGust, WindConfig
 from brics.pendulum_probe import PendulumProbeConfig
 from brics.recording import (
     record_actuation,
@@ -17,7 +18,10 @@ from brics.recording import (
     record_free_fall,
     record_pendulum,
     record_pendulum_probe,
+    record_wind,
+    record_wind_probe,
 )
+from brics.wind_probe import WindProbeConfig
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -69,30 +73,34 @@ def main(argv: list[str] | None = None) -> int:
 
     determinism = commands.add_parser(
         "determinism",
-        help="Record replay/restore checks (free fall by default, or pendulum)",
+        help="Record replay/restore checks for free fall, pendulum, actuation or wind",
     )
     probe_defaults = DeterminismProbeConfig()
     determinism.add_argument(
-        "--scene", choices=("free-fall", "pendulum", "actuation"), default="free-fall"
+        "--scene",
+        choices=("free-fall", "pendulum", "actuation", "wind"),
+        default="free-fall",
     )
     determinism.add_argument(
         "--time-step-s",
         type=float,
-        help="Physics step: free fall 0.01 s; pendulum 0.002 s",
+        help="Physics step: free fall 0.01 s; suspension scenes 0.002 s",
     )
     determinism.add_argument(
-        "--steps", type=int, help="Original episode steps: free fall 40; pendulum 3000"
+        "--steps",
+        type=int,
+        help="Original episode steps: free fall 40; pendulum 3000; actuation/wind 2500",
     )
     determinism.add_argument(
         "--snapshot-step",
         type=int,
-        help="Absolute capture step: free fall 20; pendulum half of steps (zero supported)",
+        help="Absolute capture step: free fall 20; suspension half of steps (zero supported)",
     )
     determinism.add_argument(
         "--tolerance",
         type=float,
         default=probe_defaults.tolerance,
-        help="Legacy free-fall tolerance in each quantity's SI units; pendulum requires zero",
+        help="Legacy free-fall tolerance in SI units; suspension scenes require zero",
     )
     determinism.add_argument(
         "--device",
@@ -109,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         "--destination",
         choices=("fresh", "divergent"),
         default="fresh",
-        help="Pendulum restore destination; divergent runs a declared test-only history",
+        help="Suspension restore destination; divergent runs a declared test-only history",
     )
     for name in (
         "nominal-length-m",
@@ -175,11 +183,40 @@ def main(argv: list[str] | None = None) -> int:
     actuation.add_argument("--steps", type=int)
     actuation.add_argument("--device", default="cuda:0")
     actuation.add_argument("--output-dir", type=Path, required=True)
-    for selected in (actuation, determinism):
+    wind = commands.add_parser(
+        "wind", help="Record a bounded prescribed payload COM load"
+    )
+    for name in ("time-step-s", "initial-angle-rad"):
+        wind.add_argument(f"--{name}", type=float)
+    wind.add_argument("--steps", type=int)
+    wind.add_argument("--device", default="cuda:0")
+    wind.add_argument("--output-dir", type=Path, required=True)
+    for selected in (wind, determinism):
+        selected.add_argument(
+            "--force-x-world-n",
+            type=float,
+            help="Wind only: signed baseline in N, +/-0.2 (default 0.2)",
+        )
+        selected.add_argument(
+            "--gust-start-step",
+            type=int,
+            help="Absolute integer pulse onset; supply all three gust flags",
+        )
+        selected.add_argument(
+            "--gust-duration-steps",
+            type=int,
+            help="Positive pulse duration; end must fit original episode",
+        )
+        selected.add_argument(
+            "--gust-increment-x-world-n",
+            type=float,
+            help="Additive signed pulse in N; increment and total each +/-0.2",
+        )
+    for selected in (actuation, determinism, wind):
         selected.add_argument(
             "--sequence",
             choices=("hold", "motion", "lower-limit", "upper-limit"),
-            help="Actuation reference sequence; default motion, cut at original episode end",
+            help="Servo reference sequence; default motion for actuation, hold for wind; cut at episode end",
         )
         selected.add_argument(
             "--effort-limit-n",
@@ -188,6 +225,8 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     args = parser.parse_args(argv)
+    if args.command == "wind":
+        return _run_wind(wind, args, probe=False)
     if args.command == "actuation":
         return _run_actuation(actuation, args, probe=False)
     if args.command == "pendulum":
@@ -220,6 +259,18 @@ def _run_free_fall(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
 
 
 def _run_determinism(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    if args.scene == "wind":
+        return _run_wind(parser, args, probe=True)
+    if any(
+        getattr(args, name) is not None
+        for name in (
+            "force_x_world_n",
+            "gust_start_step",
+            "gust_duration_steps",
+            "gust_increment_x_world_n",
+        )
+    ):
+        parser.error("Wind inputs require --scene wind")
     if args.scene == "actuation":
         return _run_actuation(parser, args, probe=True)
     if args.sequence is not None or args.effort_limit_n is not None:
@@ -363,33 +414,7 @@ def _run_actuation(
                 "Actuation uses fixed masses, gravity and initial line geometry"
             )
     try:
-        dt = 0.002 if args.time_step_s is None else args.time_step_s
-        # Validate timing before deriving any integer reference event boundary.
-        base = ActuationConfig(time_step_s=dt, steps=0)
-        steps = int(5 / base.time_step_s) if args.steps is None else args.steps
-        sequence = args.sequence or "motion"
-        if sequence == "hold":
-            events: tuple[tuple[float, float], ...] = ()
-        elif sequence == "motion":
-            events = ((0.5, -0.05), (2.0, 0.0), (2.5, 0.05), (4.0, 0.0))
-        else:
-            sign = -1 if sequence == "lower-limit" else 1
-            events = ((0.0, sign * 0.08), (3.0, -sign * 0.05), (3.75, 0.0))
-        commands = tuple(
-            VelocityCommand(int(time / dt), speed)
-            for time, speed in events
-            if time / dt < steps
-        )
-        scene = ActuationConfig(
-            commands=commands,
-            initial_angle_rad=0.0
-            if args.initial_angle_rad is None
-            else args.initial_angle_rad,
-            effort_limit_n=25.0 if args.effort_limit_n is None else args.effort_limit_n,
-            time_step_s=dt,
-            steps=steps,
-            device=args.device,
-        )
+        scene = _servo_config(args)
         if probe:
             snapshot = (
                 scene.steps // 2 if args.snapshot_step is None else args.snapshot_step
@@ -412,4 +437,97 @@ def _run_actuation(
         print(f"brics: error: {error}", file=sys.stderr)
         return 1
     print(f"Saved actuation {'probe' if probe else 'run'} record to {args.output_dir}")
+    return 0
+
+
+def _servo_config(
+    args: argparse.Namespace, default_sequence: str = "motion"
+) -> ActuationConfig:
+    """Build the two jointed CLI scenes from the same small reference sequences."""
+    dt = 0.002 if args.time_step_s is None else args.time_step_s
+    # Validate timing before deriving any integer reference event boundary.
+    base = ActuationConfig(time_step_s=dt, steps=0)
+    steps = int(5 / base.time_step_s) if args.steps is None else args.steps
+    sequence = args.sequence or default_sequence
+    if sequence == "hold":
+        events: tuple[tuple[float, float], ...] = ()
+    elif sequence == "motion":
+        events = ((0.5, -0.05), (2.0, 0.0), (2.5, 0.05), (4.0, 0.0))
+    else:
+        sign = -1 if sequence == "lower-limit" else 1
+        events = ((0.0, sign * 0.08), (3.0, -sign * 0.05), (3.75, 0.0))
+    commands = tuple(
+        VelocityCommand(int(time / dt), speed)
+        for time, speed in events
+        if time / dt < steps
+    )
+    return ActuationConfig(
+        commands=commands,
+        initial_angle_rad=0.0
+        if args.initial_angle_rad is None
+        else args.initial_angle_rad,
+        effort_limit_n=25.0 if args.effort_limit_n is None else args.effort_limit_n,
+        time_step_s=dt,
+        steps=steps,
+        device=args.device,
+    )
+
+
+def _run_wind(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, *, probe: bool
+) -> int:
+    if probe:
+        if args.tolerance != 0:
+            parser.error(
+                "Wind comparisons require exact equality: --tolerance must be zero"
+            )
+        if any(
+            getattr(args, name) is not None
+            for name in (
+                "mass_kg",
+                "nominal_length_m",
+                "gravity_z_m_s2",
+                "initial_extension_m",
+                "initial_radial_velocity_m_s",
+            )
+        ):
+            parser.error(
+                "Wind uses the fixed actuation masses, gravity and initial geometry"
+            )
+    try:
+        servo = _servo_config(args, default_sequence="hold")
+        values = (
+            args.gust_start_step,
+            args.gust_duration_steps,
+            args.gust_increment_x_world_n,
+        )
+        if any(v is not None for v in values) and any(v is None for v in values):
+            raise ValueError("Supply gust start, duration and increment together")
+        gust = RectangularGust(*values) if all(v is not None for v in values) else None
+        scene = WindConfig(
+            servo, 0.2 if args.force_x_world_n is None else args.force_x_world_n, gust
+        )
+        if probe:
+            config = WindProbeConfig(
+                scene,
+                servo.steps // 2 if args.snapshot_step is None else args.snapshot_step,
+                args.destination,
+            )
+    except (TypeError, ValueError) as error:
+        parser.error(str(error))
+    try:
+        if probe:
+            report = record_wind_probe(config, args.output_dir)
+            if not report.passed:
+                print(
+                    f"brics: wind probe differed. See {args.output_dir / 'probe.json'}.",
+                    file=sys.stderr,
+                )
+                return 1
+        else:
+            record_wind(scene, args.output_dir)
+    except (SimulationError, OSError, ValueError) as error:
+        print(f"brics: error: {error}", file=sys.stderr)
+        return 1
+    print(f"Saved wind {'probe' if probe else 'run'} record to {args.output_dir}")
     return 0

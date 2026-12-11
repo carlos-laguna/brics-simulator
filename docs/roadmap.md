@@ -33,9 +33,13 @@ slack/unloading/re-tension family now has force, impulse and sensitivity referen
 A solver-specific in-memory replay/restore probe now covers this bounded scene,
 including transitions and divergent destinations. The separate
 [jointed velocity servo](examples/suspension-actuation.md) adds bounded commands,
-limits and commanded replay/restoration. Wind and restoration through contact
-retain separate gates; the full row is not complete. In particular, the validation
-policy's restore-through-contact requirement is still the PR 6 gate.
+limits and commanded replay/restoration. [Prescribed COM wind loading](examples/suspension-wind.md)
+adds constant-load and deterministic-gust force, moment, impulse, sensitivity and
+same-device disturbed continuation references. This completes only the bounded
+prescribed-load portion of the disturbance/contact row. Receiving-fixture interaction,
+clean seating, rim strikes and restore-through-contact remain the PR 6 gate. The
+full suspended-load row, disturbance/contact row, placement and safety milestones
+are not complete.
 
 The first application guides priorities. New users and evidence can change
 their order. After packaging, camera and estimator investigations can accompany
@@ -62,7 +66,7 @@ image digest, with package versions recorded in the free-fall reference. The
 optional `newton` extra pins Newton, Warp, MuJoCo and MuJoCo Warp to that baseline.
 Keep dependency installation separate from runtime CPU/GPU selection, following the
 [dependency and device policy](architecture.md#dependencies-and-execution-devices).
-Native CPU and GPU checks exercise both supported reference scenes. Update the
+Native CPU and GPU checks exercise all supported reference scenes. Update the
 project metadata, lockfile, Docker, CI and setup documentation together when
 dependencies change. Keep development and documentation tools in their respective
 groups, and keep top-level package imports lightweight.

@@ -105,8 +105,9 @@ Position/velocity target arrays do not override a `CTRL_DIRECT` actuator.
 supplies Cartesian forces and is cleared before each step. Direct edits to native
 `ctrl` are overwritten by Newton transfer. Tests exercise these distinctions through
 actual effort and motion for target/direct-control priority and support-velocity
-transfer. Applied-force inputs are zero in this scene; PR 5 must establish their
-non-zero wind path. Public APIs expose no native mutation handles.
+transfer. Applied-force inputs remain zero in this scene; the separate
+[PR 5 wind path](suspension-wind.md#native-force-path) establishes non-zero loading.
+Public APIs expose no native mutation handles.
 
 Native gain, bias and limit parameters pass through float32 construction. For
 example, 19.62 N becomes 19.6200008392334 N and 0.05 m/s becomes
@@ -535,21 +536,20 @@ the retained evidence.
 
 ## PR 5 and PR 6 handoffs
 
-PR 5 should first apply constant wind, then one deterministic gust through Newton's
-actual Cartesian force path. Declare the world-frame force, application point
-(relative to payload COM) and any resulting torque; record requested and realised
-force with its input-stage time. Inventory the Newton body-force input, native
-`xfrc_applied`/generalised inputs, gust schedule/cursor and any introduced state.
-Restore before/after gust changes and recheck separate payload/support/combined
-momentum. This PR clears body forces every step; a wind input must be applied after
-that clear and before the sole solver step. Zero channels here establish no wind
-checkpoint completeness.
+PR 5 now provides a separate [bounded wind guide](suspension-wind.md): a prescribed
+world-X payload-COM force, constant baseline and one deterministic gust, applied after
+the ordinary force clear and before the sole solver step. Requested/applied, Newton
+and native inputs retain their separate meanings and force-stage timestamps. The
+native wrench is an applied input, not an aerodynamic force sensor. Actual momentum,
+offset-COM diagnostics and full disturbed continuation establish the path. PR 4's
+zero external channels alone established no wind checkpoint completeness. Its
+original zero-wind operating envelope and references remain unchanged.
 
 PR 6 must separately inventory contact constraints, collision caches, friction and
 warm starts, fixture state, contact event history, and sleeping/islands if enabled.
 Restore before/during/after contact in fresh and divergent destinations, including
 grazing, initial overlap, seating and rim strike. Recheck force directions, event
 brackets, impulse and timestep/settings sensitivity. Servo continuation through
-travel limits is not restore-through-contact evidence. Wind, contact and safety S0
-remain unimplemented; the full suspended-load milestone and later roadmap gates
-remain open.
+travel limits or wind boundaries is not restore-through-contact evidence. Contact
+and safety S0 remain unimplemented; the full suspended-load milestone and later
+roadmap gates remain open.

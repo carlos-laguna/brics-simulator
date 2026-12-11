@@ -56,4 +56,11 @@ restore-through-contact retain their own validation gates.
 PR 4 adds a [bounded jointed velocity servo](../examples/suspension-actuation.md)
 within this decision. Its native actuator, finite support mass, Euler integration
 and non-zero commanded checkpoints have separate CPU/GPU references. The existing
-fixed-anchor paths and pins remain unchanged. Wind and contact remain separate gates.
+fixed-anchor paths and pins remain unchanged. PR 4 alone establishes no wind or
+contact capability.
+
+PR 5 adds [bounded prescribed payload-COM wind loading](../examples/suspension-wind.md)
+through Newton's body-force transfer on the same pinned CPU/GPU paths. One constant
+baseline and deterministic gust have force/application-point, momentum, sensitivity
+and disturbed continuation references. This remains a prescribed-load approximation;
+contact restoration, safety S0, persistence and portability retain separate gates.

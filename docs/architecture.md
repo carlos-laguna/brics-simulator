@@ -55,10 +55,10 @@ The current implementation has a small set of working boundaries:
 
 | Module | Current responsibility |
 | --- | --- |
-| `examples.free_fall`, `examples.pendulum`, `examples.actuation` | Validated configuration, model construction, sole ownership of stepping, backend provenance and plain samples |
+| `examples.free_fall`, `examples.pendulum`, `examples.actuation`, `examples.wind` | Validated configuration, model construction, sole ownership of stepping, backend provenance and plain samples |
 | `cli` | Argument parsing, configuration construction and process exit behaviour |
 | `recording` | New output directories, trajectory files and explicit run outcomes |
-| `determinism`, `pendulum_probe`, `actuation_probe` | Scene-specific replay/continuation comparison and plain reports |
+| `determinism`, `pendulum_probe`, `actuation_probe`, `wind_probe` | Scene-specific replay/continuation comparison and plain reports |
 | `_comparison` | Finite scalar subtraction shared by the scene probes |
 | `_validation` | Internal real-scalar conversion shared by the supported configurations |
 
@@ -295,6 +295,19 @@ checkpoint. Its mutable direct controls, schedule cursor and cached command/effo
 observations are captured alongside native integration state. It has one control
 mode, no position-target integration, callback or controller framework. Its finite
 support mass and Euler integration have separate force/momentum references.
+The [wind scene](examples/suspension-wind.md) composes the original servo
+configuration with a bounded baseline and one stateless integer-step gust. It
+extends the existing private scene lifecycle at a single after-clear/before-step
+body-force hook. Models, body mapping, native force observations and checkpoint
+transfer remain scene-owned. There is no general disturbance framework or second
+step authority. Its plain sample contains the unchanged servo sample plus requested,
+applied, Newton and native wind inputs and force-stage COM coordinates. The native
+wrench is an applied input; interval momentum independently checks its dynamic effect.
+
+Wind checkpoints bind the original force/command schedules and budget, capture
+cached observations and non-zero native integration inputs, and reconstruct the
+next gust value from the absolute boundary. Current/following force workspace is
+cleared before next use; restored cached observations are not cleared or reapplied.
 Persistent or portable checkpoints and contact restoration remain unverified.
 
 ## Cameras and rendering

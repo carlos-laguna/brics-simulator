@@ -12,8 +12,8 @@ slack/unloading/re-tension family. The fixed-anchor contract excludes moving anc
 wind, contact and safety S0. PR 3 adds
 [same-device in-memory checkpoints and a recorded replay/restore probe](suspension-checkpoints.md).
 PR 4 adds a separate [jointed velocity servo](suspension-actuation.md), preserving
-these fixed-anchor contracts. Wind and contact remain later gates; the full
-suspended-load roadmap row is not complete.
+these fixed-anchor contracts. PR 5 adds a separate [prescribed COM wind family](suspension-wind.md).
+Contact remains a later gate; the full suspended-load roadmap row is not complete.
 
 ## Python interface and operating envelope
 
