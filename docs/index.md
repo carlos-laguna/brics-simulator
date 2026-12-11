@@ -9,8 +9,9 @@ simulation of suspended-load handling and placement.
 > It provides CSV/JSON records and scene-specific replay/restore probes. Suspension
 > checkpoints preserve bounded same-device continuation in memory. A separate
 > [jointed servo](examples/suspension-actuation.md) adds bounded actuation and commanded
-> continuation. Wind, contact restoration, persistence and portability retain
-> separate validation gates.
+> continuation. [Bounded wind loading](examples/suspension-wind.md) adds a prescribed
+> horizontal COM load, one deterministic gust and disturbed continuation. Contact
+> restoration, persistence, portability and safety S0 retain separate gates.
 
 The [roadmap](roadmap.md) extends the mechanical reference cases towards
 photorealistic camera scenes, reference perception pipelines and perception-driven
@@ -28,6 +29,8 @@ placement. These capabilities remain planned.
 | [Free-fall reference example](examples/free-fall.md) | What does the first working example do and how is it verified? |
 | [Pendulum reference](examples/pendulum.md) | How are taut motion, bounded transitions, native tension and compliance verified? |
 | [Suspension checkpoints](examples/suspension-checkpoints.md) | What native state and timing are preserved, and what remains unverified? |
+| [Suspension actuation](examples/suspension-actuation.md) | What does the bounded velocity servo establish? |
+| [Suspension wind](examples/suspension-wind.md) | How do prescribed loads reach dynamics and survive disturbed continuation? |
 | [Distribution](distribution.md) | What do the artifacts contain, and which installation and tooling checks apply? |
 | [Platform roadmap](roadmap.md) | What should we build next, and what must wait? |
 | [Architecture decisions](adr/README.md) | Which choices have been made and which are still open? |

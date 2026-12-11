@@ -48,6 +48,12 @@ rig described in SwingRL is not automatically a calibrated digital twin.
 | A few inspected collision geometries | General BIM and point-cloud import pipelines |
 | Local headless execution and run records | Distributed services, cluster scheduling and exact checkpoints |
 
+The current [wind slice](examples/suspension-wind.md) is a prescribed horizontal
+force at the payload COM, bounded to ±0.2 N, with one deterministic rectangular gust.
+It has no aerodynamic calibration, shielding, flow field or off-centre public load.
+The fixed-anchor and zero-wind servo envelopes remain separate. Contact, safety S0
+and a complete placement task are still unimplemented.
+
 The free-fall packaging milestone is complete. A camera investigation can
 accompany further suspended-load work: one inspected rig or crane asset,
 one component and receiving fixture, and a calibrated camera. Existing articulated

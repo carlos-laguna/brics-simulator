@@ -15,7 +15,9 @@ of Cambridge.
 > A separate bounded jointed velocity servo adds command/effort records and
 > same-device commanded continuation; see the
 > [actuation guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-actuation.md).
-> Wind, contact and safety mechanisms remain later work.
+> The [wind guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-wind.md)
+> adds bounded prescribed payload-COM loads, one deterministic gust and disturbed
+> continuation. Contact, restore-through-contact and safety S0 remain later work.
 
 ## Vision
 
@@ -166,8 +168,25 @@ Its default sequence holds, lowers at 50 mm/s, stops, returns and holds again.
 `brics determinism --scene actuation --destination divergent` with a new output
 folder to probe commanded continuation. The
 [actuation guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-actuation.md)
-defines the separate physical envelope and timing. The same installed-wheel and
-pinned-container workflows exercise all three scenes and probes.
+defines the separate physical envelope and timing.
+
+For prescribed payload loading, the installed `brics wind` command defaults to a
+constant +0.2 N world-X load and a held support. This is force, not wind velocity.
+Baseline, gust increment and their sum must each remain within ±0.2 N. A gust uses
+integer interval-start steps and a positive duration; all three gust flags are
+required together. For example, at the default 2 ms step:
+
+```bash
+brics wind --device cpu --force-x-world-n 0.2 --output-dir outputs/wind-constant
+brics wind --device cuda:0 --force-x-world-n 0 --gust-start-step 250 --gust-duration-steps 500 --gust-increment-x-world-n 0.2 --sequence motion --output-dir outputs/wind-gust
+brics determinism --scene wind --device cpu --force-x-world-n 0 --gust-start-step 250 --gust-duration-steps 500 --gust-increment-x-world-n 0.2 --sequence motion --snapshot-step 500 --destination divergent --output-dir outputs/wind-probe
+```
+
+The [wind guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-wind.md)
+defines the narrower disturbed initial-angle envelope, native force/timing records,
+physical references and immutable original-future continuation. `brics wind --help`
+needs no engine. The same installed-wheel and pinned-container workflows exercise
+all four scenes and their probes; there are no additional dependencies.
 
 The default free-fall experiment starts at 1 m, with zero vertical velocity and gravity
 -9.81 m/s², and takes 40 steps of 0.01 s. Use `brics free-fall --help` to see the
@@ -291,8 +310,9 @@ determinism probe is exact in every verified environment. The fixed-anchor taut
 pendulum and bounded suspension transitions now supply the first supported
 suspended-load references. Same-device suspension checkpoints now have replay and
 continuation checks. The bounded jointed servo adds verified commands and actuated
-continuation. Wind and restore-through-contact retain separate gates before the
-full milestone is complete. Device support must be
+continuation. Prescribed constant COM loading and one deterministic gust now have
+force, impulse and disturbed continuation references. Restore-through-contact remains
+a separate gate before the full milestone is complete. Device support must be
 verified for each scenario and solver; see the
 [dependency and device policy](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/architecture.md#dependencies-and-execution-devices).
 

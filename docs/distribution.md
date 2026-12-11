@@ -25,6 +25,16 @@ records the tested artifacts, host/container device checks, independent installe
 type consumer and runtime/source-archive equivalence. Historical verification
 entries below retain their original scope and counts.
 
+The [PR 5 wind slice](examples/suspension-wind.md) adds typed `WindConfig`,
+`RectangularGust`, `WindSample`, `WindCheckpoint` and exact comparison/report APIs.
+`brics wind` and `brics determinism --scene wind` use the existing installed optional
+engine boundary. No asset, experiment, local plan, checkpoint dump or generated
+verification result enters either artifact. The wind guide records final wheel/source
+checks, fresh base/CPU/GPU installations, pinned-container runs and an independent
+engine-free consumer whose incorrect continuation call must produce a type error.
+Its mypy invocation follows installed imports normally; the application checker’s
+`follow_imports=skip` setting is not used for that consumer.
+
 ## Verified boundary
 
 The verified platform is **Linux x86-64 with Python 3.12**. Metadata restricts the

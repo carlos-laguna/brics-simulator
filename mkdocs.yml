@@ -18,6 +18,7 @@ nav:
   - Pendulum reference: examples/pendulum.md
   - Suspension checkpoints: examples/suspension-checkpoints.md
   - Suspension actuation: examples/suspension-actuation.md
+  - Suspension wind: examples/suspension-wind.md
   - Distribution: distribution.md
   - Platform roadmap: roadmap.md
   - Decisions:
