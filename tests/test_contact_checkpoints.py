@@ -31,8 +31,18 @@ def test_exact_contact_replay_full_fresh_divergent_and_reused_continuation(
     assert simulate_contact(config) == expected
     count = config.wind.actuation.steps
     captures = {0, 1, count // 2, count - 1, count}
+    for command in config.wind.actuation.commands:
+        captures.update(
+            k for k in (command.step_index, command.step_index + 1) if k <= count
+        )
+    if config.wind.gust:
+        for boundary in (
+            config.wind.gust.start_step,
+            config.wind.gust.start_step + config.wind.gust.duration_steps,
+        ):
+            captures.update(k for k in (boundary, boundary + 1) if k <= count)
     for a, b in pairwise(expected):
-        if bool(a.contacts) != bool(b.contacts):
+        if len(a.contacts or ()) != len(b.contacts or ()) or a.phase != b.phase:
             captures.update((a.wind.actuation.step_index, b.wind.actuation.step_index))
     source = _ContactScene(config)
     observed: list[ContactSample] = [source.contact_sample]
@@ -147,3 +157,37 @@ def test_contact_checkpoint_rejection_preserves_destination(
     with pytest.raises(ValueError):
         target.restore_contact(snapshot)
     assert target.advance_contact(20) == simulate_contact(config)
+
+
+def test_full_continuation_across_simultaneous_surfaces_and_rim_removal(
+    simulation_device: str,
+) -> None:
+    config = replace(
+        contact_reference("seat", device=simulation_device, steps=600),
+        fixture_offset_x_m=0.021,
+    )
+    expected = simulate_contact(config)
+    assert any(
+        len({c.surface for c in s.contacts if c.normal_force_n > 0}) > 1
+        for s in expected[1:]
+    )
+    assert any(not e.is_open and e.surface != "seat" for e in expected[-1].events)
+    captures = {0, 599, 600}
+    for left, right in pairwise(expected):
+        if {c.surface for c in left.contacts or ()} != {
+            c.surface for c in right.contacts or ()
+        } or len(left.contacts or ()) != len(right.contacts or ()):
+            captures.update(
+                (left.wind.actuation.step_index, right.wind.actuation.step_index)
+            )
+    source, target = _ContactScene(config), _ContactScene(config)
+    target.advance_contact(450)
+    for k in sorted(captures):
+        source.advance_contact(k - source.sample.step_index)
+        snapshot = source.capture_contact()
+        for _ in range(2):
+            target.restore_contact(snapshot)
+            actual = target.advance_contact(600 - k)
+            assert actual == expected[k:]
+            check_contact_momentum(config, actual)
+    assert expected[-1].outcome == "rim-strike"

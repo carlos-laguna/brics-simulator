@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
 
     determinism = commands.add_parser(
         "determinism",
-        help="Record replay/restore checks for free fall, pendulum, actuation or wind",
+        help="Record replay/restore checks for free fall, pendulum, actuation, wind or contact",
     )
     probe_defaults = DeterminismProbeConfig()
     determinism.add_argument(
@@ -213,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
         selected.add_argument(
             "--force-x-world-n",
             type=float,
-            help="Wind only: signed baseline in N, +/-0.2 (default 0.2)",
+            help="Signed payload baseline in N, +/-0.2; wind defaults to 0.2, contact to zero",
         )
         selected.add_argument(
             "--gust-start-step",
