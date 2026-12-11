@@ -117,3 +117,8 @@ def test_invalid_later_samples_cannot_report_identical_trajectories(
 def test_probe_rejects_wrong_configuration_before_running_physics() -> None:
     with pytest.raises(TypeError, match="DeterminismProbeConfig"):
         run_determinism_probe(FreeFallConfig(steps=0))  # type: ignore[arg-type]
+
+
+def test_finite_operands_with_overflowing_difference_are_rejected() -> None:
+    with pytest.raises(ValueError, match="Non-finite.*difference"):
+        compare_trajectories(_samples((1e308, 0)), _samples((-1e308, 0)))

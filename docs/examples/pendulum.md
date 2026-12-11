@@ -1,6 +1,6 @@
 # Suspended-load pendulum reference
 
-**Status: PR 2, 10 December 2026.** The supported fixed-anchor, single-line
+**Status: PR 3, 11 December 2026.** The supported fixed-anchor, single-line
 reference uses Newton's MuJoCo upper-limit spatial tendon and a rigid payload
 attached at its centre of mass (COM). It has a validated configuration, Python
 API, installed CLI, CSV/JSON records and actual CPU/GPU reference tests.
@@ -9,7 +9,8 @@ The [PR 0 investigation](#pr-0-investigation-historical) remains below as eviden
 This is a fixed **nominal** length with declared numerical compliance. It is not
 an exactly inextensible line or a calibrated rope. PR 2 adds a deliberately bounded
 slack/unloading/re-tension family. Moving anchors, wind, contact and safety S0 remain
-outside this PR. The suspended-load roadmap row also requires later commands and determinism work; it is not complete.
+outside this PR. PR 3 adds [same-device in-memory checkpoints and a recorded replay/restore probe](suspension-checkpoints.md).
+Commands, wind and contact remain later gates; the suspended-load roadmap row is not complete.
 
 ## Python interface and operating envelope
 
@@ -302,7 +303,14 @@ other lengths/gravity and calibrated impact claims remain unverified.
 
 ## Verification record
 
-The later [repository audit](../distribution.md#verification-record) rechecks
+### PR 3 checkpoints, 11 December 2026
+
+The [checkpoint contract and verification record](suspension-checkpoints.md) records
+CPU and GPU replay/restoration separately, the state inventory, capture/force timing,
+fresh/divergent destinations and retained evidence. No PR 2 physical envelope,
+solver setting or reference tolerance changed. Earlier findings remain below.
+
+The PR 2 [repository audit](../distribution.md#repository-audit-10-december-2026) rechecks
 these physical references through native and pinned-container wheels and records
 packaging, input-contract and documentation improvements. The PR 0, PR 1 and PR 2
 results below remain historical evidence with their original counts and tolerances.
@@ -502,9 +510,11 @@ hang-cpu/trajectory.csv a8987bd2cab634eecd67949497a6ed8fb61ae52b2ec6f76ce3cfd33b
 hang-gpu/trajectory.csv 5a27efa7c8caa0c0194111a5576d9e7cdda7cc2818438d9033e1d19b05196ccd
 ```
 
-## PR 3 handoff
+## PR 3 handoff (historical)
 
-This PR adds no checkpoint machinery or new determinism claim. Inventory the
+At the PR 2 handoff, checkpoint machinery and new determinism claims remained
+unimplemented. The following requirements are retained as historical context;
+the [PR 3 record](suspension-checkpoints.md) states what is now verified. Inventory the
 selected solver's complete continuation state on CPU and GPU: Newton reduced
 coordinates/velocities and force buffers, native MuJoCo/MJWarp warm starts and
 integration/control state, applied forces, time, solver step/update counters and

@@ -7,7 +7,13 @@ from pathlib import Path
 from brics.determinism import DeterminismProbeConfig
 from brics.examples.free_fall import FreeFallConfig, SimulationError
 from brics.examples.pendulum import PendulumConfig
-from brics.recording import record_determinism_probe, record_free_fall, record_pendulum
+from brics.pendulum_probe import PendulumProbeConfig
+from brics.recording import (
+    record_determinism_probe,
+    record_free_fall,
+    record_pendulum,
+    record_pendulum_probe,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -59,24 +65,30 @@ def main(argv: list[str] | None = None) -> int:
 
     determinism = commands.add_parser(
         "determinism",
-        help="Run and record the replay/restore determinism probe (free fall)",
+        help="Record replay/restore checks (free fall by default, or pendulum)",
     )
     probe_defaults = DeterminismProbeConfig()
     determinism.add_argument(
-        "--time-step-s", type=float, default=probe_defaults.time_step_s
+        "--scene", choices=("free-fall", "pendulum"), default="free-fall"
     )
-    determinism.add_argument("--steps", type=int, default=probe_defaults.steps)
+    determinism.add_argument(
+        "--time-step-s",
+        type=float,
+        help="Physics step: free fall 0.01 s; pendulum 0.002 s",
+    )
+    determinism.add_argument(
+        "--steps", type=int, help="Original episode steps: free fall 40; pendulum 3000"
+    )
     determinism.add_argument(
         "--snapshot-step",
         type=int,
-        default=probe_defaults.snapshot_step,
-        help="Step at which the restore check captures state (default: 20)",
+        help="Absolute capture step: free fall 20; pendulum half of steps (zero supported)",
     )
     determinism.add_argument(
         "--tolerance",
         type=float,
         default=probe_defaults.tolerance,
-        help="Accepted worst-case difference per quantity in SI units (default: 0)",
+        help="Legacy free-fall tolerance in each quantity's SI units; pendulum requires zero",
     )
     determinism.add_argument(
         "--device",
@@ -89,6 +101,25 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="New directory for probe.json",
     )
+    determinism.add_argument(
+        "--destination",
+        choices=("fresh", "divergent"),
+        default="fresh",
+        help="Pendulum restore destination; divergent runs a declared test-only history",
+    )
+    for name in (
+        "nominal-length-m",
+        "mass-kg",
+        "initial-angle-rad",
+        "gravity-z-m-s2",
+        "initial-extension-m",
+        "initial-radial-velocity-m-s",
+    ):
+        determinism.add_argument(
+            f"--{name}",
+            type=float,
+            help="Pendulum scene input; see brics pendulum --help",
+        )
 
     pendulum = commands.add_parser(
         "pendulum", help="Record a fixed-anchor suspension reference"
@@ -163,11 +194,32 @@ def _run_free_fall(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
 
 
 def _run_determinism(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    if args.scene == "pendulum":
+        return _run_pendulum_probe(parser, args)
+    physical_names = (
+        "nominal_length_m",
+        "mass_kg",
+        "initial_angle_rad",
+        "gravity_z_m_s2",
+        "initial_extension_m",
+        "initial_radial_velocity_m_s",
+    )
+    if args.destination != "fresh" or any(
+        getattr(args, name) is not None for name in physical_names
+    ):
+        parser.error(
+            "Suspension inputs and divergent destinations require --scene pendulum"
+        )
+    defaults = DeterminismProbeConfig()
     try:
         config = DeterminismProbeConfig(
-            time_step_s=args.time_step_s,
-            steps=args.steps,
-            snapshot_step=args.snapshot_step,
+            time_step_s=defaults.time_step_s
+            if args.time_step_s is None
+            else args.time_step_s,
+            steps=defaults.steps if args.steps is None else args.steps,
+            snapshot_step=defaults.snapshot_step
+            if args.snapshot_step is None
+            else args.snapshot_step,
             tolerance=args.tolerance,
             device=args.device,
         )
@@ -183,6 +235,51 @@ def _run_determinism(parser: argparse.ArgumentParser, args: argparse.Namespace) 
         print(
             "brics: determinism probe failed: worst-case differences exceed "
             f"the tolerance. See {args.output_dir / 'probe.json'}.",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"Determinism probe passed. Saved probe record to {args.output_dir}")
+    return 0
+
+
+def _run_pendulum_probe(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> int:
+    if args.tolerance != 0:
+        parser.error(
+            "Pendulum comparisons require exact equality: --tolerance must be zero"
+        )
+    try:
+        values = {
+            name: getattr(args, name)
+            for name in (
+                "nominal_length_m",
+                "mass_kg",
+                "initial_angle_rad",
+                "gravity_z_m_s2",
+                "initial_extension_m",
+                "initial_radial_velocity_m_s",
+                "time_step_s",
+                "steps",
+                "device",
+            )
+            if getattr(args, name) is not None
+        }
+        scene = PendulumConfig(**values)
+        snapshot = (
+            scene.steps // 2 if args.snapshot_step is None else args.snapshot_step
+        )
+        config = PendulumProbeConfig(scene, snapshot, args.destination)
+    except (TypeError, ValueError) as error:
+        parser.error(str(error))
+    try:
+        report = record_pendulum_probe(config, args.output_dir)
+    except (SimulationError, OSError, ValueError) as error:
+        print(f"brics: error: {error}", file=sys.stderr)
+        return 1
+    if not report.passed:
+        print(
+            f"brics: determinism probe failed. See {args.output_dir / 'probe.json'}.",
             file=sys.stderr,
         )
         return 1

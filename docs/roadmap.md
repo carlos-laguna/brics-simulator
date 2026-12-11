@@ -30,8 +30,9 @@ The [taut pendulum reference](examples/pendulum.md) now covers the fixed-anchor
 part of the suspended-load row, including equilibrium, native tension, swing and
 timestep refinement on CPU and GPU. A deliberately bounded 0.2 s
 slack/unloading/re-tension family now has force, impulse and sensitivity references.
-Commands and a solver-specific determinism/restore probe remain later gates; the
-full row is not complete.
+A solver-specific in-memory replay/restore probe now covers this bounded scene,
+including transitions and divergent destinations. Commands, wind and restoration
+through contact retain their separate gates; the full row is not complete.
 
 The first application guides priorities. New users and evidence can change
 their order. After packaging, camera and estimator investigations can accompany

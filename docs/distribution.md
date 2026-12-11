@@ -5,6 +5,13 @@ The base package has no runtime dependencies. The optional `newton` extra suppli
 the pinned engine stack; selecting CPU or GPU is a separate runtime decision.
 Interfaces can still change. Install a recorded wheel or pin a commit for research.
 
+Suspension checkpoints are an in-memory runtime capability, not a new distribution
+format. Wheels include their typed Python API and probe/CLI code; neither artifact
+contains checkpoint dumps, experiments or generated probe results. The
+[checkpoint guide](examples/suspension-checkpoints.md) defines their same-process,
+same-device lifetime and separate replay/restoration verification. Installed-wheel
+checks exercise these interfaces and the original free-fall reconstruction.
+
 ## Verified boundary
 
 The verified platform is **Linux x86-64 with Python 3.12**. Metadata restricts the
@@ -84,6 +91,15 @@ Index naming, access and release approval remain separate from local packaging.
 
 ## Verification record
 
+### PR 3 checkpoints, 11 December 2026
+
+The [suspension checkpoint record](examples/suspension-checkpoints.md#pr-3-verification-record)
+extends the audit below with native and pinned-container replay/restore checks,
+fresh base/CPU/GPU wheel installations, installed checkpoint typing and rebuilt
+artifacts. The optional NumPy import used for native state transfer follows the
+same engine-free mypy boundary as Newton, Warp and MuJoCo. Runtime dependencies,
+engine pins, artifact contents and supported platforms are unchanged.
+
 ### Repository audit, 10 December 2026
 
 The audit found and corrected a trajectory-comparison failure: a NaN in a later
@@ -101,8 +117,8 @@ Tests first demonstrated the comparison, input, metadata and archive
 failures, then passed after the fixes.
 
 The audit also clarified the distinction between observed free-fall reconstruction
-and complete engine checkpoints. Suspension checkpoint completeness remains PR 3
-work; no later roadmap requirement is completed by these repository changes.
+and complete engine checkpoints. At that handoff, suspension checkpoint completeness
+remained PR 3 work; the audit itself completed no later roadmap requirement.
 
 Verified on Linux x86-64, native Python 3.12.15 and pinned-container Python 3.12.3,
 using the same NVIDIA RTX 5070 Ti and driver 595.99.02 as the suspension record.
@@ -168,8 +184,8 @@ final README:  44d2ec4001ea3774cf094ac7172af66e502b4e2a2fb69256a34a246ebc6dcec3
 ```
 
 No physical acceptance tolerance was relaxed. Enabled device checks did not skip
-missing dependencies or hardware. The whole-trajectory memory use, per-step host
-transfers, unverified platforms and solver-specific checkpoint gaps remain explicit
-limitations, rather than inferred scalability or restoration guarantees.
+missing dependencies or hardware. Whole-trajectory memory use, per-step host
+transfers and unverified platforms remain explicit limitations. The audit did not
+establish suspension checkpoints; the bounded PR 3 result is recorded above.
 These are local results. The updated GitHub Actions workflow has not run remotely:
 the work has not been pushed or published.

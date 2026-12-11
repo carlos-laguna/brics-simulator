@@ -10,9 +10,9 @@ of Cambridge.
 
 > **Status:** Free fall and the fixed-anchor suspension reference have installed CLIs,
 > CSV/JSON records and CPU/GPU physical references. Free fall also has a verified
-> replay/restore determinism probe. Suspension supports taut release and a bounded
-> 0.2 s slack/unloading/re-tension family. Actuation, contact and suspension
-> checkpoint restoration remain later work; see its
+> replay/restore determinism probe. Suspension supports taut release, a bounded
+> 0.2 s slack/unloading/re-tension family and same-device in-memory checkpoints.
+> Actuation, wind and contact remain later work; see its
 > [reference guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/pendulum.md).
 
 ## Vision
@@ -154,6 +154,10 @@ uv run --no-sync brics pendulum --device cpu --initial-extension-m -0.01 --initi
 `brics determinism --device cpu --output-dir outputs/probe-cpu` runs the
 replay/restore determinism probe for free fall and records `probe.json`;
 see the [probe guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/free-fall.md#determinism-probe).
+For suspension, add `--scene pendulum`; `--destination divergent` exercises a declared
+diagnostic history before restore. The [checkpoint guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-checkpoints.md)
+defines absolute-time continuation, exact comparisons, compatibility and raw records.
+The same installed-wheel and pinned-container workflows exercise both probes.
 
 The default free-fall experiment starts at 1 m, with zero vertical velocity and gravity
 -9.81 m/s², and takes 40 steps of 0.01 s. Use `brics free-fall --help` to see the
@@ -275,8 +279,9 @@ The free-fall packaging milestone is verified: native and pinned-container
 checks pass on CPU and GPU, the development image builds and runs, and the
 determinism probe is exact in every verified environment. The fixed-anchor taut
 pendulum and bounded suspension transitions now supply the first supported
-suspended-load references. Commands and solver-specific checkpoint restoration
-remain separate gates before the full milestone is complete. Device support must be
+suspended-load references. Same-device suspension checkpoints now have replay and
+continuation checks. Commands, wind and restore-through-contact remain separate
+gates before the full milestone is complete. Device support must be
 verified for each scenario and solver; see the
 [dependency and device policy](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/architecture.md#dependencies-and-execution-devices).
 

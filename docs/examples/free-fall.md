@@ -138,6 +138,12 @@ A probe that completes but detects differences is a completed record with
 failures are recorded as `failed`, also with exit code 1. Exit code 2 reports
 invalid arguments, as for `free-fall`.
 
+The explicit selector `--scene free-fall` is equivalent to the original command.
+`--scene pendulum` selects the separate [suspension checkpoint probe](suspension-checkpoints.md),
+which compares absolute clocks and solver-specific continuation. It does not change
+this reconstruction interface or extend its claims. Both comparators now reject
+non-finite subtraction results as well as non-finite operands.
+
 ## Reference calculation
 
 The test uses three initial velocities, 0, +2 and -2 m/s, at two step sizes. Every

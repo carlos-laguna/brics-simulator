@@ -203,7 +203,15 @@ scene and records `probe.json`; the
 and the verified results. Each new scene extends the probe before its paired
 comparisons are used. The pendulum reference currently verifies equilibrium,
 force, swing and bounded slack/unloading/re-tension; its solver-specific
-checkpoint work remains PR 3.
+checkpoint continuation is verified separately in the [PR 3 guide](examples/suspension-checkpoints.md).
+Use `brics determinism --scene pendulum` for exact numerical replay/restoration,
+including absolute endpoint/force clocks, availability, labels and transition
+brackets. Fresh and deliberately divergent destinations, repeated reuse and restored
+impulse references exercise the actual engine. Contact restoration remains the
+separate PR 6 gate; batch invariance starts only when batched execution exists.
+Bitwise identity, exact numerical equality and tolerance agreement are distinct
+claims. The current suspension probe requires exact numerical equality; its
+physical-reference tolerances are not restoration tolerances.
 
 ## Gates for supported scenarios
 

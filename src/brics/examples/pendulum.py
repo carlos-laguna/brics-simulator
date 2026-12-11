@@ -4,8 +4,12 @@ The taut release and shallow slack families have separate numerical bounds. See
 ``docs/examples/pendulum.md`` for the compliance reference and acceptance limits.
 """
 
+import hashlib
+import json
+import os
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
+from importlib.metadata import version
 from math import atan2, cos, isfinite, sin, sqrt
 from typing import Any, Literal
 
@@ -16,6 +20,13 @@ _INITIAL_EXTENSION_M = 0.0004
 _SOLREF = (0.02, 1.0)
 _SOLIMP = (0.9, 0.95, 0.001, 0.5, 2.0)
 _GEOMETRY_TOLERANCE_M = 1e-6
+_CHECKPOINT_PROCESS = object()
+_ENGINE_VERSIONS = (
+    ("newton", "1.6.1"),
+    ("warp-lang", "1.17.0"),
+    ("mujoco", "3.12.0"),
+    ("mujoco-warp", "3.12.0"),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +171,192 @@ class PendulumSample:
     loading_state: Literal["loaded", "unloaded"] | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class _CheckpointState:
+    revision: int
+    config: PendulumConfig
+    compatibility: str
+    native: tuple[float, ...]
+    joint_q: tuple[float, ...]
+    joint_qd: tuple[float, ...]
+    controls: tuple[tuple[float, ...], ...]
+    solver_step: int
+    previous_native_time: float
+    sample: PendulumSample
+
+
+@dataclass(frozen=True, slots=True)
+class PendulumCheckpoint:
+    """Opaque, immutable in-memory snapshot produced by ``capture_pendulum``.
+
+    Owns copied host values; advancing or destroying a source/destination cannot
+    change it. Valid only in its originating process, on the same explicit device,
+    pinned engine versions, procedural model/settings and original configuration.
+    Native handles are not exposed. Persistence and concurrent stepping are not
+    supported. Private fields and direct construction are not an interchange API.
+
+    Attributes:
+        sample: Captured endpoint and cached preceding-stage native tension.
+            Step zero retains unavailable force. Reading never evaluates physics.
+        config: Original configuration, including family and total step budget.
+    """
+
+    _state: _CheckpointState = field(repr=False)
+    _digest: str = field(repr=False)
+    _process: object = field(repr=False)
+    _pid: int = field(repr=False)
+
+    @property
+    def sample(self) -> PendulumSample:
+        """Return the immutable captured observation without native evaluation."""
+        return self._state.sample
+
+    @property
+    def config(self) -> PendulumConfig:
+        """Return the original episode configuration and unchanged budget."""
+        return self._state.config
+
+    def __reduce__(self) -> Any:
+        raise TypeError(
+            "Pendulum checkpoints are in-memory only; persistence is unsupported"
+        )
+
+
+def _checkpoint_digest(state: _CheckpointState) -> str:
+    return hashlib.sha256(repr(state).encode()).hexdigest()
+
+
+def _validate_checkpoint(checkpoint: PendulumCheckpoint) -> _CheckpointState:
+    if not isinstance(checkpoint, PendulumCheckpoint):
+        raise TypeError("checkpoint must be a PendulumCheckpoint")
+    state = checkpoint._state
+    if (
+        not isinstance(state, _CheckpointState)
+        or state.revision != 1
+        or checkpoint._process is not _CHECKPOINT_PROCESS
+        or checkpoint._pid != os.getpid()
+        or checkpoint._digest != _checkpoint_digest(state)
+    ):
+        raise ValueError("Invalid, incomplete or incompatible checkpoint")
+    return state
+
+
+def capture_pendulum(config: PendulumConfig, step_index: int) -> PendulumCheckpoint:
+    """Run a fresh episode to an absolute boundary and capture its continuation.
+
+    Args:
+        config: Original bounded scene configuration; no duration is restarted.
+        step_index: Integer completed-step index from zero through config.steps.
+            Capture follows integration, state transfer, buffer swap and validated
+            sampling. It performs no additional force evaluation or warm-up.
+
+    Returns:
+        An independent in-memory snapshot, usable after the source is destroyed.
+
+    Raises:
+        TypeError: For incorrect configuration or step-index types.
+        ValueError: For a step outside the original episode.
+        SimulationError: For unsupported runtime or invalid physical state.
+    """
+    if not isinstance(config, PendulumConfig):
+        raise TypeError("config must be a PendulumConfig")
+    _validate_steps(step_index, config.steps)
+    scene = _PendulumScene(config)
+    scene.advance(step_index)
+    return scene.capture()
+
+
+def continue_pendulum(
+    checkpoint: PendulumCheckpoint,
+    *,
+    steps: int | None = None,
+) -> list[PendulumSample]:
+    """Restore into a fresh compatible destination and return absolute samples.
+
+    Args:
+        checkpoint: Snapshot returned by this scene in the current process.
+        steps: Number of additional steps, or None for the remaining original
+            budget. Zero returns just the checkpoint observation.
+
+    Returns:
+        A caller-owned list beginning with the captured sample. To join to a
+        prefix, omit either its final sample or this first sample. Time and step
+        indices never restart, and initial-condition family never changes.
+
+    Raises:
+        TypeError: For incorrect checkpoint or steps types.
+        ValueError: For an invalid/incompatible checkpoint or exceeded budget,
+            before constructing the destination when detectable without an engine.
+        SimulationError: For dependency/device, restore or continuation failure.
+    """
+    state = _validate_checkpoint(checkpoint)
+    remaining = state.config.steps - state.sample.step_index
+    count = remaining if steps is None else steps
+    _validate_steps(count, remaining)
+    scene = _PendulumScene(state.config)
+    scene.restore(checkpoint)
+    return scene.advance(count)
+
+
+def _validate_steps(steps: int, remaining: int) -> None:
+    if isinstance(steps, bool) or not isinstance(steps, int):
+        raise TypeError("steps must be an integer")
+    if not 0 <= steps <= remaining:
+        raise ValueError("Continuation exceeds the original episode step budget")
+
+
+def _probe_trajectories(
+    config: PendulumConfig,
+    snapshot_step: int,
+    destination: str,
+) -> tuple[
+    list[PendulumSample], list[PendulumSample], list[PendulumSample], dict[str, Any]
+]:
+    """Scene-owned execution, including the declared test-only divergent history."""
+    source = _PendulumScene(config)
+    reference = source.advance(snapshot_step)
+    checkpoint = source.capture()
+    reference.extend(source.advance(config.steps - snapshot_step)[1:])
+    replay = simulate_pendulum(config)
+    target = _PendulumScene(config)
+    if destination == "divergent":
+        import newton
+
+        # Diagnostic excitation only. It is not a public force/command API and
+        # changes neither model settings nor the continuation being compared.
+        velocity = target.current.joint_qd.numpy()
+        velocity[0] += 0.02
+        target.current.joint_qd.assign(velocity)
+        newton.eval_fk(
+            target.model,
+            target.current.joint_q,
+            target.current.joint_qd,
+            target.current,
+        )
+        target.sample = target._sample(0)
+        target.advance(min(37, config.steps))
+    target.restore(checkpoint)
+    restored = target.advance(config.steps - snapshot_step)
+    provenance = {
+        "representation": "pendulum-native-integration-v1",
+        "compatibility_sha256": checkpoint._state.compatibility,
+        "versions": dict(_ENGINE_VERSIONS),
+        "native_dtype": "float64" if config.device == "cpu" else "float32",
+        "native_time_s": checkpoint._state.previous_native_time,
+        "solver_step": checkpoint._state.solver_step,
+        "lifetime": "originating process; same device and unmodified construction/settings",
+        "capture_boundary": "integration, Newton transfer/FK, swap, clock validation and sampling complete",
+        "boundary_sample": "included; cached force retains its original evaluation time",
+        "destination": destination,
+        "divergent_history": (
+            "initial world-X velocity +0.02 m/s, then min(37, original steps) real steps"
+            if destination == "divergent"
+            else None
+        ),
+    }
+    return reference, replay, restored, provenance
+
+
 def backend_description(config: PendulumConfig) -> dict[str, Any]:
     """Return fresh scene-owned solver, timing and model facts for a run record.
 
@@ -230,92 +427,290 @@ def simulate_pendulum(config: PendulumConfig) -> list[PendulumSample]:
             force, invalid native timing, compression, force in demonstrable
             slack, or departure from the selected operating envelope.
     """
-    if not isinstance(config, PendulumConfig):
-        raise TypeError("config must be a PendulumConfig")
-    try:
+    return _PendulumScene(config).advance(config.steps)
+
+
+class _PendulumScene:
+    """Own one bounded episode; sample reads never evaluate or advance physics."""
+
+    def __init__(self, config: PendulumConfig) -> None:
+        if not isinstance(config, PendulumConfig):
+            raise TypeError("config must be a PendulumConfig")
+        try:
+            import mujoco
+            import mujoco_warp  # noqa: F401 -- verify the complete optional runtime
+            import newton
+            import warp as wp
+        except ModuleNotFoundError as error:
+            if error.name not in {"newton", "warp", "mujoco", "mujoco_warp"}:
+                raise
+            raise SimulationError(
+                "Pendulum requires Newton, Warp, MuJoCo and MuJoCo Warp. Install "
+                "'brics[newton]' or run 'uv sync --locked --extra newton --group dev'."
+            ) from error
+        available = {str(item) for item in wp.get_devices()}
+        if config.device not in available:
+            raise SimulationError(
+                f"Requested device {config.device!r} is unavailable. Available devices: "
+                f"{', '.join(sorted(available)) or 'none'}. No automatic fallback."
+            )
+
+        radius = config.nominal_length_m + config.initial_extension_m
+        x = radius * sin(config.initial_angle_rad)
+        z = -radius * cos(config.initial_angle_rad)
+        inertia = 0.004 * config.mass_kg
+        builder = newton.ModelBuilder(
+            up_axis=newton.Axis.Z, gravity=(0.0, 0.0, config.gravity_z_m_s2)
+        )
+        builder.add_mjcf(f"""
+        <mujoco model="brics_pendulum">
+          <option gravity="0 0 {config.gravity_z_m_s2}"/>
+          <worldbody>
+            <body name="anchor"><site name="anchor_site" pos="0 0 0"/></body>
+            <body name="payload" pos="{x} 0 {z}">
+              <freejoint name="payload_free"/>
+              <inertial pos="0 0 0" mass="{config.mass_kg}"
+                        diaginertia="{inertia} {inertia} {inertia}"/>
+              <site name="payload_site" pos="0 0 0"/>
+            </body>
+          </worldbody>
+          <tendon>
+            <spatial name="line" limited="true" range="0 {config.nominal_length_m}"
+                     stiffness="0" damping="0" frictionloss="0" margin="0"
+                     solreflimit="{" ".join(map(str, _SOLREF))}"
+                     solimplimit="{" ".join(map(str, _SOLIMP))}">
+              <site site="anchor_site"/><site site="payload_site"/>
+            </spatial>
+          </tendon>
+        </mujoco>
+        """)
+        payload = next(
+            i
+            for i, label in enumerate(builder.body_label)
+            if label.rsplit("/", 1)[-1] == "payload"
+        )
+        model = builder.finalize(device=config.device)
+        solver = newton.solvers.SolverMuJoCo(
+            model,
+            use_mujoco_cpu=config.device == "cpu",
+            integrator="implicitfast",
+            solver="newton",
+            iterations=100,
+            tolerance=1e-8,
+            disable_contacts=True,
+            update_data_interval=1,
+        )
+        tendon_id = int(solver.mj_model.tendon("line").id)
+        limit_type = int(mujoco.mjtConstraint.mjCNSTR_LIMIT_TENDON)
+        current, following = model.state(), model.state()
+        control = model.control()
+        speed = config.initial_radial_velocity_m_s
+        current.joint_qd.assign(
+            [
+                speed * sin(config.initial_angle_rad),
+                0.0,
+                -speed * cos(config.initial_angle_rad),
+                0.0,
+                0.0,
+                0.0,
+            ]
+        )
+        newton.eval_fk(model, current.joint_q, current.joint_qd, current)
+
+        self.config = config
+        self.model, self.solver = model, solver
+        self.current, self.following, self.control = current, following, control
+        self.payload, self.tendon_id, self.limit_type = payload, tendon_id, limit_type
+        self.previous_native_time = 0.0
+        self.sample = self._sample(0)
+        self._usable = True
+        # step() writes this same setting; fixing it now also makes the model
+        # compatibility signature independent of whether any step has completed.
+        self.solver.mj_model.opt.timestep = config.time_step_s
+
+    def _checkpoint_compatibility(self) -> str:
         import mujoco
-        import mujoco_warp  # noqa: F401 -- verify the complete optional runtime
-        import newton
+        import numpy as np
         import warp as wp
-    except ModuleNotFoundError as error:
-        if error.name not in {"newton", "warp", "mujoco", "mujoco_warp"}:
-            raise
-        raise SimulationError(
-            "Pendulum requires Newton, Warp, MuJoCo and MuJoCo Warp. Install "
-            "'brics[newton]' or run 'uv sync --locked --extra newton --group dev'."
-        ) from error
-    available = {str(item) for item in wp.get_devices()}
-    if config.device not in available:
-        raise SimulationError(
-            f"Requested device {config.device!r} is unavailable. Available devices: "
-            f"{', '.join(sorted(available)) or 'none'}. No automatic fallback."
+
+        versions = tuple((name, version(name)) for name, _ in _ENGINE_VERSIONS)
+        if versions != _ENGINE_VERSIONS:
+            raise SimulationError(
+                "Suspension checkpoints require the pinned engine versions"
+            )
+        # MuJoCo callbacks are process-global and can introduce unowned inputs.
+        for name in dir(mujoco):
+            if name.startswith("get_mjcb_") and getattr(mujoco, name)() is not None:
+                raise SimulationError(
+                    "Suspension checkpoints require no MuJoCo callbacks"
+                )
+        solver = self.solver
+        if solver.enable_sleeping or solver.update_data_interval != 1:
+            raise SimulationError("Unsupported suspension checkpoint solver settings")
+        if (
+            self.config.device != "cpu"
+            and solver.mjw_model.callback.control is not None
+        ):
+            raise SimulationError(
+                "Suspension checkpoints require no MuJoCo Warp callbacks"
+            )
+        model_bytes = np.empty(mujoco.mj_sizeModel(solver.mj_model), dtype=np.uint8)
+        mujoco.mj_saveModel(solver.mj_model, buffer=model_bytes)
+        device = wp.get_device(self.config.device)
+        description = {
+            "config": asdict(self.config),
+            "backend": backend_description(self.config),
+            "versions": versions,
+            "model_sha256": hashlib.sha256(model_bytes.tobytes()).hexdigest(),
+            "device": str(device),
+            "device_identity": device.uuid if device.is_cuda else device.name,
+            "deterministic": str(solver._deterministic),
+            "deterministic_max_records": solver._deterministic_max_records,
+        }
+        return hashlib.sha256(
+            json.dumps(description, sort_keys=True).encode()
+        ).hexdigest()
+
+    def capture(self) -> PendulumCheckpoint:
+        """Copy the completed boundary; never call forward dynamics or step."""
+        import mujoco
+        import mujoco_warp
+        import numpy as np
+        import warp as wp
+
+        self._require_usable()
+        compatibility = self._checkpoint_compatibility()
+        solver = self.solver
+        signature = int(mujoco.mjtState.mjSTATE_INTEGRATION)
+        size = mujoco.mj_stateSize(solver.mj_model, signature)
+        wp.synchronize_device(self.config.device)
+        if self.config.device == "cpu":
+            native = np.empty(size, dtype=np.float64)
+            mujoco.mj_getState(solver.mj_model, solver.mj_data, native, signature)
+        else:
+            with wp.ScopedDevice(self.config.device):
+                buffer = wp.empty((1, size), dtype=wp.float32)
+                mujoco_warp.get_state(
+                    solver.mjw_model, solver.mjw_data, buffer, signature
+                )
+                wp.synchronize_device(self.config.device)
+                native = buffer.numpy().reshape(-1)
+        state = _CheckpointState(
+            1,
+            self.config,
+            compatibility,
+            tuple(map(float, native)),
+            tuple(map(float, self.current.joint_q.numpy())),
+            tuple(map(float, self.current.joint_qd.numpy())),
+            tuple(
+                tuple(map(float, getattr(self.control, name).numpy()))
+                for name in ("joint_f", "joint_target_q", "joint_target_qd")
+            ),
+            int(solver._step),
+            self.previous_native_time,
+            self.sample,
+        )
+        values = (
+            *state.native,
+            *state.joint_q,
+            *state.joint_qd,
+            *(v for control in state.controls for v in control),
+            state.previous_native_time,
+        )
+        if not all(map(isfinite, values)):
+            raise SimulationError("Non-finite suspension checkpoint state")
+        return PendulumCheckpoint(
+            state, _checkpoint_digest(state), _CHECKPOINT_PROCESS, os.getpid()
         )
 
-    radius = config.nominal_length_m + config.initial_extension_m
-    x = radius * sin(config.initial_angle_rad)
-    z = -radius * cos(config.initial_angle_rad)
-    inertia = 0.004 * config.mass_kg
-    builder = newton.ModelBuilder(
-        up_axis=newton.Axis.Z, gravity=(0.0, 0.0, config.gravity_z_m_s2)
-    )
-    builder.add_mjcf(f"""
-    <mujoco model="brics_pendulum">
-      <option gravity="0 0 {config.gravity_z_m_s2}"/>
-      <worldbody>
-        <body name="anchor"><site name="anchor_site" pos="0 0 0"/></body>
-        <body name="payload" pos="{x} 0 {z}">
-          <freejoint name="payload_free"/>
-          <inertial pos="0 0 0" mass="{config.mass_kg}"
-                    diaginertia="{inertia} {inertia} {inertia}"/>
-          <site name="payload_site" pos="0 0 0"/>
-        </body>
-      </worldbody>
-      <tendon>
-        <spatial name="line" limited="true" range="0 {config.nominal_length_m}"
-                 stiffness="0" damping="0" frictionloss="0" margin="0"
-                 solreflimit="{" ".join(map(str, _SOLREF))}"
-                 solimplimit="{" ".join(map(str, _SOLIMP))}">
-          <site site="anchor_site"/><site site="payload_site"/>
-        </spatial>
-      </tendon>
-    </mujoco>
-    """)
-    payload = next(
-        i
-        for i, label in enumerate(builder.body_label)
-        if label.rsplit("/", 1)[-1] == "payload"
-    )
-    model = builder.finalize(device=config.device)
-    solver = newton.solvers.SolverMuJoCo(
-        model,
-        use_mujoco_cpu=config.device == "cpu",
-        integrator="implicitfast",
-        solver="newton",
-        iterations=100,
-        tolerance=1e-8,
-        disable_contacts=True,
-        update_data_interval=1,
-    )
-    tendon_id = int(solver.mj_model.tendon("line").id)
-    limit_type = int(mujoco.mjtConstraint.mjCNSTR_LIMIT_TENDON)
-    current, following = model.state(), model.state()
-    control = model.control()
-    speed = config.initial_radial_velocity_m_s
-    current.joint_qd.assign(
-        [
-            speed * sin(config.initial_angle_rad),
-            0.0,
-            -speed * cos(config.initial_angle_rad),
-            0.0,
-            0.0,
-            0.0,
-        ]
-    )
-    newton.eval_fk(model, current.joint_q, current.joint_qd, current)
-    previous_native_time = 0.0
+    def restore(self, checkpoint: PendulumCheckpoint) -> None:
+        """Validate before writing; an unexpected native write failure poisons this scene."""
+        import mujoco
+        import mujoco_warp
+        import newton
+        import numpy as np
+        import warp as wp
 
-    def sample(step_index: int) -> PendulumSample:
-        nonlocal previous_native_time
+        self._require_usable()
+        state = _validate_checkpoint(checkpoint)
+        if (
+            state.config != self.config
+            or state.compatibility != self._checkpoint_compatibility()
+        ):
+            raise ValueError(
+                "Incompatible suspension checkpoint configuration or model"
+            )
+        signature = int(mujoco.mjtState.mjSTATE_INTEGRATION)
+        if (
+            len(state.native) != mujoco.mj_stateSize(self.solver.mj_model, signature)
+            or len(state.joint_q) != self.current.joint_q.size
+            or len(state.joint_qd) != self.current.joint_qd.size
+        ):
+            raise ValueError("Incomplete suspension checkpoint state")
+        try:
+            self.current.joint_q.assign(state.joint_q)
+            self.current.joint_qd.assign(state.joint_qd)
+            for name, values in zip(
+                ("joint_f", "joint_target_q", "joint_target_qd"),
+                state.controls,
+                strict=True,
+            ):
+                getattr(self.control, name).assign(values)
+            # FK reconstructs endpoint body state without force evaluation.
+            newton.eval_fk(
+                self.model, self.current.joint_q, self.current.joint_qd, self.current
+            )
+            if self.config.device == "cpu":
+                native: Any = np.asarray(state.native, dtype=np.float64)
+                mujoco.mj_setState(
+                    self.solver.mj_model, self.solver.mj_data, native, signature
+                )
+            else:
+                with wp.ScopedDevice(self.config.device):
+                    native = wp.array([state.native], dtype=wp.float32)
+                    mujoco_warp.set_state(
+                        self.solver.mjw_model, self.solver.mjw_data, native, signature
+                    )
+            wp.synchronize_device(self.config.device)
+            self.solver._step = state.solver_step
+            self.previous_native_time = state.previous_native_time
+            self.sample = state.sample
+        except Exception:
+            self._usable = False
+            raise
+
+    def _require_usable(self) -> None:
+        if not self._usable:
+            raise SimulationError(
+                "Suspension destination is unusable after a native failure"
+            )
+
+    def advance(self, steps: int) -> list[PendulumSample]:
+        """Return the current boundary and each subsequent completed endpoint."""
+        self._require_usable()
+        _validate_steps(steps, self.config.steps - self.sample.step_index)
+        samples = [self.sample]
+        for _ in range(steps):
+            try:
+                self.current.clear_forces()
+                self.solver.step(
+                    self.current,
+                    self.following,
+                    self.control,
+                    None,
+                    self.config.time_step_s,
+                )
+                self.current, self.following = self.following, self.current
+                self.sample = self._sample(self.sample.step_index + 1)
+            except Exception:
+                self._usable = False
+                raise
+            samples.append(self.sample)
+        return samples
+
+    def _sample(self, step_index: int) -> PendulumSample:
+        config, current, solver = self.config, self.current, self.solver
+        payload, tendon_id, limit_type = self.payload, self.tendon_id, self.limit_type
         pose = [float(value) for value in current.body_q.numpy()[payload]]
         velocity = [float(value) for value in current.body_qd.numpy()[payload]]
         time_s = step_index * config.time_step_s
@@ -347,12 +742,12 @@ def simulate_pendulum(config: PendulumConfig) -> list[PendulumSample]:
             # Taut: <=6 us at 6 s; transitions: <=1 us at 0.2 s. Both are
             # below their respective minimum steps (1 ms and 0.25 ms).
             if not isfinite(native_time) or abs(
-                native_time - previous_native_time - config.time_step_s
+                native_time - self.previous_native_time - config.time_step_s
             ) > 1e-6 * max(1.0, time_s):
                 raise SimulationError(
                     f"Invalid native simulation time at step {step_index}"
                 )
-            previous_native_time = native_time
+            self.previous_native_time = native_time
         values = [*pose, *velocity, time_s, length]
         if tension is not None:
             values.append(tension)
@@ -385,13 +780,13 @@ def simulate_pendulum(config: PendulumConfig) -> list[PendulumSample]:
                 )
             if (
                 step_index
-                and samples[-1].line_length_m
+                and self.sample.line_length_m
                 < config.nominal_length_m - _GEOMETRY_TOLERANCE_M
                 and tension != 0
             ):
                 raise SimulationError(
                     f"Native tension in geometric slack at {tension_time} s: "
-                    f"line_length_m={samples[-1].line_length_m}, tension_n={tension}"
+                    f"line_length_m={self.sample.line_length_m}, tension_n={tension}"
                 )
         extension = length - config.nominal_length_m
         geometry: Literal["slack", "boundary", "extended"] = (
@@ -414,11 +809,3 @@ def simulate_pendulum(config: PendulumConfig) -> list[PendulumSample]:
             geometry,
             None if tension is None else "loaded" if tension > 0 else "unloaded",
         )
-
-    samples = [sample(0)]
-    for step_index in range(1, config.steps + 1):
-        current.clear_forces()
-        solver.step(current, following, control, None, config.time_step_s)
-        current, following = following, current
-        samples.append(sample(step_index))
-    return samples
