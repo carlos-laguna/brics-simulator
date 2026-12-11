@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import subprocess
+from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
 from importlib.metadata import distributions
@@ -24,10 +25,16 @@ from brics.examples.free_fall import (
 )
 from brics.examples.pendulum import (
     PendulumConfig,
+    PendulumSample,
     simulate_pendulum,
 )
 from brics.examples.pendulum import (
     backend_description as pendulum_backend_description,
+)
+from brics.pendulum_probe import (
+    PendulumProbeConfig,
+    PendulumProbeReport,
+    run_pendulum_probe,
 )
 
 
@@ -280,59 +287,139 @@ def record_pendulum(config: PendulumConfig, output_dir: Path) -> None:
     try:
         samples = simulate_pendulum(config)
         record["environment"]["device"] = _device_details(config.device)
-        temporary = output_dir / "trajectory.csv.tmp"
-        with temporary.open("x", newline="", encoding="utf-8") as stream:
-            writer = csv.writer(stream)
-            writer.writerow(
-                [
-                    "step_index",
-                    "time_s",
-                    "position_x_world_m",
-                    "position_y_world_m",
-                    "position_z_world_m",
-                    "rotation_w_world",
-                    "rotation_x_world",
-                    "rotation_y_world",
-                    "rotation_z_world",
-                    "velocity_x_world_m_s",
-                    "velocity_y_world_m_s",
-                    "velocity_z_world_m_s",
-                    "angular_velocity_x_world_rad_s",
-                    "angular_velocity_y_world_rad_s",
-                    "angular_velocity_z_world_rad_s",
-                    "line_length_m",
-                    "tension_n",
-                    "tension_time_s",
-                    "geometry_state",
-                    "loading_state",
-                ]
-            )
-            writer.writerows(
-                (
-                    sample.step_index,
-                    sample.time_s,
-                    *sample.position_world_m,
-                    *sample.rotation_world_wxyz,
-                    *sample.velocity_world_m_s,
-                    *sample.angular_velocity_world_rad_s,
-                    sample.line_length_m,
-                    sample.tension_n,
-                    sample.tension_time_s,
-                    sample.geometry_state,
-                    sample.loading_state,
-                )
-                for sample in samples
-            )
-        trajectory = output_dir / "trajectory.csv"
-        temporary.replace(trajectory)
-        record["trajectory"] = {
-            "file": trajectory.name,
-            "sample_count": len(samples),
-            "sha256": hashlib.sha256(trajectory.read_bytes()).hexdigest(),
-        }
+        record["trajectory"] = _write_pendulum_trajectory(
+            output_dir, "trajectory", samples
+        )
         record["status"] = "completed"
         record["finished_at_utc"] = _timestamp()
         _write_record(record_path, record)
     except Exception as error:
         _record_failure(record, record_path, error, result_key="trajectory")
+        raise
+
+
+def _write_pendulum_trajectory(
+    output_dir: Path,
+    name: str,
+    samples: Sequence[PendulumSample],
+) -> dict[str, Any]:
+    """Write the shared suspension CSV schema and return its evidence descriptor."""
+    temporary = output_dir / f"{name}.csv.tmp"
+    with temporary.open("x", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(
+            [
+                "step_index",
+                "time_s",
+                "position_x_world_m",
+                "position_y_world_m",
+                "position_z_world_m",
+                "rotation_w_world",
+                "rotation_x_world",
+                "rotation_y_world",
+                "rotation_z_world",
+                "velocity_x_world_m_s",
+                "velocity_y_world_m_s",
+                "velocity_z_world_m_s",
+                "angular_velocity_x_world_rad_s",
+                "angular_velocity_y_world_rad_s",
+                "angular_velocity_z_world_rad_s",
+                "line_length_m",
+                "tension_n",
+                "tension_time_s",
+                "geometry_state",
+                "loading_state",
+            ]
+        )
+        writer.writerows(
+            (
+                sample.step_index,
+                sample.time_s,
+                *sample.position_world_m,
+                *sample.rotation_world_wxyz,
+                *sample.velocity_world_m_s,
+                *sample.angular_velocity_world_rad_s,
+                sample.line_length_m,
+                sample.tension_n,
+                sample.tension_time_s,
+                sample.geometry_state,
+                sample.loading_state,
+            )
+            for sample in samples
+        )
+    trajectory = output_dir / f"{name}.csv"
+    temporary.replace(trajectory)
+    return {
+        "file": trajectory.name,
+        "sample_count": len(samples),
+        "sha256": hashlib.sha256(trajectory.read_bytes()).hexdigest(),
+    }
+
+
+def record_pendulum_probe(
+    config: PendulumProbeConfig,
+    output_dir: Path,
+) -> PendulumProbeReport:
+    """Record separate suspension replay/restore outcomes and three raw CSVs.
+
+    Args:
+        config: Validated original scene, capture boundary and destination mode.
+        output_dir: New directory; existing directories are never overwritten.
+
+    Returns:
+        The plain probe report. Differences produce completed/passed=False;
+        execution or non-finite results produce failed records and are re-raised.
+
+    Raises:
+        TypeError: For an incorrect config, before any output or engine work.
+        OSError: For output failures, preserving the running/failed lifecycle.
+        Exception: Original engine or comparison failure after recording details.
+    """
+    if not isinstance(config, PendulumProbeConfig):
+        raise TypeError("config must be a PendulumProbeConfig")
+    record = _new_record(
+        "pendulum-determinism",
+        asdict(config),
+        pendulum_backend_description(config.scene),
+    )
+    record["probe"] = {
+        "checks": ["replay", "restore"],
+        "capture_step": config.snapshot_step,
+        "capture_time_s": config.snapshot_step * config.scene.time_step_s,
+        "continuation_steps": config.scene.steps - config.snapshot_step,
+        "comparison": "exact numerical equality of every public field; no bitwise claim",
+        "quaternion": "scalar-first components including sign; dimensionless",
+        "times": "absolute endpoint and preceding force-stage seconds; no rebasing",
+        "transitions": "geometry endpoint and available loading force-stage brackets; one-step resolution",
+        "batch_invariance": "not applicable: no batched execution",
+    }
+    _create_output_dir(output_dir)
+    record_path = output_dir / "probe.json"
+    _write_record(record_path, record)
+    try:
+        report = run_pendulum_probe(config)
+        record["environment"]["device"] = _device_details(config.scene.device)
+        record["checkpoint"] = report.checkpoint
+        record["trajectories"] = {
+            name: _write_pendulum_trajectory(output_dir, name, samples)
+            for name, samples in (
+                ("reference", report.reference_samples),
+                ("replay", report.replay_samples),
+                ("restored", report.restored_samples),
+            )
+        }
+        record["results"] = {
+            "passed": report.passed,
+            "replay": {**asdict(report.replay), "identical": report.replay.identical},
+            "restore": {
+                **asdict(report.restore),
+                "identical": report.restore.identical,
+            },
+        }
+        record["status"] = "completed"
+        record["finished_at_utc"] = _timestamp()
+        _write_record(record_path, record)
+        return report
+    except Exception as error:
+        _record_failure(record, record_path, error, result_key="results")
         raise

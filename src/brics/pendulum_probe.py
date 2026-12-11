@@ -7,7 +7,7 @@ from math import isfinite
 from typing import Any, Literal
 
 from brics._comparison import _absolute_difference
-from brics.examples.pendulum import PendulumConfig, PendulumSample
+from brics.examples.pendulum import PendulumConfig, PendulumSample, _probe_trajectories
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,4 +202,61 @@ def compare_pendulum_trajectories(
         discrete,
         _transitions(reference) == _transitions(candidate),
         first_difference,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class PendulumProbeReport:
+    """Separate replay/restore outcomes and plain raw evidence for auditing.
+
+    Attributes:
+        replay: Comparison of independently constructed full episodes.
+        restore: Comparison from capture through the original final step.
+        passed: Both comparisons have exact numerical equality.
+        reference_samples: Uninterrupted original episode, including step zero.
+        replay_samples: Independent repeated episode.
+        restored_samples: Continuation including its captured boundary.
+        checkpoint: Scene-owned compatibility, capture and lifetime provenance;
+            this dictionary contains no native state or checkpoint dump.
+    """
+
+    replay: PendulumComparison
+    restore: PendulumComparison
+    passed: bool
+    reference_samples: tuple[PendulumSample, ...]
+    replay_samples: tuple[PendulumSample, ...]
+    restored_samples: tuple[PendulumSample, ...]
+    checkpoint: dict[str, Any]
+
+
+def run_pendulum_probe(config: PendulumProbeConfig) -> PendulumProbeReport:
+    """Run same-device replay and native restoration through the remaining budget.
+
+    Args:
+        config: Validated original scene, capture index and destination mode.
+
+    Returns:
+        A plain report with copied trajectories. A completed comparison may have
+        passed=False; non-finite state and execution failures raise instead.
+
+    Raises:
+        TypeError: If config is not a PendulumProbeConfig.
+        ValueError: For incompatible checkpoints or invalid comparison data.
+        SimulationError: For dependency/device, capture or physical failures.
+    """
+    if not isinstance(config, PendulumProbeConfig):
+        raise TypeError("config must be a PendulumProbeConfig")
+    reference, replayed, restored, provenance = _probe_trajectories(
+        config.scene, config.snapshot_step, config.destination
+    )
+    replay = compare_pendulum_trajectories(reference, replayed)
+    restore = compare_pendulum_trajectories(reference[config.snapshot_step :], restored)
+    return PendulumProbeReport(
+        replay,
+        restore,
+        replay.identical and restore.identical,
+        tuple(reference),
+        tuple(replayed),
+        tuple(restored),
+        provenance,
     )
