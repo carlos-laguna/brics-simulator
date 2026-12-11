@@ -8,9 +8,12 @@ The [PR 0 investigation](#pr-0-investigation-historical) remains below as eviden
 
 This is a fixed **nominal** length with declared numerical compliance. It is not
 an exactly inextensible line or a calibrated rope. PR 2 adds a deliberately bounded
-slack/unloading/re-tension family. Moving anchors, wind, contact and safety S0 remain
-outside this PR. PR 3 adds [same-device in-memory checkpoints and a recorded replay/restore probe](suspension-checkpoints.md).
-Commands, wind and contact remain later gates; the suspended-load roadmap row is not complete.
+slack/unloading/re-tension family. The fixed-anchor contract excludes moving anchors,
+wind, contact and safety S0. PR 3 adds
+[same-device in-memory checkpoints and a recorded replay/restore probe](suspension-checkpoints.md).
+PR 4 adds a separate [jointed velocity servo](suspension-actuation.md), preserving
+these fixed-anchor contracts. Wind and contact remain later gates; the full
+suspended-load roadmap row is not complete.
 
 ## Python interface and operating envelope
 
@@ -300,6 +303,15 @@ that precision floor. Thus transition support stops at 0.2 s, retaining the pinn
 baseline and all original taut settling criteria. The finer 0.125 ms runs are
 out-of-envelope diagnostics, not extra supported settings. Longer transition runs,
 other lengths/gravity and calibrated impact claims remain unverified.
+
+## PR 4 separate actuation family
+
+The [actuation guide](suspension-actuation.md) defines the finite-mass support,
+native velocity servo, command limits, instantaneous lowering/force references
+and extended checkpoint inventory. Its Euler integrator and two-mass compliance
+reference apply only to that new scene. This fixed-anchor scene retains its
+original solver, tolerances and taut/transition envelopes. PR 0's pose-driven
+intermittent-loading evidence remains historical and distinguishable below.
 
 ## Verification record
 

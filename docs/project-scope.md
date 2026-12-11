@@ -2,7 +2,8 @@
 
 > **Status:** proposed platform scope. The development environment, free-fall
 > reference and fixed-anchor suspension (taut release and bounded transitions)
-> are implemented. The broader construction scenarios below are planned.
+> and a bounded jointed velocity-servo support are implemented. The broader
+> construction scenarios below are planned.
 
 ## Purpose
 

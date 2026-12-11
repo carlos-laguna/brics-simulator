@@ -3,8 +3,10 @@
 **PR 3, 11 December 2026.** The [fixed-anchor suspension](pendulum.md) supports
 bounded, solver-specific in-memory continuation on CPU and GPU. This extends the
 PR 2 scene without changing its physics, numerical settings or operating envelope.
-Replay and restoration are separate checks. Neither closes the later actuation,
-wind, contact, batching, persistence or portability gates.
+Replay and restoration are separate checks. PR 3 does not establish actuation,
+wind, contact, batching, persistence or portability. The later
+[PR 4 actuated continuation](suspension-actuation.md) has a separate construction,
+non-zero control inventory and reference matrix; this guide retains the PR 3 record.
 
 ## Python and CLI contracts
 
@@ -364,7 +366,12 @@ provide no cross-process, cross-device, cross-hardware or cross-version guarante
 
 ## PR 4/5 and PR 6 handoffs
 
-PR 4 actuation and PR 5 wind must extend the inventory for realised commands,
+PR 4 now provides a separate [jointed servo and commanded checkpoint](suspension-actuation.md).
+Its direct native control and schedule state extend the inventory with actual
+non-zero inputs. There is no moving-anchor mocap in that construction. The original
+handoff below remains the requirement for any newly introduced mechanisms.
+
+Actuation extensions and PR 5 wind must inventory realised commands,
 actuator activation/delay history, moving-anchor mocap/model state, applied forces
 and torques, schedule position and any random/gust generator state. The currently
 captured zero/absent channels do not establish those future mechanisms. Add actual

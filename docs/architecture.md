@@ -55,11 +55,11 @@ The current implementation has a small set of working boundaries:
 
 | Module | Current responsibility |
 | --- | --- |
-| `examples.free_fall`, `examples.pendulum` | Validated configuration, model construction, sole ownership of stepping, backend provenance and plain samples |
+| `examples.free_fall`, `examples.pendulum`, `examples.actuation` | Validated configuration, model construction, sole ownership of stepping, backend provenance and plain samples |
 | `cli` | Argument parsing, configuration construction and process exit behaviour |
 | `recording` | New output directories, trajectory files and explicit run outcomes |
-| `determinism`, `pendulum_probe` | Scene-specific replay/continuation comparison and plain reports |
-| `_comparison` | Finite scalar subtraction shared by both probes |
+| `determinism`, `pendulum_probe`, `actuation_probe` | Scene-specific replay/continuation comparison and plain reports |
+| `_comparison` | Finite scalar subtraction shared by the scene probes |
 | `_validation` | Internal real-scalar conversion shared by the supported configurations |
 
 Engine imports remain inside simulation calls. Samples contain copied scalar values
@@ -289,6 +289,12 @@ cached observation. Restore preserves the original family and episode budget.
 Free fall retains its restricted height/vertical-speed reconstruction. Only finite
 comparison arithmetic and existing record helpers are shared; model construction,
 native state, stepping and backend provenance remain with each scene.
+The separate [actuation scene](examples/suspension-actuation.md) owns a native
+world-Z slide/velocity servo, bounded step-index command schedule and its extended
+checkpoint. Its mutable direct controls, schedule cursor and cached command/effort
+observations are captured alongside native integration state. It has one control
+mode, no position-target integration, callback or controller framework. Its finite
+support mass and Euler integration have separate force/momentum references.
 Persistent or portable checkpoints and contact restoration remain unverified.
 
 ## Cameras and rendering

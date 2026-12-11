@@ -7,8 +7,10 @@ simulation of suspended-load handling and placement.
 > **Implementation status:** BRICS packages headless Newton free-fall and fixed-anchor
 > suspension APIs and CLIs, including taut release and bounded slack/unloading/re-tension.
 > It provides CSV/JSON records and scene-specific replay/restore probes. Suspension
-> checkpoints preserve bounded same-device continuation in memory. Actuation, wind,
-> contact restoration, persistence and portability retain separate validation gates.
+> checkpoints preserve bounded same-device continuation in memory. A separate
+> [jointed servo](examples/suspension-actuation.md) adds bounded actuation and commanded
+> continuation. Wind, contact restoration, persistence and portability retain
+> separate validation gates.
 
 The [roadmap](roadmap.md) extends the mechanical reference cases towards
 photorealistic camera scenes, reference perception pipelines and perception-driven

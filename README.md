@@ -12,8 +12,10 @@ of Cambridge.
 > CSV/JSON records and CPU/GPU physical references. Free fall also has a verified
 > replay/restore determinism probe. Suspension supports taut release, a bounded
 > 0.2 s slack/unloading/re-tension family and same-device in-memory checkpoints.
-> Actuation, wind and contact remain later work; see its
-> [reference guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/pendulum.md).
+> A separate bounded jointed velocity servo adds command/effort records and
+> same-device commanded continuation; see the
+> [actuation guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-actuation.md).
+> Wind, contact and safety mechanisms remain later work.
 
 ## Vision
 
@@ -157,7 +159,15 @@ see the [probe guide](https://github.com/carlos-laguna/brics-simulator/blob/main
 For suspension, add `--scene pendulum`; `--destination divergent` exercises a declared
 diagnostic history before restore. The [checkpoint guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-checkpoints.md)
 defines absolute-time continuation, exact comparisons, compatibility and raw records.
-The same installed-wheel and pinned-container workflows exercise both probes.
+For the jointed support, use `brics actuation --device cpu --output-dir outputs/servo`.
+Its default sequence holds, lowers at 50 mm/s, stops, returns and holds again.
+`--sequence lower-limit` or `upper-limit` exercises native compliant travel limits;
+`--effort-limit-n 22` exposes actuator saturation. Use
+`brics determinism --scene actuation --destination divergent` with a new output
+folder to probe commanded continuation. The
+[actuation guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-actuation.md)
+defines the separate physical envelope and timing. The same installed-wheel and
+pinned-container workflows exercise all three scenes and probes.
 
 The default free-fall experiment starts at 1 m, with zero vertical velocity and gravity
 -9.81 m/s², and takes 40 steps of 0.01 s. Use `brics free-fall --help` to see the
@@ -280,8 +290,9 @@ checks pass on CPU and GPU, the development image builds and runs, and the
 determinism probe is exact in every verified environment. The fixed-anchor taut
 pendulum and bounded suspension transitions now supply the first supported
 suspended-load references. Same-device suspension checkpoints now have replay and
-continuation checks. Commands, wind and restore-through-contact remain separate
-gates before the full milestone is complete. Device support must be
+continuation checks. The bounded jointed servo adds verified commands and actuated
+continuation. Wind and restore-through-contact retain separate gates before the
+full milestone is complete. Device support must be
 verified for each scenario and solver; see the
 [dependency and device policy](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/architecture.md#dependencies-and-execution-devices).
 

@@ -52,3 +52,8 @@ PR 3 adds [bounded suspension checkpoints](../examples/suspension-checkpoints.md
 within the same pinned solver decision. CPU and GPU state transfers remain distinct;
 this is no new promise of backend or checkpoint portability. Actuation, wind and
 restore-through-contact retain their own validation gates.
+
+PR 4 adds a [bounded jointed velocity servo](../examples/suspension-actuation.md)
+within this decision. Its native actuator, finite support mass, Euler integration
+and non-zero commanded checkpoints have separate CPU/GPU references. The existing
+fixed-anchor paths and pins remain unchanged. Wind and contact remain separate gates.
