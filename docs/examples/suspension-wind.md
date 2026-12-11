@@ -123,6 +123,16 @@ momentum tolerance is `2e-7` N s; angular momentum `2e-8` N m s; wrench transfer
 `2e-8` N or N m. Public COM loading checks all ordinary intervals, identity quaternion
 and zero angular velocity within `1e-7`. No public off-centre-load API is added.
 
+A supplemental private diagnostic uses a 180° rotation about the XY diagonal,
+with scalar-first quaternion `(0,sqrt(0.5),sqrt(0.5),0)`. It keeps the same world COM
+but maps body Z to negative world Z, so the independently derived world +Z torque
+would reverse if interpreted in body coordinates. All 12 CPU/GPU channel/point cases
+pass the unchanged first-interval linear/angular momentum and transfer budgets.
+This resolves torque-frame ambiguity that the original Z-axis rotation alone cannot
+distinguish. Its protocol and automated diagnostic are retained locally in
+`force_frame_diagnostic.py` and `torque-frame-followup.log`; it adds no public
+off-centre feature.
+
 For rotating offset COMs, Newton converts between native body-origin linear velocity
 and COM velocity using the rotated offset. Repeated off-centre Euler integration
 therefore has a discrete kinematic conversion term; the retained diagnostic failure
@@ -439,6 +449,8 @@ The public guide and committed tests define the reproducible contract.
 The six recorded 2 ms cases per device include six-second signed constant hold,
 six-second moving gust and opposing-load cases, and four-second lower/upper limit
 references. Static diagnostics run for two seconds; sensitivity sequences for five.
+Residual entries below are rounded upwards; full-precision values remain in the raw
+metrics records.
 
 | Measured quantity | CPU | GPU |
 | --- | --- | --- |
@@ -463,8 +475,16 @@ references. Static diagnostics run for two seconds; sensitivity sequences for fi
 
 Requested and applied ±0.2 N transfer to native ±0.20000000298023224 N;
 maximum transfer error is 2.98023223e-9 N on both devices. The one-second
-+0.2 N gust has independently requested impulse 0.2 N s and native integral
-0.20000000298023282 N s. Its onset/removal brackets are `[0.498,0.500]` and
++0.2 N gust has independently requested impulse 0.2 N s. Summing the native force
+on the declared integer-step grid gives 0.20000000298023282 N s on both devices.
+CPU uses the declared native timestep; GPU stores 2 ms as
+0.0020000000949949026 s (and 1 ms as 0.0010000000474974513 s). Integrating the
+same native force with that native timestep gives 0.20000001247972266 N s on GPU,
+also within the original 2e-8 N s budget. The interval momentum references use the
+declared step grid and their separate physical precision budgets; native accumulated
+clock differences are not substituted for integration timesteps. The retained
+`native-timestep` diagnostic reads actual solver values after normal stepping.
+The onset/removal brackets are `[0.498,0.500]` and
 `[1.498,1.500]` s at 2 ms; the first post-removal interval has exactly zero wind.
 The opposing profile returns to +0.2 N at 2 s without a stale zero-force tail.
 
@@ -497,7 +517,8 @@ initialisation option. Both force signs are checked without warm-up.
 | Support speed (m/s) | 5.055e-7 | 8.456e-7 |
 
 The five sensitivity variants retain positive loading and the same native gust
-impulse. Across both devices, peak X deflection changes by at most 7.410 µm, peak
+impulse on the declared step grid. Across both devices, peak X deflection changes
+by at most 7.410 µm, peak
 X speed by 21.905 µm/s and sampled stop position by 21.782 µm. Peak tension changes
 by at most 0.466 N and peak actuator effort by 1.001 N; tension/effort integrals
 change by less than 7.51e-5 N s. These are separate physical sensitivity results,
@@ -530,28 +551,34 @@ all interval/angular/impulse references are checked through restored futures.
 Six separately recorded full reference/probe cases per device include both travel
 limits and both constant-force signs. These records expose actual destination
 histories and native force, rather than only snapshot field equality.
+Four additional actual-engine zero-step cases cover both devices and baseline
+0/+0.2 N: capture/restore returns exactly the initial cached row, all native force
+observations remain unavailable and extending the original zero budget is rejected.
 
 ### Verification commands and retained failures
 
-| Check | Outcome at this documentation increment | Retained command/result |
+| Check | Outcome | Retained command/result |
 | --- | --- | --- |
 | Final host, engine checks disabled | 585 passed, 428 explicitly skipped | `host-verified` |
 | Final host CPU | 793 passed, 220 skipped (GPU and artifact/installed-only checks) | `host-cpu-verified` |
-| Host GPU full regression, before final zero-wind probe fix | Running; not a completed pass | `host-gpu` |
-| Pinned source, CPU and GPU enabled, before final zero-wind probe fix | Running; not a completed pass | `source-container` |
+| Host GPU full regression, before final zero-wind probe fix | 791 passed, 218 explicitly skipped; corrected cases covered separately below | `host-gpu` |
+| Pinned source, CPU and GPU enabled, before final zero-wind probe fix | 997 passed, 12 installed/archive-only skips; corrected CLI/probe follow-up below | `source-container` |
 | Corrected zero-wind probe regression, CPU/GPU | 4 passed | `zero-wind-probe-green` |
 | Corrected pinned source CLI, both devices | 42 passed | `source-verified-cli` |
 | Fresh final base wheel | 568 passed, 411 intentionally disabled checks | `wheel-base-verified` |
 | Fresh final CPU wheel | 772 passed, 207 skipped (GPU and archive checks) | `wheel-cpu-verified` |
-| Fresh final GPU wheel | Running; not a completed pass | `wheel-gpu-verified` |
+| Fresh final GPU wheel | 772 passed, 207 skipped (CPU and archive checks) | `wheel-gpu-verified` |
 | Pinned final CPU wheel, inherited engine | 772 passed, 207 skipped | `container-wheel-cpu-verified` |
-| Pinned final GPU wheel, inherited engine | Running; not a completed pass | `container-wheel-gpu-verified` |
+| Pinned final GPU wheel, inherited engine | 772 passed, 207 skipped | `container-wheel-gpu-verified` |
 | Ruff lint and formatting | Passed; 90 formatted files | `lint-verified`, `format-verified` |
 | Mypy, host and isolated engine-free | Passed, 15 application modules | `mypy-verified`, `mypy-engine-free-verified` |
 | Independent installed typing | Incorrect `steps: str` rejected with `arg-type`; corrected call passes | `installed-typing-verified` |
 | Wheel/source contents and strict metadata | 3 content checks and Twine strict check passed | `archives-verified`, `metadata-verified` |
-| Source rebuild/runtime/README equivalence | Passed; only generated WHEEL/RECORD differ | `artifact-verified-build` |
-| Strict docs and rendered desktop/mobile review | Passed for contract, clocks, physics and inventory; final result-table review follows completed long runs | `docs-layout`, `docs-browser-followup` |
+| Source rebuild/runtime/README equivalence | Passed; only generated WHEEL/RECORD differ; final review matches current files | `artifact-verified-build`, `artifact-final-review` |
+| Supplemental torque-frame diagnostic, CPU/GPU | 12 passed, unchanged force/angular budgets | `torque-frame-followup` |
+| Zero-step native construction/capture/restore, CPU/GPU | 4 cases passed | `zero-episode` |
+| Native timestep/impulse precision, CPU/GPU at 1/2 ms | 4 cases passed, unchanged impulse budget | `native-timestep` |
+| Strict docs and rendered desktop/mobile review | Passed for contract, clocks, physics, inventory and final results | `docs-final`, `docs-browser-final` |
 | Development image and Compose | Build/help and configuration passed | `development-image-verified`, `compose` |
 
 A skipped opposite device is deliberately disabled, not verified by that run.
@@ -645,7 +672,7 @@ for the final rendered check.
 
 The first standalone GPU checkpoint run loaded 17 tests before later malformed-state
 and independent-history tests were added. It passed its own 64-point matrix, but the
-final full runs below own the expanded suite. A recording docstring was clarified
+final installed runs own the expanded suite. A recording docstring was clarified
 after initial host/source checks started; final wheel checks use that final source.
 The final help review corrected the jointed default step count to 2500 (pendulum
 remains 3000), so artifacts were rebuilt in `dist/suspension-wind-final` and all
