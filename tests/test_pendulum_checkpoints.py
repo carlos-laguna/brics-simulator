@@ -111,12 +111,14 @@ def test_replay_and_reused_checkpoints_preserve_entire_continuations(
         assert source.capture().sample == checkpoint.sample
         snapshots.append(checkpoint)
     assert observed == reference  # Capture and repeated reads did not change dynamics.
-    divergent = pendulum._PendulumScene(config)
-    _diverge(divergent)
-    assert divergent.sample != reference[divergent.sample.step_index]
     for checkpoint in snapshots:
         step = checkpoint.sample.step_index
         fresh = pendulum._PendulumScene(config)
+        # Re-establish a divergent engine history at every capture; a destination
+        # that already continued a restored snapshot is an ordinary advanced run.
+        divergent = pendulum._PendulumScene(config)
+        _diverge(divergent)
+        assert divergent.sample != reference[divergent.sample.step_index]
         for destination in (fresh, divergent, fresh):
             destination.restore(checkpoint)
             assert destination.sample == reference[step]
