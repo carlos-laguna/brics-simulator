@@ -376,5 +376,8 @@ def test_travel_refinement_and_limit_regularisation_remain_bounded(
 def test_maximum_episode_duration_uses_absolute_clock(simulation_device: str) -> None:
     config = ActuationConfig(device=simulation_device, time_step_s=0.001, steps=6000)
     samples = simulate_actuation(config)
-    assert samples[-1].time_s == 6 and samples[-1].tension_time_s == 5.999
+    assert (
+        samples[-1].time_s == 6
+        and samples[-1].tension_time_s == 5999 * config.time_step_s
+    )
     check_momentum(config, samples)
