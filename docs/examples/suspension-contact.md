@@ -54,7 +54,9 @@ Payload collision masks are `contype=1, conaffinity=2`; fixture masks are
 `contype=2, conaffinity=1`. Only payload/fixture pairs collide. There is no support,
 line or ground collider, no frozen rotation, planar constraint, kinematic payload,
 latch, added damping or hidden warm-up. The original spatial upper-limit tendon
-connects the two COMs. Gravity remains `(0, 0, -9.81)` m/s².
+connects the two COMs, with nominal length 1 m, zero material stiffness and
+zero unconditional tendon damping; its declared numerical regularisation remains.
+Gravity remains `(0, 0, -9.81)` m/s².
 
 The public configuration contains the original `WindConfig`/`ActuationConfig`,
 fixture X offset within ±0.12 m and floor gap 0.011–0.03 m. Initial payload angle
@@ -119,7 +121,10 @@ not empty successful contact observations.
 Equal-priority geoms combine to the maximum contact dimension/friction and weighted
 regularisation parameters. Higher priority selects that geom's parameters; negative
 `solref` uses its separate native combination rule. All public colliding geoms
-have the same settings, so no material-mixing interpretation is needed. In pinned
+have the same settings, so no material-mixing interpretation is needed. Native
+contact construction floors stored friction coefficients at `mjMINMU`/`MJ_MINMU`;
+those unused coefficients create no tangential rows or forces with dimension 1.
+In pinned
 3.12, collision candidates use margin plus gap, while active constraints use margin.
 The public values are both zero; a candidate still does not prove positive loading.
 GPU broadphase is native NXN with the five filtered payload/fixture pairs (filter
@@ -131,7 +136,7 @@ mesh or imported-asset collision paths in this model.
 The versioned source basis is Newton 1.6.1 `solver_mujoco.py` and MJCF importer,
 MuJoCo 3.12.0 `engine_forward.c`, `engine_core_constraint.c`,
 `engine_collision_driver.c`, `engine_collision_box.c` and `engine_solver.c`, and
-MuJoCo Warp 3.12.0 `forward.py`, `collision_driver.py`, `collision_convex.py`,
+MuJoCo Warp 3.12.0 `forward.py`, `collision_driver.py`, `collision_core.py`, `collision_convex.py`,
 `collision_primitive_core.py`, `constraint.py`, `solver.py`, `support.py`, `io.py`
 and `types.py`. See the versioned [MuJoCo computation reference](https://mujoco.readthedocs.io/en/3.12.0/computation/index.html),
 [model documentation](https://mujoco.readthedocs.io/en/3.12.0/modeling.html) and
@@ -237,7 +242,13 @@ velocity and angular velocity, rather than substituting post-impact velocity.
 An inclined-plane diagnostic with a rotated body independently checks native
 force APIs, world/local frame signs, off-centre torque and frictionless slip.
 
-`contacts=None` at the initial boundary means unavailable: no force stage has run.
+`contacts=None` at the initial boundary means unavailable: no ordinary episode
+interval has completed. SolverMuJoCo performs a CPU `mj_forward` during native
+construction, including before GPU model/data conversion; this initialises native
+work and does not integrate or advance time. Those construction-stage force arrays
+are not published as episode observations. The first ordinary step evaluates the
+selected contact settings and actual interval inputs. Fresh destination construction
+also precedes snapshot copying; restore itself performs no forward evaluation.
 Later `contacts=()` means available and empty. Every candidate remains in raw
 records, including zero force. Geometry closure, native candidate, active row,
 positive normal loading, tangential slip and endpoint motion are distinct fields.
@@ -350,7 +361,9 @@ The settled [2,3] s mean fixture/tendon/actuator loads are respectively
 `1.999993648 / 7.810006772 / 17.620007191 N` on CPU and
 `2.000006841 / 7.809993685 / 17.619994663 N` on GPU. Maximum static payload force
 imbalance is 4.20e-7 N / 1.27e-5 N; support imbalance 4.20e-7 N / 4.03e-4 N.
-Maximum COM moment is zero / 6.33e-9 N m. Slide-limit force is zero. Whole-episode
+Maximum COM moment is zero / 6.33e-9 N m. Slide-limit force is zero. Final seat
+penetration is 0.0230651 / 0.0230633 mm and support Z is approximately -0.01993 m,
+well inside the travel limits. Whole-episode
 mean fixture-force magnitudes for seat are 1.335807426 / 1.335813664 N, and for rim
 0.309738026 / 0.309734177 N. These means include the initial flight interval and are
 not the settled load share.
@@ -370,7 +383,10 @@ on both devices; float32 construction gives touching a small signed uncertainty.
 A 3 mm initial overlap fails the penetration guard. None of these initial states
 is a public setup option. Offsets ±0.021 m strike the rim and can later load seat
 and rim simultaneously; offset 0.019 m clears the rim. Raw intervals retain both
-surfaces, multiplicity changes and genuine removal. The 1/2 ms and 0.016/0.024 s
+surfaces and multiplicity changes. At +0.021 m both devices bracket rim unloading
+at [0.776,0.778] s and reloading at [0.778,0.780] s while the seat becomes loaded.
+These are separate pair loading events; the intervening zero-load interval is
+retained rather than merged. The 1/2 ms and 0.016/0.024 s
 contact-time sensitivity matrix passes its original outcome, dwell, impulse, force,
 penetration and bracket thresholds on both devices after fixed path/accuracy
 selection. Halving the timestep changes peak normal force by at most 0.041%,
@@ -513,11 +529,100 @@ wheel checks inherit its engines with `--no-deps`, without re-resolution. Genera
 source hashes, raw runs and test logs are under ignored `outputs/suspension-contact/`.
 They are not required to execute the package and are excluded from distributions.
 
-Final regression/distribution verification is in progress. Retained initial
-failures include an exploratory wrapper keyword error, a three-second rim rotation
-bound failure, GPU generic-convex contact gaps at 1 ms, and near-edge native
-force/acceleration residuals exceeding the predeclared momentum bound. Tests retain
-those gates; no force clipping, row omission or tolerance relaxation is used.
+The following commands identify the checks; the ignored verification records add
+start/end hashes, exact arguments, exit status and wall time. Enabled device checks
+fail for missing engines/devices; other-device skips are deliberately disabled
+checks, not passing physics evidence.
+
+```bash
+.venv/bin/python -m pytest -q
+BRICS_RUN_CPU_TESTS=1 .venv/bin/python -m pytest -q -m cpu
+BRICS_RUN_GPU_TESTS=1 .venv/bin/python -m pytest -q -m gpu
+docker compose run --rm -T --no-deps brics-isaac-lab env BRICS_RUN_CPU_TESTS=1 python -m pytest -q -m cpu
+docker compose run --rm -T --no-deps brics-isaac-lab python -m pytest -q -m gpu
+uv build --out-dir dist/suspension-contact-release
+BRICS_DIST_DIR=dist/suspension-contact-release .venv/bin/python -m pytest -q tests/test_distribution.py
+.venv/bin/python scripts/check_wheel.py --wheel dist/suspension-contact-verified/brics-0.1.0-py3-none-any.whl --device cpu
+.venv/bin/python scripts/check_wheel.py --wheel dist/suspension-contact-verified/brics-0.1.0-py3-none-any.whl --device cuda:0
+docker compose run --rm -T --no-deps --entrypoint python brics-isaac-lab scripts/check_wheel.py --wheel dist/suspension-contact-verified/brics-0.1.0-py3-none-any.whl --device cpu --inherit-engine
+docker compose run --rm -T --no-deps --entrypoint python brics-isaac-lab scripts/check_wheel.py --wheel dist/suspension-contact-verified/brics-0.1.0-py3-none-any.whl --device cuda:0 --inherit-engine
+.venv/bin/python scripts/check_wheel.py --wheel dist/suspension-contact-release/brics-0.1.0-py3-none-any.whl
+uv run --no-sync ruff check .
+uv run --no-sync ruff format --check .
+uv run --no-sync mypy
+uv run --no-sync mkdocs build --strict
+docker compose --profile isaac config --quiet
+docker compose run --build --rm -T brics-dev
+uvx --from twine==6.2.0 twine check --strict dist/suspension-contact-release/brics-0.1.0*
+```
+
+| Check | Final recorded result |
+| --- | --- |
+| Host without enabled physics | 649 passed; 504 disabled/special-environment skips |
+| Source CPU, host and pinned image separately | Each 244 passed, 907 deselected; final actual-inertia follow-up also passes |
+| Source GPU, host and pinned image separately | Each 245 passed, 906 deselected; final actual-inertia follow-up also passes |
+| Full installed CPU wheel, host and pinned image separately | Each 873 passed; 244 other-device skips |
+| Full installed GPU wheel, host and pinned image separately | Each 874 passed; 243 other-device skips |
+| Fresh base wheel, final README metadata | 633 passed; 486 disabled-physics skips |
+| Final release installed metadata/imports and actual-inertia reference | 11 passed per device/environment, one other-device skip and 14 deselected |
+| Final-runtime installed CLI/recording follow-up | 60 passed per device/environment; 14 other-device skips |
+| Selected-model contact matrix | 127 passed; later simultaneous-pair continuation 2 passed and failure-record checks 8 passed |
+| Final archive contents and external README links | 3 passed |
+| Ruff lint/format, configured mypy | Passed; 17 application modules |
+| Isolated installed typing and engine-free mypy | Passed; two deliberately wrong calls rejected with `arg-type`, corrected consumer accepted |
+| Strict documentation and rendered guide inspection | Passed; geometry, timing, results, inventory and related-guide links inspected on desktop/mobile |
+| Metadata, Compose and development image | Passed |
+
+All final runs above completed with exit status zero. Full GPU source runs took
+3256.82 s on the host and 3635.55 s in the image; full GPU wheel tests took
+2901.21 s and 3187.91 s respectively. CPU wheel tests took 448.22 s / 512.95 s.
+These are verification wall times, not simulation performance benchmarks. CPU
+replay and restore reports are independently exact; GPU replay and restore reports
+are independently exact. No cross-device equality or portability is claimed.
+
+The final actual-inertia test was added after the full suites loaded their test
+modules. It was run separately on both source devices and against fresh final
+wheel installations on both host and pinned-image devices. Later CLI help corrections
+were tested in the installed CLI/recording follow-up. Full wheel regressions use
+`dist/suspension-contact-verified/`; the final README capability correction changes
+only `METADATA` and its `RECORD` digest in `dist/suspension-contact-release/`.
+Every installed `brics/` file is byte-identical to the full-device-tested runtime
+and current checkout. Final base, typing, metadata, archive and native-inertia
+follow-ups use the release wheel. Rebuilding the final source archive produced
+an identical wheel in this measured build environment:
+
+```text
+full-device runtime wheel: 33c3d444c9b87dd097069e24d1a0bdbde4862236de9054c1a2d09b743becdc85
+final release wheel:      35b508e6091ea0e2716835dbf3eff58e183c0bc88684729116659c5eb92826b4
+final source archive:     ad66b2ad0f030d0ed6f80ccfb0f928e359a6c0d7d4f4bc7f52eb51dad1728120
+```
+
+Retained failures include the exploratory wrapper keyword error, the three-second
+rim rotation-bound failure, GPU generic-convex contact gaps at 1 ms, and near-edge
+native force/acceleration residuals exceeding the original momentum budget.
+Selecting primitives alone left two near-edge failures; the declared contact-family
+1e-12 accuracy candidate passed those existing tests before promotion. An initial
+intended-inertia assertion was corrected using the unchanged baseline, as explained
+above. Early test-harness failures (a sample-field spelling, selected-test import
+path and a fixed onset assumption) retain their corrected follow-ups. A first
+artifact-comparison helper attempted to read a ZIP directory as a file; its corrected
+file-only comparison passes. None is silently counted as successful verification.
+
+An obsolete installed GPU host run was intentionally stopped after the CLI-help
+correction. The obsolete container-wheel supervisor exited with SIGTERM while its
+container remained alive; that owned container was stopped. Both are explicitly
+interrupted, not passing runs, and replaced by the complete final-runtime checks.
+Earlier loaded tests, exploratory candidates and corrected follow-ups remain
+separate in the evidence. No force clipping, contact-row omission or physical
+acceptance relaxation was used.
+
+Retained evidence includes `PROTOCOL.md`, `audit.json`, native source hashes and
+construction inventory; `cpu-*-probe/` and `cuda-0-*-probe/` raw JSONL/CSV and separate
+replay/restore reports; `physical-residuals.json`, `sensitivity-summary.json` and
+`capture-matrix.json`; `final-verification-index.json`, command/status logs, artifact manifests and
+rendered screenshots. These ignored files are useful local evidence, not supported
+execution dependencies. The GitHub workflow was inspected but has not been run
+remotely: this work is local, unpushed and unpublished.
 
 ## PR 7 safety S0 handoff
 
