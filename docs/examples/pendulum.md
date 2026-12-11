@@ -13,7 +13,8 @@ wind, contact and safety S0. PR 3 adds
 [same-device in-memory checkpoints and a recorded replay/restore probe](suspension-checkpoints.md).
 PR 4 adds a separate [jointed velocity servo](suspension-actuation.md), preserving
 these fixed-anchor contracts. PR 5 adds a separate [prescribed COM wind family](suspension-wind.md).
-Contact remains a later gate; the full suspended-load roadmap row is not complete.
+PR 6 adds a separate [receiving-tray contact family](suspension-contact.md). These
+extensions do not widen the fixed-anchor contract or establish safety S0.
 
 ## Python interface and operating envelope
 

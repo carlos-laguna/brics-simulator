@@ -9,10 +9,10 @@
 |---|---|---|
 | Development environment | Importable package and kit-less Isaac Lab GPU setup | Package import and Newton GPU stepping verified |
 | Free-fall reference example | Small Python API, installed CLI, CSV/JSON records and the `brics determinism` probe | Complete: native and pinned-container checks pass on CPU and GPU, the development image builds and runs, and the probe is exact in every verified environment |
-| Suspended-load reference scene | Documented payload, suspension and commands | Equilibrium and swing reference cases; explicit units and frames; determinism probe passed (see [validation](validation.md#determinism-and-state-restoration)) |
+| Suspended-load reference scene | Documented payload, suspension and commands | Complete for the bounded reference: equilibrium, swing, commands, explicit units/frames and same-environment replay/restoration (see [validation](validation.md#determinism-and-state-restoration)) |
 | Construction asset and camera reference scene | One inspected rig or crane asset, component and receiving fixture, with photorealistic camera observations | Asset dimensions and transforms checked; known camera projections and image/state timing verified; rendering preserves reference dynamics within stated tolerances |
 | Reference perception pipeline | An example estimator consuming camera observations through a documented interface | Errors measured against separate ground truth across declared poses, lighting and occlusion cases; failed estimates recorded |
-| Disturbance and contact cases | Prescribed wind, landing and fixture interaction | Correct forces/moments, contact records and numerical sensitivity studies |
+| Disturbance and contact cases | Prescribed wind, landing and fixture interaction | Complete for prescribed COM wind and the bounded frictionless tray: independent forces/moments, contact records and numerical sensitivity studies |
 | Reusable placement scenario | Configurable placement task with observation and metric contracts | Documented assumptions, reset behaviour and successful/unsuccessful reference cases |
 | Safety margins and events | Hazard entities with margin channels and event records for the placement task ([safety framework](safety.md), phase S0) | Reference cases with known margins and events pass; contact-metric sensitivity recorded; failing episodes retained and labelled |
 | Perception-driven placement | A controller using image-derived estimates in the verified placement scenario | Successful and unsuccessful runs under declared sensing variations; comparison with an explicitly identified ground-truth reference controller; observation access checked |
@@ -36,10 +36,26 @@ including transitions and divergent destinations. The separate
 limits and commanded replay/restoration. [Prescribed COM wind loading](examples/suspension-wind.md)
 adds constant-load and deterministic-gust force, moment, impulse, sensitivity and
 same-device disturbed continuation references. This completes only the bounded
-prescribed-load portion of the disturbance/contact row. Receiving-fixture interaction,
-clean seating, rim strikes and restore-through-contact remain the PR 6 gate. The
-full suspended-load row, disturbance/contact row, placement and safety milestones
-are not complete.
+prescribed-load portion of the disturbance/contact row. The
+[PR 6 receiving-tray slice](examples/suspension-contact.md) adds one explicit box
+proxy, bounded load-sharing seating and rim response, force/moment/impulse records,
+sensitivity checks and continuation through contact. Assess each milestone against
+its own completion criteria:
+
+- Suspended-load reference: its documented completion criteria are met by the bounded
+  fixed-anchor, servo, wind and contact equilibrium, swing, command and continuation evidence;
+  they do not generalise to arbitrary loads, rig mechanisms or slack actuated contact.
+- Disturbance/contact: its force/moment, record and sensitivity criteria are met
+  for the prescribed-load and one frictionless tray family. Calibrated impact and
+  general fixture interaction remain outside this completed bounded reference.
+- Construction asset/camera: procedural collision boxes are not an inspected crane
+  asset or camera reference; this milestone remains open.
+- Perception: no estimator or image observations are added; this milestone remains open.
+- Reusable placement: deterministic reference profiles and task outcomes are useful
+  prerequisites, not the full configurable placement/observation contract; remains open.
+- Safety S0: landing-point observations and contact events are prerequisites only;
+  zones, margins, exposure, thresholds and hazard references remain PR 7 work.
+- Perception-driven placement and optional integrations remain open.
 
 The first application guides priorities. New users and evidence can change
 their order. After packaging, camera and estimator investigations can accompany

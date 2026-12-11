@@ -446,7 +446,8 @@ class _ActuationScene:
         solref = " ".join(map(str, _SOLREF))
         solimp = " ".join(map(str, _SOLIMP))
         feed_forward = 9.81 * (_SUPPORT_MASS_KG + _PAYLOAD_MASS_KG)
-        builder.add_mjcf(f'''
+        builder.add_mjcf(
+            self._model_xml(f'''
         <mujoco model="brics_actuation"><option gravity="0 0 -9.81"/>
           <worldbody>
             <body name="anchor">
@@ -472,6 +473,7 @@ class _ActuationScene:
             ctrlrange="{-_SPEED_LIMIT_M_S} {_SPEED_LIMIT_M_S}" forcelimited="true"
             forcerange="{-config.effort_limit_n} {config.effort_limit_n}"/></actuator>
         </mujoco>''')
+        )
         model = builder.finalize(device=config.device)
         solver = newton.solvers.SolverMuJoCo(
             model,
@@ -480,7 +482,7 @@ class _ActuationScene:
             solver="newton",
             iterations=100,
             tolerance=1e-8,
-            disable_contacts=True,
+            **self._collision_options(),
             update_data_interval=1,
         )
         self.config, self.model, self.solver = config, model, solver
@@ -538,6 +540,14 @@ class _ActuationScene:
         newton.eval_fk(model, self.current.joint_q, self.current.joint_qd, self.current)
         solver.mj_model.opt.timestep = config.time_step_s
         self.sample = self._sample(0)
+
+    def _model_xml(self, xml: str) -> str:
+        """Keep the original model; the contact family adds its declared geometry."""
+        return xml
+
+    def _collision_options(self) -> dict[str, Any]:
+        """Keep contact disabled in the original actuation and wind families."""
+        return {"disable_contacts": True}
 
     def _control_arrays(self) -> tuple[Any, ...]:
         return (

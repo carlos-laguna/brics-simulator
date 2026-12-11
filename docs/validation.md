@@ -207,8 +207,9 @@ checkpoint continuation is verified separately in the [PR 3 guide](examples/susp
 Use `brics determinism --scene pendulum` for exact numerical replay/restoration,
 including absolute endpoint/force clocks, availability, labels and transition
 brackets. Fresh and deliberately divergent destinations, repeated reuse and restored
-impulse references exercise the actual engine. Contact restoration remains the
-separate PR 6 gate; batch invariance starts only when batched execution exists.
+impulse references exercise the actual engine. The separate
+[PR 6 guide](examples/suspension-contact.md) covers continuation through its bounded
+box/tray contacts; batch invariance starts only when batched execution exists.
 Bitwise identity, exact numerical equality and tolerance agreement are distinct
 claims. The current suspension probe requires exact numerical equality; its
 physical-reference tolerances are not restoration tolerances.
@@ -257,6 +258,22 @@ budgets are separate from exact numerical replay/restoration comparisons.
 The extended inventory and complete remaining-episode checks cover fresh,
 force-divergent, command-divergent and reused destinations. They do not establish
 contact restoration, safety S0, batching, persistence or portability.
+
+## Bounded receiving-fixture references (PR 6)
+
+The [contact guide](examples/suspension-contact.md) adds native box/tray construction,
+normal/rotated/off-centre/simultaneous force diagnostics, load-sharing equilibrium,
+interval linear/angular momentum and integrated impulse. Tests exercise both actual
+engine paths. They retain initial-touch/overlap, near-rim, sensitivity and failed
+candidate evidence. Friction is excluded by the declared dimension-1 model, not
+removed after a continuation failure.
+
+Replay/restore compares complete remaining contact and event histories exactly on
+each device, including fresh, divergent and reused destinations. Physical tolerances
+are not restoration tolerances. Initial force unavailability, zero-contact intervals,
+short separations and open final events remain observable. Geometry alone is not a
+contact-force reference. The original PR 0–5 checks and historical verification
+records retain their original scope. PR 6 is not safety S0 or a calibrated impact model.
 
 ## Gates for supported scenarios
 

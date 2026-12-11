@@ -17,7 +17,9 @@ of Cambridge.
 > [actuation guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-actuation.md).
 > The [wind guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-wind.md)
 > adds bounded prescribed payload-COM loads, one deterministic gust and disturbed
-> continuation. Contact, restore-through-contact and safety S0 remain later work.
+> continuation. The [contact guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-contact.md)
+> adds one bounded receiving tray, load-sharing seating, rim strikes and contact
+> continuation. Safety S0 and reusable placement remain later work.
 
 ## Vision
 
@@ -294,6 +296,25 @@ For host setup, see the [NVIDIA Container Toolkit guide](https://docs.nvidia.com
 For image contents and terms, see [NVIDIA's container setup](https://docs.nvidia.com/isaaclab/3.0/isaac-lab/installation)
 and the [Isaac Sim licence FAQ](https://docs.isaacsim.omniverse.nvidia.com/6.2.0/common/license-faq.html).
 
+## Receiving-fixture contact
+
+The optional engine extra also runs a freely rotating box collision proxy against
+one shallow receiving tray. The unchanged servo permits a **partial load-sharing
+seat**: the default approach leaves about 7.81 N in the tendon and 2 N on the tray.
+The rim reference is a valid unsuccessful attempt. No new dependencies are needed.
+
+```bash
+uv run --no-sync brics contact --reference seat --device cpu --output-dir outputs/contact-seat
+uv run --no-sync brics contact --reference rim --device cuda:0 --output-dir outputs/contact-rim
+uv run --no-sync brics determinism --scene contact --reference release --snapshot-step 1100 --destination divergent --device cuda:0 --output-dir outputs/contact-release-probe
+```
+
+Records include physics-rate JSONL with every raw contact interval, endpoint CSV,
+actual construction, stage clocks, event/dwell history and separate replay/restore
+reports. The [contact guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-contact.md)
+defines geometry, frictionless regularisation, numerical limits, failed candidates
+and the PR 7 handoff. Passing these examples is not safety S0 or calibrated impact.
+
 ## Documentation and next steps
 
 - [Documentation overview](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/index.md)
@@ -311,8 +332,10 @@ pendulum and bounded suspension transitions now supply the first supported
 suspended-load references. Same-device suspension checkpoints now have replay and
 continuation checks. The bounded jointed servo adds verified commands and actuated
 continuation. Prescribed constant COM loading and one deterministic gust now have
-force, impulse and disturbed continuation references. Restore-through-contact remains
-a separate gate before the full milestone is complete. Device support must be
+force, impulse and disturbed continuation references. The bounded receiving-tray
+contact slice adds load-sharing seating, rim response and contact continuation;
+its [contract and verification](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-contact.md)
+remain distinct from complete load transfer, reusable placement and safety S0. Device support must be
 verified for each scenario and solver; see the
 [dependency and device policy](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/architecture.md#dependencies-and-execution-devices).
 

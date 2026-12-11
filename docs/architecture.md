@@ -308,7 +308,9 @@ Wind checkpoints bind the original force/command schedules and budget, capture
 cached observations and non-zero native integration inputs, and reconstruct the
 next gust value from the absolute boundary. Current/following force workspace is
 cleared before next use; restored cached observations are not cleared or reapplied.
-Persistent or portable checkpoints and contact restoration remain unverified.
+Persistent or portable checkpoints remain unverified. The separate
+[receiving-tray family](examples/suspension-contact.md) extends same-environment
+continuation to its bounded native contact contract.
 
 ## Cameras and rendering
 
@@ -390,3 +392,16 @@ dot -Tsvg docs/assets/architecture-timing.dot -o docs/assets/architecture-timing
 
 Inspect the images and commit source and SVG together. Building or reading the
 site does not require Graphviz.
+
+
+### Receiving-tray contact ownership
+
+`_ContactScene` extends the existing wind/servo scene at two narrow construction
+hooks and at completed-boundary observation. It does not duplicate stepping or
+introduce a controller/backend registry. Geometry, native collision selection,
+force-row decoding, capacity checks and checkpoints remain scene-owned. Plain
+`ContactConfig`, `ContactSample`, `ContactEvent` and `ContactCheckpoint` separate
+application records from native handles. JSONL preserves variable contact counts
+and unavailable-versus-empty semantics; endpoint CSV remains compatible with the
+wind fields. The [contact guide](examples/suspension-contact.md) defines the fixed
+law, separate contact envelope, timing, history and safety limitations.
