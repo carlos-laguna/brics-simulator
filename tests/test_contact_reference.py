@@ -321,3 +321,54 @@ def test_rotated_contact_frame_offcentre_moment_and_frictionless_slip(
     assert 0.004 * dv[3:] == pytest.approx(torque * 0.002, abs=2e-7, rel=0)
     assert dv[4] > 0.001
     assert following.body_qd.numpy()[body, 1] == pytest.approx(0.02, abs=1e-8)
+
+
+def test_actual_native_com_inertia_and_world_angular_momentum(
+    simulation_device: str,
+) -> None:
+    """Use measured principal inertia and its frame, including Euler rotation."""
+    from typing import Any
+
+    import numpy as np
+
+    def rotation(quaternion: Any) -> Any:
+        q = np.asarray(quaternion, dtype=float)
+        w, x, y, z = q / np.linalg.norm(q)
+        return np.array(
+            [
+                [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+            ]
+        )
+
+    config = contact_reference("rim", device=simulation_device)
+    scene = _ContactScene(config)
+    m, body = scene.solver.mj_model, scene.native_payload_id
+    inertia_rotation = rotation(m.body_iquat[body])
+    body_inertia = inertia_rotation @ np.diag(m.body_inertia[body]) @ inertia_rotation.T
+    assert np.linalg.eigvalsh(body_inertia) == pytest.approx(
+        m.body_inertia[body], abs=2e-9
+    )
+    rows = scene.advance_contact(config.wind.actuation.steps)
+    errors = []
+    for a, b in pairwise(rows):
+        momentum = []
+        for row in (a, b):
+            state = row.wind.actuation
+            r = rotation(state.rotation_world_wxyz)
+            momentum.append(r @ body_inertia @ r.T @ state.angular_velocity_world_rad_s)
+        torque = np.asarray(b.wind.native_wind_torque_world_n_m)
+        for point in b.contacts:
+            torque = (
+                torque
+                + np.cross(
+                    np.asarray(point.point_world_m) - point.payload_com_world_m,
+                    point.force_on_payload_world_n,
+                )
+                + point.moment_on_payload_world_n_m
+            )
+        error = momentum[1] - momentum[0] - torque * config.wind.actuation.time_step_s
+        assert error == pytest.approx(np.zeros(3), abs=2e-7, rel=0)
+        errors.append(error)
+    assert np.sum(errors, axis=0) == pytest.approx(np.zeros(3), abs=2e-6, rel=0)
