@@ -2,11 +2,14 @@
 
 import argparse
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from brics.actuation_probe import ActuationProbeConfig
+from brics.contact_probe import ContactProbeConfig
 from brics.determinism import DeterminismProbeConfig
 from brics.examples.actuation import ActuationConfig, VelocityCommand
+from brics.examples.contact import contact_reference
 from brics.examples.free_fall import FreeFallConfig, SimulationError
 from brics.examples.pendulum import PendulumConfig
 from brics.examples.wind import RectangularGust, WindConfig
@@ -14,6 +17,8 @@ from brics.pendulum_probe import PendulumProbeConfig
 from brics.recording import (
     record_actuation,
     record_actuation_probe,
+    record_contact,
+    record_contact_probe,
     record_determinism_probe,
     record_free_fall,
     record_pendulum,
@@ -78,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     probe_defaults = DeterminismProbeConfig()
     determinism.add_argument(
         "--scene",
-        choices=("free-fall", "pendulum", "actuation", "wind"),
+        choices=("free-fall", "pendulum", "actuation", "wind", "contact"),
         default="free-fall",
     )
     determinism.add_argument(
@@ -191,7 +196,20 @@ def main(argv: list[str] | None = None) -> int:
     wind.add_argument("--steps", type=int)
     wind.add_argument("--device", default="cuda:0")
     wind.add_argument("--output-dir", type=Path, required=True)
-    for selected in (wind, determinism):
+    contact = commands.add_parser(
+        "contact", help="Record a bounded receiving-tray reference"
+    )
+    contact.add_argument("--time-step-s", type=float)
+    contact.add_argument("--steps", type=int)
+    contact.add_argument("--device", default="cuda:0")
+    contact.add_argument("--output-dir", type=Path, required=True)
+    for selected in (contact, determinism):
+        selected.add_argument(
+            "--reference",
+            choices=("seat", "rim", "release"),
+            help="Contact reference (default seat); no hidden warm-up",
+        )
+    for selected in (wind, determinism, contact):
         selected.add_argument(
             "--force-x-world-n",
             type=float,
@@ -225,6 +243,8 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     args = parser.parse_args(argv)
+    if args.command == "contact":
+        return _run_contact(contact, args, probe=False)
     if args.command == "wind":
         return _run_wind(wind, args, probe=False)
     if args.command == "actuation":
@@ -259,6 +279,10 @@ def _run_free_fall(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
 
 
 def _run_determinism(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    if args.scene == "contact":
+        return _run_contact(parser, args, probe=True)
+    if args.reference is not None:
+        parser.error("--reference requires --scene contact")
     if args.scene == "wind":
         return _run_wind(parser, args, probe=True)
     if any(
@@ -530,4 +554,79 @@ def _run_wind(
         print(f"brics: error: {error}", file=sys.stderr)
         return 1
     print(f"Saved wind {'probe' if probe else 'run'} record to {args.output_dir}")
+    return 0
+
+
+def _run_contact(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, *, probe: bool
+) -> int:
+    if probe:
+        if args.tolerance != 0:
+            parser.error(
+                "Contact comparisons require exact equality: --tolerance must be zero"
+            )
+        if any(
+            getattr(args, n) is not None
+            for n in (
+                "mass_kg",
+                "nominal_length_m",
+                "gravity_z_m_s2",
+                "initial_extension_m",
+                "initial_radial_velocity_m_s",
+                "initial_angle_rad",
+                "sequence",
+                "effort_limit_n",
+            )
+        ):
+            parser.error(
+                "Contact CLI uses fixed geometry and declared reference servo profiles"
+            )
+    try:
+        scene = contact_reference(
+            args.reference or "seat",
+            device=args.device,
+            time_step_s=0.002 if args.time_step_s is None else args.time_step_s,
+            steps=args.steps,
+        )
+        values = (
+            args.gust_start_step,
+            args.gust_duration_steps,
+            args.gust_increment_x_world_n,
+        )
+        if any(v is not None for v in values) and any(v is None for v in values):
+            raise ValueError("Supply gust start, duration and increment together")
+        gust = RectangularGust(*values) if all(v is not None for v in values) else None
+        scene = replace(
+            scene,
+            wind=WindConfig(
+                scene.wind.actuation,
+                0.0 if args.force_x_world_n is None else args.force_x_world_n,
+                gust,
+            ),
+        )
+        if probe:
+            config = ContactProbeConfig(
+                scene,
+                scene.wind.actuation.steps // 2
+                if args.snapshot_step is None
+                else args.snapshot_step,
+                args.destination,
+            )
+    except (TypeError, ValueError) as error:
+        parser.error(str(error))
+    try:
+        if probe:
+            report = record_contact_probe(config, args.output_dir)
+            if not report.passed:
+                print(
+                    f"brics: contact probe differed. See {args.output_dir / 'probe.json'}.",
+                    file=sys.stderr,
+                )
+                return 1
+        else:
+            record_contact(scene, args.output_dir)
+    except (SimulationError, OSError, ValueError) as error:
+        print(f"brics: error: {error}", file=sys.stderr)
+        return 1
+    print(f"Saved contact {'probe' if probe else 'run'} record to {args.output_dir}")
     return 0

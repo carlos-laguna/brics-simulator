@@ -18,6 +18,11 @@ from brics.actuation_probe import (
     ActuationProbeReport,
     run_actuation_probe,
 )
+from brics.contact_probe import (
+    ContactProbeConfig,
+    ContactProbeReport,
+    run_contact_probe,
+)
 from brics.determinism import (
     DeterminismProbeConfig,
     DeterminismProbeReport,
@@ -31,6 +36,8 @@ from brics.examples.actuation import (
 from brics.examples.actuation import (
     backend_description as actuation_backend_description,
 )
+from brics.examples.contact import ContactConfig, ContactSample, _recorded_contact
+from brics.examples.contact import backend_description as contact_backend_description
 from brics.examples.free_fall import (
     FreeFallConfig,
     backend_description,
@@ -726,4 +733,124 @@ def record_wind_probe(
         return report
     except Exception as error:
         _record_failure(record, record_path, error, result_key="results")
+        raise
+
+
+def _write_contact_trajectory(
+    output_dir: Path, name: str, samples: Sequence[ContactSample]
+) -> dict[str, Any]:
+    """Write every endpoint and raw variable-length force interval without flattening."""
+    from brics.examples.contact import _check_finite
+
+    path = output_dir / f"{name}.jsonl"
+    with path.open("x", encoding="utf-8") as stream:
+        for sample in samples:
+            row = asdict(sample)
+            _check_finite(row)
+            stream.write(json.dumps(row, allow_nan=False, sort_keys=True) + "\n")
+    return {
+        "path": path.name,
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "sample_count": len(samples),
+        "format": "one complete ContactSample per line; null unavailable, [] available empty",
+        "endpoint_csv": _write_jointed_trajectory(
+            output_dir, name, [s.wind for s in samples]
+        ),
+        "final_outcome": samples[-1].outcome,
+    }
+
+
+def record_contact(config: ContactConfig, output_dir: Path) -> None:
+    """Record complete box/tray configuration, native construction and raw intervals.
+
+    Args:
+        config: Immutable original contact, servo and wind inputs.
+        output_dir: New directory for run.json, trajectory.jsonl and endpoint CSV.
+
+    Raises:
+        TypeError: For invalid configuration before output or engine side effects.
+        OSError: For an existing directory or output failure.
+        Exception: Original execution error, retained in the failed record.
+
+    A valid rim strike completes with an unsuccessful task outcome. Interrupted
+    running records are incomplete; no partial trajectory is advertised as complete.
+    """
+    backend = contact_backend_description(config)
+    record = _new_record("contact", asdict(config), backend)
+    _create_output_dir(output_dir)
+    path = output_dir / "run.json"
+    _write_record(path, record)
+    try:
+        samples, construction = _recorded_contact(config)
+        record["construction"] = construction
+        record["environment"]["device"] = _device_details(config.wind.actuation.device)
+        record["trajectory"] = _write_contact_trajectory(
+            output_dir, "trajectory", samples
+        )
+        record["status"] = "completed"
+        record["finished_at_utc"] = _timestamp()
+        _write_record(path, record)
+    except Exception as error:
+        _record_failure(record, path, error, result_key="trajectory")
+        raise
+
+
+def record_contact_probe(
+    config: ContactProbeConfig, output_dir: Path
+) -> ContactProbeReport:
+    """Record separate replay/restore reports and all three complete trajectories.
+
+    Args:
+        config: Original episode, capture boundary and destination history choice.
+        output_dir: New directory; existing outputs are never overwritten.
+
+    Returns:
+        Plain comparison report. A mismatch completes with passed=False; execution
+        and non-finite data fail with the original exception. JSONL retains zero
+        contacts, availability, stage times, open events and the captured row once.
+    """
+    if not isinstance(config, ContactProbeConfig):
+        raise TypeError("config must be a ContactProbeConfig")
+    record = _new_record(
+        "contact-determinism", asdict(config), contact_backend_description(config.scene)
+    )
+    record["probe"] = {
+        "checks": ["replay", "restore"],
+        "comparison": "exact same-environment numerical equality of every nested field; no bitwise or portability claim",
+        "capture_step": config.snapshot_step,
+        "continuation_steps": config.scene.wind.actuation.steps - config.snapshot_step,
+        "timing": "absolute endpoint and preceding force-stage clocks; captured interval counted once",
+    }
+    _create_output_dir(output_dir)
+    path = output_dir / "probe.json"
+    _write_record(path, record)
+    try:
+        report = run_contact_probe(config)
+        record["environment"]["device"] = _device_details(
+            config.scene.wind.actuation.device
+        )
+        record["checkpoint"] = report.checkpoint
+        record["construction"] = report.checkpoint["construction"]
+        record["trajectories"] = {
+            name: _write_contact_trajectory(output_dir, name, samples)
+            for name, samples in (
+                ("reference", report.reference_samples),
+                ("replay", report.replay_samples),
+                ("restored", report.restored_samples),
+            )
+        }
+        record["results"] = {
+            "passed": report.passed,
+            "replay": {**asdict(report.replay), "identical": report.replay.identical},
+            "restore": {
+                **asdict(report.restore),
+                "identical": report.restore.identical,
+            },
+        }
+        record["status"] = "completed"
+        record["finished_at_utc"] = _timestamp()
+        _write_record(path, record)
+        return report
+    except Exception as error:
+        _record_failure(record, path, error, result_key="results")
         raise
