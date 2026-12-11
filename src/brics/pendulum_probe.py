@@ -151,6 +151,7 @@ def compare_pendulum_trajectories(
         equality; this does not inspect binary representations or hidden state.
 
     Raises:
+        TypeError: For a malformed sample step index.
         ValueError: For empty/differently sized inputs or non-finite quantities
             or differences on either side, including later samples.
     """
@@ -162,6 +163,10 @@ def compare_pendulum_trajectories(
         raise ValueError("Trajectory comparison needs at least one sample")
     for side, samples in (("reference", reference), ("candidate", candidate)):
         for index, sample in enumerate(samples):
+            if isinstance(sample.step_index, bool) or not isinstance(
+                sample.step_index, int
+            ):
+                raise TypeError(f"Invalid {side} sample {index}: step_index")
             for name in _NUMERIC_FIELDS:
                 value = getattr(sample, name)
                 values = value if isinstance(value, tuple) else (value,)

@@ -15,6 +15,7 @@ import brics
 import brics.cli
 import brics.examples.free_fall
 import brics.examples.pendulum
+import brics.pendulum_probe
 import brics.recording
 
 pytestmark = pytest.mark.skipif(
@@ -29,6 +30,7 @@ def test_modules_are_loaded_from_installed_wheel() -> None:
         brics.cli,
         brics.examples.free_fall,
         brics.examples.pendulum,
+        brics.pendulum_probe,
         brics.recording,
     ):
         assert Path(module.__file__).resolve().is_relative_to(installed)

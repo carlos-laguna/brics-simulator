@@ -141,3 +141,11 @@ def test_empty_and_unaligned_counts_are_rejected() -> None:
         compare_pendulum_trajectories([], [])
     with pytest.raises(ValueError, match="counts differ"):
         compare_pendulum_trajectories(_samples(), _samples()[:-1])
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), True])
+def test_invalid_step_indices_cannot_masquerade_as_equal_samples(value: Any) -> None:
+    samples = _samples()
+    samples[1] = replace(samples[1], step_index=value)
+    with pytest.raises(TypeError, match="step_index"):
+        compare_pendulum_trajectories(samples, samples)

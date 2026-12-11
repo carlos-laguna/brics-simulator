@@ -123,6 +123,7 @@ def test_replay_and_reused_checkpoints_preserve_entire_continuations(
             continuation = destination.advance(config.steps - step)
             comparison = compare_pendulum_trajectories(reference[step:], continuation)
             assert comparison.identical, comparison
+            assert destination.previous_native_time == source.previous_native_time
             _check_momentum(config, continuation)
         # Earlier destinations and the completed source cannot mutate this snapshot.
         assert checkpoint.sample == reference[step]
@@ -182,3 +183,139 @@ def test_step_zero_capture_preserves_unavailable_force(simulation_device: str) -
     assert checkpoint.sample.tension_time_s is None
     assert checkpoint.sample.loading_state is None
     assert pendulum.continue_pendulum(checkpoint) == simulate_pendulum(config)
+
+
+def test_restoration_replaces_stale_controls_and_rebuilds_native_work(
+    simulation_device: str,
+) -> None:
+    config = PendulumConfig(device=simulation_device, steps=40)
+    source = pendulum._PendulumScene(config)
+    source.advance(1)
+    checkpoint = source.capture()
+    expected = source.advance(39)
+    destination = pendulum._PendulumScene(config)
+    _diverge(destination)
+    destination.control.joint_f.fill_(0.1)
+    destination.current.body_f.fill_(0.1)
+    destination.following.joint_q.fill_(0.5)
+    if simulation_device == "cpu":
+        destination.solver.mj_data.qacc[:] = 100
+        destination.solver.mj_data.efc_force[:] = 100
+    else:
+        destination.solver.mjw_data.qacc.fill_(100)
+        destination.solver.mjw_data.efc.force.fill_(100)
+    destination.restore(checkpoint)
+    assert destination.sample == checkpoint.sample
+    assert destination.advance(39) == expected
+
+
+def test_missing_warm_start_changes_real_continuation(simulation_device: str) -> None:
+    config = PendulumConfig(device=simulation_device, steps=40)
+    checkpoint = pendulum.capture_pendulum(config, 1)
+    reference = pendulum.continue_pendulum(checkpoint)
+    destination = pendulum._PendulumScene(config)
+    destination.restore(checkpoint)
+    if simulation_device == "cpu":
+        destination.solver.mj_data.qacc_warmstart[:] = 100
+    else:
+        destination.solver.mjw_data.qacc_warmstart.fill_(100)
+    assert not compare_pendulum_trajectories(
+        reference, destination.advance(39)
+    ).identical
+
+
+def test_changed_native_model_is_incompatible_without_poisoning_destination(
+    simulation_device: str,
+) -> None:
+    config = PendulumConfig(device=simulation_device, steps=4)
+    checkpoint = pendulum.capture_pendulum(config, 1)
+    destination = pendulum._PendulumScene(config)
+    destination.solver.mj_model.opt.iterations = 99
+    with pytest.raises(ValueError, match="Incompatible"):
+        destination.restore(checkpoint)
+    destination.solver.mj_model.opt.iterations = 100
+    assert destination.advance(4) == simulate_pendulum(config)
+
+
+def test_checkpoint_refuses_persistence(simulation_device: str) -> None:
+    import pickle
+
+    checkpoint = pendulum.capture_pendulum(
+        PendulumConfig(device=simulation_device, steps=0), 0
+    )
+    with pytest.raises(TypeError, match="in-memory"):
+        pickle.dumps(checkpoint)
+
+
+def test_native_restore_failure_preserves_error_and_invalidates_destination(
+    simulation_device: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import mujoco
+    import mujoco_warp
+
+    config = PendulumConfig(device=simulation_device, steps=4)
+    checkpoint = pendulum.capture_pendulum(config, 1)
+    destination = pendulum._PendulumScene(config)
+    module, name = (
+        (mujoco, "mj_setState")
+        if simulation_device == "cpu"
+        else (mujoco_warp, "set_state")
+    )
+    original = getattr(module, name)
+    failure = RuntimeError("native write failed")
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        original(*args, **kwargs)
+        raise failure
+
+    with monkeypatch.context() as patch:
+        patch.setattr(module, name, fail)
+        with pytest.raises(RuntimeError) as caught:
+            destination.restore(checkpoint)
+    assert caught.value is failure
+    with pytest.raises(pendulum.SimulationError, match="unusable"):
+        destination.advance(1)
+    assert pendulum.continue_pendulum(checkpoint) == simulate_pendulum(config)[1:]
+
+
+def test_non_finite_hidden_native_state_fails_capture(simulation_device: str) -> None:
+    scene = pendulum._PendulumScene(PendulumConfig(device=simulation_device, steps=4))
+    scene.advance(1)
+    if simulation_device == "cpu":
+        scene.solver.mj_data.qacc_warmstart[:] = float("nan")
+    else:
+        scene.solver.mjw_data.qacc_warmstart.fill_(float("nan"))
+    with pytest.raises(pendulum.SimulationError, match="Non-finite.*checkpoint"):
+        scene.capture()
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {
+            "mass_kg": 0.5,
+            "initial_angle_rad": -0.05,
+            "initial_extension_m": -0.01,
+            "initial_radial_velocity_m_s": -0.08,
+        },
+        {
+            "mass_kg": 2.0,
+            "initial_angle_rad": 0.05,
+            "initial_extension_m": 0.0004,
+            "initial_radial_velocity_m_s": -0.08,
+        },
+    ],
+)
+def test_fine_step_mass_and_angle_corners_preserve_transition_continuation(
+    simulation_device: str,
+    changes: dict[str, float],
+) -> None:
+    config = PendulumConfig(
+        device=simulation_device, time_step_s=0.00025, steps=800, **changes
+    )
+    reference = simulate_pendulum(config)
+    checkpoint = pendulum.capture_pendulum(config, 1)
+    restored = pendulum.continue_pendulum(checkpoint)
+    assert restored == reference[1:]
+    _check_momentum(config, restored)
