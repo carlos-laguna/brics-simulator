@@ -4,12 +4,22 @@ Wind here is a force approximation in newtons, not air velocity or calibrated
 aerodynamics. The actuated scene remains the sole owner of native stepping.
 """
 
-from dataclasses import asdict, dataclass, field
+import hashlib
+import json
+from dataclasses import asdict, dataclass, field, fields, replace
 from math import isfinite
 from typing import Any
 
 from brics._validation import _real_float
-from brics.examples.actuation import ActuationConfig, ActuationSample, _ActuationScene
+from brics.examples.actuation import (
+    ActuationCheckpoint,
+    ActuationConfig,
+    ActuationSample,
+    _ActuationScene,
+)
+from brics.examples.actuation import (
+    _validate_checkpoint as _validate_servo_checkpoint,
+)
 from brics.examples.actuation import backend_description as _actuation_description
 from brics.examples.free_fall import SimulationError
 from brics.examples.pendulum import _validate_steps
@@ -145,6 +155,143 @@ class WindSample:
     native_wind_time_s: float | None = None
     application_point_time_s: float | None = None
     wind_phase: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WindCheckpoint:
+    """Opaque copied checkpoint for same-process/device disturbed continuation.
+
+    Native integration inputs/warm starts, Newton reduced inputs and servo memory
+    are captured by the original scene. This wrapper binds the immutable force
+    profile and cached wind observation. Current/following body forces are cleared
+    or overwritten before next use, and the stateless gust derives from the absolute
+    interval index. No native handles or persistent representation are exposed.
+
+    Attributes:
+        config: Original physical, command and wind profiles and episode budget.
+        sample: Cached boundary observation, including the already completed force
+            interval. Reading it does not apply the next wind or evaluate forward.
+    """
+
+    _config: WindConfig = field(repr=False)
+    _servo: ActuationCheckpoint = field(repr=False)
+    _sample: WindSample = field(repr=False)
+    _revision: int = field(repr=False)
+    _digest: str = field(repr=False)
+
+    @property
+    def config(self) -> WindConfig:
+        """Return the unchanged original configuration and remaining-budget basis."""
+        return self._config
+
+    @property
+    def sample(self) -> WindSample:
+        """Return the immutable cached boundary without native evaluation."""
+        return self._sample
+
+    def __reduce__(self) -> Any:
+        raise TypeError(
+            "Wind checkpoints are in-memory only; persistence is unsupported"
+        )
+
+
+def _wind_digest(checkpoint: WindCheckpoint) -> str:
+    return hashlib.sha256(
+        repr(
+            (
+                checkpoint._revision,
+                checkpoint.config,
+                checkpoint._servo._digest,
+                checkpoint.sample,
+            )
+        ).encode()
+    ).hexdigest()
+
+
+def _validate_wind_sample(sample: WindSample) -> None:
+    for item in fields(WindSample):
+        if item.name in ("actuation", "wind_phase"):
+            continue
+        value = getattr(sample, item.name)
+        values = value if isinstance(value, tuple) else (value,)
+        if any(v is not None and not isfinite(v) for v in values):
+            raise ValueError(f"Non-finite wind checkpoint observation: {item.name}")
+
+
+def _validate_wind_checkpoint(checkpoint: WindCheckpoint) -> None:
+    if not isinstance(checkpoint, WindCheckpoint):
+        raise TypeError("checkpoint must be a WindCheckpoint")
+    if (
+        checkpoint._revision != 1
+        or not isinstance(checkpoint.config, WindConfig)
+        or not isinstance(checkpoint.sample, WindSample)
+        or not isinstance(checkpoint._servo, ActuationCheckpoint)
+        or checkpoint._digest != _wind_digest(checkpoint)
+    ):
+        raise ValueError("Invalid, incomplete or incompatible wind checkpoint")
+    state = _validate_servo_checkpoint(checkpoint._servo)
+    if (
+        state.config != checkpoint.config.actuation
+        or state.sample != checkpoint.sample.actuation
+    ):
+        raise ValueError("Inconsistent wind checkpoint boundary or configuration")
+    _validate_wind_sample(checkpoint.sample)
+
+
+def capture_wind(config: WindConfig, step_index: int) -> WindCheckpoint:
+    """Run to an absolute completed boundary and copy the disturbed checkpoint.
+
+    Args:
+        config: Original immutable wind/servo configuration, same-device lifetime.
+        step_index: Integer boundary from zero through the original final step.
+            Capture follows transfer/FK, swap and validated sampling; no warm-up,
+            next-input selection, forward evaluation or extra integration occurs.
+
+    Raises:
+        TypeError: For malformed configuration/index before engine work.
+        ValueError: For an index outside the original budget.
+        SimulationError: For unavailable runtime/device or invalid native state.
+    """
+    if not isinstance(config, WindConfig):
+        raise TypeError("config must be a WindConfig")
+    _validate_steps(step_index, config.actuation.steps)
+    scene = _WindScene(config)
+    scene.advance_wind(step_index)
+    return scene.capture_wind()
+
+
+def continue_wind(
+    checkpoint: WindCheckpoint, *, steps: int | None = None
+) -> list[WindSample]:
+    """Restore a fresh compatible scene and continue its unchanged original future.
+
+    Args:
+        checkpoint: Copied snapshot from this process, explicit device and pinned
+            runtime. Configuration, application point and original schedules must
+            match; no alternate future or portable/persistent state is supported.
+        steps: Additional step count; None uses the original remaining budget.
+            Zero returns just the cached boundary, including at the episode end.
+
+    Returns:
+        A new list of immutable observations beginning with the captured boundary.
+        When joining a prefix, count that boundary once; its force interval is past.
+
+    Raises:
+        TypeError: For malformed checkpoint or count.
+        ValueError: For invalid/incompatible state or exceeded original budget,
+            before native writes where detectable. An unexpected native failure
+            preserves its exception and renders only that destination unusable.
+        SimulationError: For unsupported runtime/device or failed continuation.
+    """
+    _validate_wind_checkpoint(checkpoint)
+    remaining = (
+        checkpoint.config.actuation.steps - checkpoint.sample.actuation.step_index
+    )
+    count = remaining if steps is None else steps
+    _validate_steps(count, remaining)
+    scene = _WindScene(checkpoint.config)
+    scene.restore_wind(checkpoint)
+    return scene.advance_wind(count)
 
 
 def backend_description(config: WindConfig) -> dict[str, Any]:
@@ -293,3 +440,104 @@ class _WindScene(_ActuationScene):
             self.advance(1)
             result.append(self.wind_sample)
         return result
+
+    def _checkpoint_compatibility(self) -> str:
+        # Bind force profile/point semantics in addition to the original native model.
+        return hashlib.sha256(
+            json.dumps(
+                {
+                    "servo": super()._checkpoint_compatibility(),
+                    "wind": backend_description(self.wind_config),
+                },
+                sort_keys=True,
+            ).encode()
+        ).hexdigest()
+
+    def capture_wind(self) -> WindCheckpoint:
+        """Copy native state and cached wind without consuming the next interval."""
+        try:
+            _validate_wind_sample(self.wind_sample)
+        except ValueError as error:
+            raise SimulationError(str(error)) from error
+        checkpoint = WindCheckpoint(
+            self.wind_config, self.capture(), self.wind_sample, 1, ""
+        )
+        return replace(checkpoint, _digest=_wind_digest(checkpoint))
+
+    def restore_wind(self, checkpoint: WindCheckpoint) -> None:
+        """Reject incompatibility before writes, then restore without evaluation."""
+        self._require_usable()
+        _validate_wind_checkpoint(checkpoint)
+        if checkpoint.config != self.wind_config:
+            raise ValueError("Incompatible wind checkpoint configuration")
+        self.restore(checkpoint._servo)
+        self.wind_sample = checkpoint.sample
+        # _wind_request/phase/point/Newton wrench are ordinary-step workspace.
+        # They are overwritten before use; the cached completed sample is retained.
+
+
+def _probe_trajectories(
+    config: WindConfig, snapshot_step: int, destination: str
+) -> tuple[list[WindSample], list[WindSample], list[WindSample], dict[str, Any]]:
+    """Scene-owned replay/restore with a private actual-force divergent history."""
+    from brics.examples.actuation import VelocityCommand
+    from brics.examples.pendulum import _ENGINE_VERSIONS
+
+    source = _WindScene(config)
+    reference = source.advance_wind(snapshot_step)
+    snapshot = source.capture_wind()
+    remaining = config.actuation.steps - snapshot_step
+    reference.extend(source.advance_wind(remaining)[1:])
+    replay = simulate_wind(config)
+    target = _WindScene(config)
+    history: dict[str, Any] | None = None
+    if destination == "divergent":
+        count = min(100, config.actuation.steps)
+        native = snapshot.sample.native_wind_force_world_n
+        force = -0.2 if native and native[0] > 0 else 0.2
+        first = (
+            config.actuation.commands[0].velocity_z_world_m_s
+            if config.actuation.commands
+            and config.actuation.commands[0].step_index == 0
+            else 0
+        )
+        speed = -0.05 if first > 0 else 0.05
+        commands: tuple[VelocityCommand, ...] = (VelocityCommand(0, speed),)
+        if count > 50:
+            commands += (VelocityCommand(50, -speed),)
+        # Private verification history only. Restore still requires exact original
+        # immutable configuration and compiled model, with no alternate-future API.
+        target.wind_config = replace(config, baseline_force_x_world_n=force, gust=None)
+        target.config = replace(config.actuation, commands=commands)
+        target.advance_wind(count)
+        history = {
+            "steps": count,
+            "baseline_force_x_world_n": force,
+            "gust": None,
+            "commands": [asdict(c) for c in commands],
+            "endpoint": asdict(target.wind_sample),
+        }
+        target.wind_config, target.config = config, config.actuation
+    target.restore_wind(snapshot)
+    restored = target.advance_wind(remaining)
+    provenance = {
+        "representation": "wind-native-integration-v1",
+        "compatibility_sha256": snapshot._servo._state.compatibility,
+        "versions": dict(_ENGINE_VERSIONS),
+        "native_dtype": "float64" if config.actuation.device == "cpu" else "float32",
+        "native_time_s": snapshot._servo._state.previous_native_time,
+        "solver_step": snapshot._servo._state.solver_step,
+        "capture_step": snapshot.sample.actuation.step_index,
+        "remaining_steps": remaining,
+        "remaining_duration_s": remaining * config.actuation.time_step_s,
+        "captured_wind_phase": snapshot.sample.wind_phase,
+        "gust": asdict(config.gust) if config.gust else None,
+        "lifetime": "originating process; same device, pinned runtime, immutable model and original force/command profiles",
+        "capture_boundary": "completed transfer/FK, swap and validated sample; next interval not selected",
+        "boundary_sample": "included once; wind and servo observations retain preceding interval clocks",
+        "destination": destination,
+        "divergent_history": history,
+        "force_state": "native INTEGRATION includes non-zero xfrc; Newton body_f and native inputs overwritten at next ordinary step; cached observation captured separately",
+        "schedule_policy": "original force and command profiles and total budget immutable; stateless gust from absolute index",
+    }
+    return reference, replay, restored, provenance

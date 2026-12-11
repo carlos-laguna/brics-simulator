@@ -179,12 +179,13 @@ def test_gust_has_exact_integer_brackets_known_impulse_and_no_tail(
 
 def equilibrium_extension(force_n: float) -> float:
     """Independent soft-limit equilibrium with a finite mass sliding support."""
-    from math import atan, cos, hypot
+    from math import hypot
 
-    theta = atan(force_n / 9.81)
-    # J M^-1 J^T = 1/m + cos(theta)^2/M. At equilibrium the unconstrained
-    # relative radial acceleration is hypot(g,F/m)*(1+m/M*cos(theta)^2).
-    acceleration = hypot(9.81, force_n) * (1 + cos(theta) ** 2)
+    # J M^-1 J^T = 1/m + cos(theta)^2/M, but regularisation uses its value
+    # at the model reference pose (vertical here), A0 = 2/kg. At rest
+    # a_constraint=0, so R*T = k*d*e with R=A0*(1-d)/d. Do not substitute
+    # the current tilted inverse mass for MuJoCo's tendon_invweight0.
+    acceleration = 2 * hypot(9.81, force_n)
     lo, hi = 0.0, 0.001
     for _ in range(60):
         e = (lo + hi) / 2
@@ -231,7 +232,20 @@ def test_explicit_static_initialisation_obeys_tilted_compliant_force_balance(
         scene.model, scene.current.joint_q, scene.current.joint_qd, scene.current
     )
     scene.sample = scene._sample(0)
-    samples = scene.advance_wind(config.actuation.steps)
+    samples = scene.advance_wind(1)
+    if simulation_device == "cpu":
+        inverse_weight = scene.solver.mj_model.tendon_invweight0[0]
+        jacobian = scene.solver.mj_data.ten_J.ravel()
+    else:
+        inverse_weight = scene.solver.mjw_model.tendon_invweight0.numpy()[0, 0]
+        jacobian = scene.solver.mjw_data.ten_J.numpy()[0].ravel()
+    # Unit translating masses and COM attachments make rotational columns zero.
+    # Independently check both the current Jacobian and the fixed regulariser.
+    assert sum(float(j) ** 2 for j in jacobian) == pytest.approx(
+        1 + cos(theta) ** 2, abs=2e-7, rel=0
+    )
+    assert inverse_weight == pytest.approx(2, abs=2e-7, rel=0)
+    samples.extend(scene.advance_wind(config.actuation.steps - 1)[1:])
     for sample in samples[1:]:
         s = sample.actuation
         angle = atan2(
