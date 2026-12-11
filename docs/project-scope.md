@@ -2,7 +2,8 @@
 
 > **Status:** proposed platform scope. The development environment, free-fall
 > reference and fixed-anchor suspension (taut release and bounded transitions)
-> and a bounded jointed velocity-servo support are implemented. The broader
+> a bounded jointed velocity-servo support, prescribed COM wind and a bounded
+> receiving-tray contact slice are implemented. The broader
 > construction scenarios below are planned.
 
 ## Purpose
@@ -51,8 +52,11 @@ rig described in SwingRL is not automatically a calibrated digital twin.
 The current [wind slice](examples/suspension-wind.md) is a prescribed horizontal
 force at the payload COM, bounded to ±0.2 N, with one deterministic rectangular gust.
 It has no aerodynamic calibration, shielding, flow field or off-centre public load.
-The fixed-anchor and zero-wind servo envelopes remain separate. Contact, safety S0
-and a complete placement task are still unimplemented.
+The fixed-anchor and zero-wind servo envelopes remain separate. The
+[contact slice](examples/suspension-contact.md) adds one box collision proxy and
+one shallow tray, partial load-sharing seating, unsuccessful rim strikes and
+same-process contact continuation. It excludes frictional stability and tendon
+unloading. Safety S0 and a complete reusable placement task remain unimplemented.
 
 The free-fall packaging milestone is complete. A camera investigation can
 accompany further suspended-load work: one inspected rig or crane asset,

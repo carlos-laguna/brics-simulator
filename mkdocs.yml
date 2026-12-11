@@ -19,6 +19,7 @@ nav:
   - Suspension checkpoints: examples/suspension-checkpoints.md
   - Suspension actuation: examples/suspension-actuation.md
   - Suspension wind: examples/suspension-wind.md
+  - Receiving-fixture contact: examples/suspension-contact.md
   - Distribution: distribution.md
   - Platform roadmap: roadmap.md
   - Decisions:

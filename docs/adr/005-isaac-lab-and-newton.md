@@ -64,3 +64,10 @@ through Newton's body-force transfer on the same pinned CPU/GPU paths. One const
 baseline and deterministic gust have force/application-point, momentum, sensitivity
 and disturbed continuation references. This remains a prescribed-load approximation;
 contact restoration, safety S0, persistence and portability retain separate gates.
+
+
+PR 6 adds a [bounded box/tray contact family](../examples/suspension-contact.md)
+within the same pins and single-physics-authority decision. Native primitive box
+collision and a separately verified contact-family convergence tolerance provide
+partial load-sharing seating, rim response and same-environment continuation.
+This is no general assembly, calibrated-impact, portability or safety S0 claim.

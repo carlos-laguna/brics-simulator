@@ -35,6 +35,15 @@ engine-free consumer whose incorrect continuation call must produce a type error
 Its mypy invocation follows installed imports normally; the application checker’s
 `follow_imports=skip` setting is not used for that consumer.
 
+The [PR 6 contact slice](examples/suspension-contact.md) adds installed typed
+configuration, raw contact/event samples, in-memory checkpoints and exact reports.
+`brics contact --reference seat|rim|release` and `brics determinism --scene contact`
+use the same optional runtime and installed-wheel checks. JSONL records preserve
+variable contact counts without erasing empty intervals. No assets, generated
+records or diagnostic scripts are packaged. Independent typing must follow installed
+`ContactConfig`, `ContactPoint`, `ContactEvent`, `ContactCheckpoint` and report types,
+and reject an intentionally incorrect continuation argument.
+
 ## Verified boundary
 
 The verified platform is **Linux x86-64 with Python 3.12**. Metadata restricts the
@@ -113,6 +122,16 @@ package-index publishing workflow or public release established by this audit.
 Index naming, access and release approval remain separate from local packaging.
 
 ## Verification record
+
+### PR 6 receiving contact, 11 December 2026
+
+The [contact verification record](examples/suspension-contact.md#verification-record-and-retained-failures)
+records source and isolated wheel checks on each device, pinned-image engine
+inheritance, installed public contact/checkpoint typing, final metadata and
+source-archive reconstruction. The runtime remains code-only; the new procedural
+fixture needs no packaged asset. Local plans, experiments, checkpoint dumps and
+generated JSONL evidence remain outside both artifacts. Historical PR 0–5 results
+below and in their guides retain their original scope.
 
 ### PR 3 checkpoints, 11 December 2026
 

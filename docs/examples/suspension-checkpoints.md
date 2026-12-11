@@ -388,3 +388,18 @@ including grazing, initial overlap, clean seating and rim strikes. Verify event
 brackets, momentum/impulse and timestep/settings sensitivity. This PR's contact-free
 result does not establish restore-through-contact. The full suspended-load milestone
 and all later roadmap gates remain open.
+
+
+## Bounded contact extension (PR 6)
+
+The separate [receiving-tray contact guide](suspension-contact.md) adds one explicit
+payload collision proxy and a shallow static fixture, native force/moment records,
+partial load-sharing seating, rim strikes and continuation through contact. The
+contact-free contracts and historical results in this guide remain unchanged.
+The contact family retains taut tendon guards but adds rotation, penetration,
+contact timing and event/dwell history. It has a separately declared collision path
+and solver accuracy setting. Zero command still does not transfer all weight to a
+fixture. Off-centre contact can rotate the payload; PR 5's zero-angular-response
+COM-load reference does not apply to it. Contact checkpoints extend the inventory
+with cached raw observations and event history, without forward evaluation on restore.
+See the contact guide for PR 6 verification and PR 7 S0 prerequisites.
