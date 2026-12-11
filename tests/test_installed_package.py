@@ -17,8 +17,10 @@ import brics.cli
 import brics.examples.actuation
 import brics.examples.free_fall
 import brics.examples.pendulum
+import brics.examples.wind
 import brics.pendulum_probe
 import brics.recording
+import brics.wind_probe
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("BRICS_EXPECT_INSTALLED") != "1", reason="Installed-wheel check only"
@@ -30,6 +32,8 @@ def test_modules_are_loaded_from_installed_wheel() -> None:
     for module in (
         brics,
         brics.cli,
+        brics.wind_probe,
+        brics.examples.wind,
         brics.actuation_probe,
         brics.examples.actuation,
         brics.examples.free_fall,
@@ -83,7 +87,7 @@ def test_newton_extra_pins_suspension_dependencies() -> None:
         assert not dependency.marker.evaluate({"extra": ""})
 
 
-@pytest.mark.parametrize("scenario", ["free-fall", "pendulum", "actuation"])
+@pytest.mark.parametrize("scenario", ["free-fall", "pendulum", "actuation", "wind"])
 def test_installed_console_script_works_without_source(
     tmp_path: Path, scenario: str
 ) -> None:
