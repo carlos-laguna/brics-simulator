@@ -287,3 +287,33 @@ Real-rig evidence is a later gate for physical accuracy claims. Synchronised pos
 commands, wind, and suitable force measurements would strengthen validation; sensor
 location and bandwidth limit what they establish. Until then, report improvements as
 simulated outcomes within the evaluated conditions.
+
+## Bounded safety measurement references (PR 7)
+
+The [S0 contract](examples/suspension-safety.md) freezes illustrative thresholds and
+metric definitions before judging physical references. Analytic tests establish
+Euclidean box separation, overlap translation depth, full capsule coverage, swing
+kinematics, equality, causal permission, event brackets and exposure. A known
+between-sample capsule grazing example demonstrates why clear endpoints cannot
+establish continuous clearance. Conservative motion bounds retain unresolved
+intervals and continuous exposure bounds; they do not invent crossing times.
+
+Actual CPU/GPU references separately establish clean seating, rim strike, zone
+entry/exit and over-speed seating without relaxing any PR 6 guard. Additional cases
+separate angle/rate hazards, task failure without violation, near misses, independent
+zone violations during legal seating, release/re-contact and combined gust/servo
+boundaries. Failed/invalid execution and unsupported excursions retain last valid
+assessment and earlier violations. Complete trajectories with and without S0, and
+with changed measurement thresholds/zones, must have exactly identical physics.
+Independent native force/point-velocity and linear/angular momentum checks remain
+required; geometry cannot replace native contact response.
+
+Replay and restore compare every physical/evaluator field, including prefix-derived
+phase, open events, extrema and exposure, at zero tolerance. The capture boundary
+is counted once. Fresh, genuinely divergent and reused destinations continue the
+entire original future. Deliberate missing evaluator history must change later
+assessment even when body motion agrees. Non-finite data on either side and later
+unmatched records fail comparison. Stale overwritten solver work is tested through
+actual continuation. The guide's final verification ledger distinguishes earlier
+loaded tests, corrected runs and final source/wheel/container evidence. PR 0–6
+results are preserved with their original claims.

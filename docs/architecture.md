@@ -405,3 +405,21 @@ application records from native handles. JSONL preserves variable contact counts
 and unavailable-versus-empty semantics; endpoint CSV remains compatible with the
 wind fields. The [contact guide](examples/suspension-contact.md) defines the fixed
 law, separate contact envelope, timing, history and safety limitations.
+
+### Bounded S0 ownership and data flow
+
+`_SafetyScene` adds one completed-boundary evaluator call after inherited contact
+extraction and physical validity checks. `_ActuationScene.advance` remains the sole
+native stepping authority. The pure evaluator receives copied endpoint poses,
+compiled box dimensions and cached native force-stage observations; it cannot write
+forces, select inputs or call the solver. It never refreshes stale native geometry
+with forward evaluation. There is no new scene language or episode-runner layer.
+
+`SafetyConfig` holds immutable physical inputs and explicit hazard declarations;
+`SafetySample` holds margins, phase, raw landing points, events, exposure and
+per-hazard assessments. `SafetyCheckpoint` wraps the PR 6 physical/contact inventory
+with that actual evaluator history. Compatibility includes thresholds, geometry,
+provenance and metric/phase/exposure versions. Recorded task outcome, execution and
+assessment completeness remain separate. Pure measurement geometry does not create
+a second physics authority. The [S0 guide](examples/suspension-safety.md) specifies
+causal permission, stages, conservative temporal coverage and exact continuation.

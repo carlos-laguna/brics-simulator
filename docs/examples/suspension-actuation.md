@@ -568,3 +568,12 @@ fixture. Off-centre contact can rotate the payload; PR 5's zero-angular-response
 COM-load reference does not apply to it. Contact checkpoints extend the inventory
 with cached raw observations and event history, without forward evaluation on restore.
 See the contact guide for PR 6 verification and PR 7 S0 prerequisites.
+
+## PR 7 measurement-only continuation
+
+The [bounded S0 guide](suspension-safety.md) adds evaluator history around the contact
+family. The affine servo, saturation, effort and travel limits remain unchanged.
+Landing speed comes from actual native point velocities, not requested or realised
+support speed. Original commands and total budget remain immutable checkpoint
+compatibility data. S0 cannot veto commands, change gains or select another future.
+The PR 4 contact-free interface and verification retain their original scope.

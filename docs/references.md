@@ -75,7 +75,7 @@ comparison or a plan to fork CARLA.
 
 Checked by targeted search on 10 December 2026, at abstract depth; verify
 before implementation. These support the
-[community-leverage strategy](safety.md#leverage-existing-ecosystems). None of
+[planned ecosystem interfaces](safety.md#planned-research-ecosystem-interfaces). None of
 the surveyed suites covers construction hazards.
 
 - [Safety Gym](https://cdn.openai.com/safexp-short.pdf) (Ray et al., 2019):

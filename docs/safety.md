@@ -1,10 +1,10 @@
 # Safety framework
 
-> **Status:** proposed design, agreed scope pending review. Nothing on this page is
-> implemented. Implementation waits for the suspended-load reference scene, but the
-> contracts below should be designed into that scene rather than retrofitted.
-> [ADR 006](adr/006-safety-as-measured-platform-capability.md) records the
-> underlying decision.
+> **Status:** bounded placement S0 is implemented and verified under the
+> [PR 7 contract](examples/suspension-safety.md), including its completed evidence and
+> explicit coverage limits. The wider catalogue, S1, S2 and research interfaces
+> below remain planned. [ADR 006](adr/006-safety-as-measured-platform-capability.md)
+> records the underlying decision.
 
 ## Purpose
 
@@ -111,12 +111,45 @@ label from a closed taxonomy — *no violation*, *violation (per hazard)*,
 labels never aggregate across hazards by default; a combined score is a research
 choice layered on the per-hazard records.
 
+## Implemented bounded S0 contract
+
+`placement-s0-v1` measures landing normal/tangential speed, clearance, forbidden
+contact, polar swing/total direction rate and named static zones. Its
+[thresholds and provenance](examples/suspension-safety.md#declarations-thresholds-and-coverage)
+are assumed illustrative values, separate from physical guards and task tolerances.
+The evaluator has privileged copied state and actual native contact points; it adds
+no controller observations, forces, command policies or stepping authority.
+
+Coverage is the full compiled payload box and an explicitly declared straight taut
+capsule between moving attachments. Support body geometry and physical cable contact
+are uncovered. Positive box separation is Euclidean; negative overlap is minimum
+fixed-orientation translation depth. Intended seat top contact receives a causal
+phase/region allowance; rims, floor sides/underside and independent zones remain
+active. The [timing and exposure contract](examples/suspension-safety.md#timing-events-and-exposure)
+distinguishes endpoint state from preceding native force-stage observations.
+
+For zones, full instantaneous geometry is supplemented by conservative per-interval
+motion bounds. Possible between-sample passage/grazing is reported as unresolved,
+with continuous exposure bounds, rather than labelled clear. Exact continuous
+crossing time and exposure are not established. This qualification is part of the
+bounded S0 contract, not a claim of continuous exclusion-zone protection.
+
+Execution, task outcome, assessment completeness and per-hazard violations are
+separate. Known violations survive incomplete execution. No combined risk score or
+real-world safety claim follows from a no-violation record. Replay/restoration binds
+the immutable declarations and preserves phase, events, extrema and exposure.
+The [completion evidence](examples/suspension-safety.md#completion-boundary-and-follow-on)
+meets S0's documented criteria for this family on CPU and GPU, including inspected
+successful/failing episodes, metric sensitivity and exact evaluator continuation.
+Its temporal qualification does not establish exact continuous zone protection.
+
 ## Hazard catalogue
 
 ### Core catalogue — suspended-load placement
 
-These hazards are required by the first reference use case and should be
-designed together with the suspended-load scene. They are the framework's
+The first five rows have a bounded implementation in PR 7. Operating-envelope
+and suspension-integrity rows remain S1 work. These hazards are designed with the
+suspended-load scene. They are the framework's
 scope for the foreseeable future.
 
 | Hazard | Margin / event | Initial model | Documented limitation |
@@ -203,7 +236,7 @@ the suspended-load reference scene exists, but S0's contracts shape that scene.
 
 | Phase | Builds | Depends on | Completion evidence |
 | --- | --- | --- | --- |
-| S0 — margins and events for placement | Hazard entity and margin/event record schema; landing-speed, clearance, collision, swing and static exclusion-zone measurement; phase-aware clearance; outcome taxonomy in run records | Suspended-load reference scene; disturbance and contact cases | Reference cases with known margins and events pass (clean seating, rim strike, zone entry, over-speed landing); sensitivity of contact metrics recorded; both successful and failing episodes inspected |
+| S0 — margins and events for placement | Hazard entity and margin/event record schema; landing-speed, clearance, collision, swing and static exclusion-zone measurement; phase-aware clearance; outcome taxonomy in run records | Suspended-load reference scene; disturbance and contact cases | Complete for the bounded PR 7 contract: clean seating, rim strike, zone entry and over-speed landing pass on CPU/GPU; sensitivity recorded; successful and failing episodes inspected; exact evaluator replay/continuation verified |
 | S1 — crane-specific integrity | Operating-envelope checks with imported rated limits (including the wind envelope); suspension slack/re-tension events | S0; verified suspension model | Envelope excursions detected and labelled, never silently recovered; limitations documented per the model table |
 | S2 — safety scenario suite | Versioned suite over the core catalogue; reference guard/fallback controllers as documented consumers; suite-level reporting (per-hazard rates, margin distributions, exposure) | S0–S1; reusable placement scenario | Suite is versioned and frozen; a baseline controller's full report is reproducible from the recorded configuration; invalid and unsupported episodes appear in the report |
 
@@ -214,8 +247,9 @@ Promotion of any phase into supported functionality follows the
 [criteria for adding capabilities](project-scope.md#criteria-for-adding-capabilities):
 contract, reference tests, documented assumptions and a maintainer.
 
-## Leverage existing ecosystems
+## Planned research ecosystem interfaces
 
+The following are future consumer directions, not PR 7 interfaces or commitments.
 The safe-robot-learning community already maintains benchmarks, constraint
 APIs, algorithm libraries and testing methodology. BRICS should adopt and adapt
 before inventing:

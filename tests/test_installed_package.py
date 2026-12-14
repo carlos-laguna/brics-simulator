@@ -19,9 +19,12 @@ import brics.examples.actuation
 import brics.examples.contact
 import brics.examples.free_fall
 import brics.examples.pendulum
+import brics.examples.safety
 import brics.examples.wind
 import brics.pendulum_probe
 import brics.recording
+import brics.safety
+import brics.safety_probe
 import brics.wind_probe
 
 pytestmark = pytest.mark.skipif(
@@ -44,6 +47,9 @@ def test_modules_are_loaded_from_installed_wheel() -> None:
         brics.examples.pendulum,
         brics.pendulum_probe,
         brics.recording,
+        brics.safety,
+        brics.safety_probe,
+        brics.examples.safety,
     ):
         assert Path(module.__file__).resolve().is_relative_to(installed)
 
@@ -92,7 +98,7 @@ def test_newton_extra_pins_suspension_dependencies() -> None:
 
 
 @pytest.mark.parametrize(
-    "scenario", ["free-fall", "pendulum", "actuation", "wind", "contact"]
+    "scenario", ["free-fall", "pendulum", "actuation", "wind", "contact", "safety"]
 )
 def test_installed_console_script_works_without_source(
     tmp_path: Path, scenario: str

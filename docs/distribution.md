@@ -231,3 +231,23 @@ transfers and unverified platforms remain explicit limitations. The audit did no
 establish suspension checkpoints; the bounded PR 3 result is recorded above.
 These are local results. The updated GitHub Actions workflow has not run remotely:
 the work has not been pushed or published.
+
+### PR 7 bounded S0 interface and artifacts
+
+The [safety guide](examples/suspension-safety.md) adds installed typed declarations,
+geometry/proxy configuration, margins, native landing records, events, exposure,
+assessments and opaque in-memory checkpoints. `brics safety --reference ...` and
+`brics determinism --scene safety` use the same optional engine and device rules.
+Ordinary imports, validation and CLI help remain engine-free. The independent
+installed consumer follows public types normally and checks both accepted use and
+intentional type errors; configured application mypy alone is insufficient.
+
+The wheel contains runtime code, inline types, licence and metadata; the source
+archive contains only its build inputs, including README. Tests, detailed docs,
+`.local/`, generated evidence, native dumps and exploratory scripts remain outside
+both artifacts. S0 does
+not add physical assets, persistent snapshots, a safety controller or a benchmark
+framework. Fresh wheel checks copy tests outside the checkout. Pinned-image wheel
+checks inherit the image's engine packages and install only BRICS with `--no-deps`;
+they must not re-resolve or upgrade the pinned engine. The PR 7 verification ledger
+is separate from the historical PR 6 platform record above.

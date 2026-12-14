@@ -12,6 +12,7 @@ from brics.examples.actuation import ActuationConfig, VelocityCommand
 from brics.examples.contact import contact_reference
 from brics.examples.free_fall import FreeFallConfig, SimulationError
 from brics.examples.pendulum import PendulumConfig
+from brics.examples.safety import safety_reference
 from brics.examples.wind import RectangularGust, WindConfig
 from brics.pendulum_probe import PendulumProbeConfig
 from brics.recording import (
@@ -23,9 +24,12 @@ from brics.recording import (
     record_free_fall,
     record_pendulum,
     record_pendulum_probe,
+    record_safety,
+    record_safety_probe,
     record_wind,
     record_wind_probe,
 )
+from brics.safety_probe import SafetyProbeConfig
 from brics.wind_probe import WindProbeConfig
 
 
@@ -78,12 +82,12 @@ def main(argv: list[str] | None = None) -> int:
 
     determinism = commands.add_parser(
         "determinism",
-        help="Record replay/restore checks for free fall, pendulum, actuation, wind or contact",
+        help="Record replay/restore checks for physical references and safety S0",
     )
     probe_defaults = DeterminismProbeConfig()
     determinism.add_argument(
         "--scene",
-        choices=("free-fall", "pendulum", "actuation", "wind", "contact"),
+        choices=("free-fall", "pendulum", "actuation", "wind", "contact", "safety"),
         default="free-fall",
     )
     determinism.add_argument(
@@ -203,11 +207,20 @@ def main(argv: list[str] | None = None) -> int:
     contact.add_argument("--steps", type=int)
     contact.add_argument("--device", default="cuda:0")
     contact.add_argument("--output-dir", type=Path, required=True)
-    for selected in (contact, determinism):
+    safety = commands.add_parser(
+        "safety", help="Record bounded measurement-only safety S0"
+    )
+    safety.add_argument("--time-step-s", type=float)
+    safety.add_argument("--steps", type=int)
+    safety.add_argument("--device", default="cuda:0")
+    safety.add_argument("--output-dir", type=Path, required=True)
+    for selected in (contact, determinism, safety):
         selected.add_argument(
             "--reference",
-            choices=("seat", "rim", "release"),
-            help="Contact reference (default seat); no hidden warm-up",
+            choices=("seat", "rim", "release")
+            if selected is contact
+            else ("seat", "rim", "release", "zone", "overspeed", "hold"),
+            help="Declared contact/S0 reference (default seat); no hidden warm-up",
         )
     for selected in (wind, determinism, contact):
         selected.add_argument(
@@ -243,6 +256,8 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     args = parser.parse_args(argv)
+    if args.command == "safety":
+        return _run_safety(safety, args, probe=False)
     if args.command == "contact":
         return _run_contact(contact, args, probe=False)
     if args.command == "wind":
@@ -279,6 +294,8 @@ def _run_free_fall(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
 
 
 def _run_determinism(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    if args.scene == "safety":
+        return _run_safety(parser, args, probe=True)
     if args.scene == "contact":
         return _run_contact(parser, args, probe=True)
     if args.reference is not None:
@@ -629,4 +646,67 @@ def _run_contact(
         print(f"brics: error: {error}", file=sys.stderr)
         return 1
     print(f"Saved contact {'probe' if probe else 'run'} record to {args.output_dir}")
+    return 0
+
+
+def _run_safety(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, *, probe: bool
+) -> int:
+    if probe:
+        if args.tolerance != 0:
+            parser.error(
+                "Safety comparisons require exact equality: --tolerance must be zero"
+            )
+        if any(
+            getattr(args, name) is not None
+            for name in (
+                "mass_kg",
+                "nominal_length_m",
+                "gravity_z_m_s2",
+                "initial_extension_m",
+                "initial_radial_velocity_m_s",
+                "initial_angle_rad",
+                "sequence",
+                "effort_limit_n",
+                "force_x_world_n",
+                "gust_start_step",
+                "gust_duration_steps",
+                "gust_increment_x_world_n",
+            )
+        ):
+            parser.error(
+                "Safety CLI uses immutable declared reference profiles and geometry"
+            )
+    try:
+        scene = safety_reference(
+            args.reference or "seat",
+            device=args.device,
+            time_step_s=0.002 if args.time_step_s is None else args.time_step_s,
+            steps=args.steps,
+        )
+        if probe:
+            config = SafetyProbeConfig(
+                scene,
+                scene.contact.wind.actuation.steps // 2
+                if args.snapshot_step is None
+                else args.snapshot_step,
+                args.destination,
+            )
+    except (TypeError, ValueError) as error:
+        parser.error(str(error))
+    try:
+        if probe:
+            report = record_safety_probe(config, args.output_dir)
+            if not report.passed:
+                print(
+                    f"brics: safety probe differed. See {args.output_dir / 'probe.json'}.",
+                    file=sys.stderr,
+                )
+                return 1
+        else:
+            record_safety(scene, args.output_dir)
+    except (SimulationError, OSError, ValueError) as error:
+        print(f"brics: error: {error}", file=sys.stderr)
+        return 1
+    print(f"Saved safety {'probe' if probe else 'run'} record to {args.output_dir}")
     return 0
