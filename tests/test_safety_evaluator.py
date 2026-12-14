@@ -379,3 +379,66 @@ def test_collision_and_landing_events_retain_native_context_and_witness_link() -
     assert collision.extremum_contact_points == (point,)
     assert landing.landing_index == final.landings[0].index
     assert landing.first_contact_points == final.landings[0].points
+
+
+@pytest.mark.parametrize(
+    "tangent,violates", [(0.079, False), (0.08, False), (0.081, True)]
+)
+def test_landing_thresholds_and_point_witnesses_are_independent(
+    tangent: float,
+    violates: bool,
+) -> None:
+    c = config()
+    first = evaluate_boundary(c, geometry(), row(0), 0)
+    base = contact_samples()[1].contacts[0]
+    normal_point = replace(
+        base,
+        native_index=1,
+        point_world_m=(0, 0, -1.0704),
+        payload_point_velocity_world_m_s=(0, 0, -0.04),
+        relative_velocity_world_m_s=(0, 0, -0.04),
+        relative_normal_velocity_m_s=-0.04,
+    )
+    tangent_point = replace(
+        base,
+        native_index=3,
+        point_world_m=(0.02, 0, -1.0704),
+        payload_point_velocity_world_m_s=(tangent, 0, -0.02),
+        relative_velocity_world_m_s=(tangent, 0, -0.02),
+        tangential_speed_m_s=tangent,
+    )
+    final = evaluate_boundary(
+        c,
+        geometry(),
+        replace(row(1), contacts=(tangent_point, normal_point)),
+        0.002,
+        first,
+    )
+    landing = final.landings[0]
+    assert landing.normal_witness_native_index == 1
+    assert landing.tangential_witness_native_index == 3
+    assert landing.maximum_tangential_speed_m_s == tangent
+    assert (
+        next(
+            m
+            for m in final.margins
+            if m.hazard_id == "landing-tangent" and m.channel_id == "seat"
+        ).violating
+        == violates
+    )
+    assert next(
+        m
+        for m in final.margins
+        if m.hazard_id == "landing-normal" and m.channel_id == "seat"
+    ).violating
+    # A new point in the same persistently loaded pair is retained in raw contacts
+    # but cannot retrospectively replace that pair's first landing measurement.
+    new = replace(tangent_point, native_index=5)
+    continued = evaluate_boundary(
+        c,
+        geometry(),
+        replace(row(2), contacts=(normal_point, tangent_point, new)),
+        0.004,
+        final,
+    )
+    assert continued.landings == final.landings

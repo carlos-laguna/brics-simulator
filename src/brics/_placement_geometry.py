@@ -158,9 +158,13 @@ def _segment_pair(p: Vector, q: Vector, r: Vector, s: Vector) -> tuple[Vector, V
         (max(0.0, min(1.0, -d / a)), 0.0),
         (max(0.0, min(1.0, (b - d) / a)), 1.0),
     ]
-    det = a * c - b * b
+    # Cross products retain the small angle between nearly parallel edges;
+    # a*c-b*b can cancel to zero and discard their interior closest pair.
+    normal = _cross(u, v)
+    det = _dot(normal, normal)
     if det > 0:
-        t, f = (b * e - c * d) / det, (a * e - b * d) / det
+        t = _dot(_cross(v, w), normal) / det
+        f = _dot(_cross(u, w), normal) / det
         if 0 <= t <= 1 and 0 <= f <= 1:
             candidates.append((t, f))
     points = [(_add(p, _scale(u, t)), _add(r, _scale(v, f))) for t, f in candidates]

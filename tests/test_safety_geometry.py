@@ -165,3 +165,25 @@ def test_common_oblique_3d_rotation_preserves_independent_feature_distances() ->
         assert box_distance(a, b).signed_distance_m == pytest.approx(
             expected, abs=1e-10
         )
+
+
+def test_nearly_parallel_crossing_support_edges_preserve_tiny_euclidean_gap() -> None:
+    # Both cross sections are diamonds in YZ. Their upper/lower long edges cross
+    # at XY=0, so the independent closest distance is exactly the vertical gap.
+    tilt, azimuth = 0.7853981633974483, 1e-8
+    q1 = (cos(tilt / 2), sin(tilt / 2), 0, 0)
+    q2 = (
+        cos(azimuth / 2) * cos(tilt / 2),
+        cos(azimuth / 2) * sin(tilt / 2),
+        sin(azimuth / 2) * sin(tilt / 2),
+        sin(azimuth / 2) * cos(tilt / 2),
+    )
+    gap = 1e-9
+    a = BoxGeometry((0, 0, 0), (1, 0.05, 0.05), q1)
+    b = BoxGeometry((0, 0, 0.1 * sqrt(2) + gap), (1, 0.05, 0.05), q2)
+    query = box_distance(a, b)
+    assert query.signed_distance_m == pytest.approx(gap, abs=1e-10)
+    assert query.point_a_world_m == pytest.approx((0, 0, 0.05 * sqrt(2)), abs=1e-8)
+    assert query.point_b_world_m == pytest.approx(
+        (0, 0, 0.05 * sqrt(2) + gap), abs=1e-8
+    )
