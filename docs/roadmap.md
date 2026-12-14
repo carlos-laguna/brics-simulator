@@ -40,6 +40,19 @@ Before comparing controllers, audit observation access, timing and how failures
 enter the results. The [validation guide](validation.md) sets out the reference
 checks and the additional evidence needed for real-rig accuracy claims.
 
+## Sim-to-real evaluation
+
+Plan for [timed observations](architecture.md#time-commands-and-observations)
+and reproducible domain randomisation in the placement interface. Keep a fixed
+reference case. Record what varied, the values actually used and what the
+controller could observe.
+
+Once a working scene and synchronised rig data are available, compare commands,
+motion and perception errors on matched trials. Calibrate the model first. Use
+measured uncertainty to guide variation and report deliberate stress tests
+separately. Consider learned corrections only if they improve predictions on
+independent real trials over simpler baselines.
+
 ## Minimum modular structure
 
 Keep one [owner of dynamics](architecture.md#one-owner-of-dynamics). Controllers
