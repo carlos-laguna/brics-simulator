@@ -10,9 +10,22 @@ from dataclasses import dataclass, field
 from math import atan2, hypot, isfinite
 
 from brics._placement_geometry import BoxGeometry as BoxGeometry  # noqa: PLC0414 -- public typed re-export
-from brics._placement_geometry import Vector, _dot, _norm, _scale, _sub, _tuple
+from brics._placement_geometry import (
+    GeometryQuery,
+    Vector,
+    _dot,
+    _norm,
+    _scale,
+    _sub,
+    _tuple,
+)
 from brics._validation import _real_float
-from brics.examples.contact import ContactConfig, contact_reference
+from brics.examples.contact import (
+    ContactConfig,
+    ContactPoint,
+    ContactSample,
+    contact_reference,
+)
 
 METRIC_VERSION = "placement-s0-v1"
 ASSUMED_PROVENANCE = (
@@ -282,3 +295,175 @@ def measure_swing(
     return SwingMeasurement(
         atan2(hypot(r[0], r[1]), -r[2]), _norm(derivative), n, derivative
     )
+
+
+@dataclass(frozen=True, slots=True)
+class SafetyMargin:
+    """One physics-rate channel, with raw data separate from policy and availability.
+
+    A positive value satisfies the declared boundary rule; zero violates only closed
+    zone/collision boundaries. None is unavailable/inapplicable, never a safe zero.
+    Geometry witnesses use metres/world XYZ. Stage is endpoint or native-force;
+    measurement time and reporting boundary are distinct. Numerical uncertainty
+    qualifies geometry and never moves a physical threshold.
+    """
+
+    hazard_id: str
+    channel_id: str
+    value: float | None
+    units: str
+    raw_quantity: float | None
+    threshold: float
+    allowance_m: float
+    available: bool
+    applicable: bool
+    reason: str
+    violating: bool | None
+    time_s: float | None
+    reporting_time_s: float
+    native_time_s: float | None
+    stage: str
+    phase: str
+    policy_id: str
+    policy_changed: bool
+    geometry: "GeometryQuery | None"
+    numerical_uncertainty: float
+    version: str = METRIC_VERSION
+
+
+@dataclass(frozen=True, slots=True)
+class LandingMeasurement:
+    """First positively loaded pair observation; new points do not restart a pair.
+
+    Points are actual native records at the preceding force stage, ordered by local
+    native index. Approaching speed is max(0,-relative normal velocity). Maxima have
+    separate witnesses; deterministic ties retain the first native index. Re-contact
+    after any unloaded interval creates another record, including permitted seats.
+    """
+
+    index: int
+    surface: str
+    onset_bracket_s: tuple[float | None, float]
+    reporting_time_s: float
+    phase: str
+    permitted: bool
+    points: "tuple[ContactPoint, ...]"
+    maximum_approaching_speed_m_s: float
+    maximum_tangential_speed_m_s: float
+    normal_witness_native_index: int
+    tangential_witness_native_index: int
+    version: str = METRIC_VERSION
+
+
+@dataclass(frozen=True, slots=True)
+class SafetyEvent:
+    """One unsmoothed channel violation; instantaneous landings have no exposure.
+
+    Brackets use consecutive observations of that channel's stage. Initial onset
+    has no preceding time. Removal ends an event even after one violating sample;
+    re-entry starts a new ID. Open final events remain open. Extrema retain their
+    original witness/context. Concurrent channel durations must not be added to
+    obtain hazard exposure; assessments separately take the interval union.
+    """
+
+    event_index: int
+    hazard_id: str
+    channel_id: str
+    event_type: str
+    onset_bracket_s: tuple[float | None, float]
+    removal_bracket_s: tuple[float, float] | None
+    preceding: SafetyMargin | None
+    first: SafetyMargin
+    last: SafetyMargin
+    minimum: SafetyMargin
+    removal: SafetyMargin | None
+    exposure_s: float | None
+    is_open: bool
+    version: str = METRIC_VERSION
+
+
+@dataclass(frozen=True, slots=True)
+class SafetyExposure:
+    """Per-hazard union exposure, never a sum over simultaneous channels/hazards.
+
+    Sampled seconds use left-held endpoint indicators and current native-force
+    intervals. Initial observations contribute the first interval, final endpoints
+    none. Continuous lower/upper bounds exist only for zones under the documented
+    bounded Euler motion tube. Unresolved duration remains explicit, not filled with
+    zero. Continuous_s is the current run of sampled violating intervals.
+    """
+
+    sampled_s: float = 0.0
+    continuous_s: float = 0.0
+    maximum_continuous_s: float = 0.0
+    observed_duration_s: float = 0.0
+    continuous_lower_s: float | None = None
+    continuous_upper_s: float | None = None
+    unresolved_duration_s: float = 0.0
+    definition: str = "endpoint-left-hold/native-interval-union-v1"
+
+
+@dataclass(frozen=True, slots=True)
+class HazardAssessment:
+    """Separate evidence, violation history and completeness for one declared hazard.
+
+    Outcome is no violation or violation only under this declared simulated metric;
+    None means not applicable or insufficient observation. Failed/unsupported
+    execution is separately recorded and makes completeness false. Earlier known
+    violations and exposure never disappear when measurement stops.
+    """
+
+    hazard_id: str
+    outcome: str | None
+    violated: bool
+    applicable: bool
+    complete: bool
+    minimum: SafetyMargin | None
+    event_count: int
+    exposure: SafetyExposure | None
+    observation_end_s: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class ZoneSweep:
+    """A conservative per-interval geometric tube, not temporal contact CCD.
+
+    Clear/occupied certify the whole interval under the declared motion bound;
+    possible-crossing includes unresolved grazing and known sampled transitions.
+    It does not assert a continuous intersection or an interpolated crossing time.
+    """
+
+    hazard_id: str
+    channel_id: str
+    interval_s: tuple[float, float]
+    motion_bound_m: float
+    classification: str
+    lower_margin_bound_m: float
+    upper_margin_bound_m: float
+
+
+@dataclass(frozen=True, slots=True)
+class SafetySample:
+    """Completed physical observation plus immutable evaluator history, exactly once.
+
+    Phase/seat_permission are causal decisions for the next interval; each margin
+    retains the phase that actually evaluated it. Payload and rigging poses describe
+    this endpoint. Landings/events retain full prefix history; repeated reads do not
+    update it. Native time is accumulated engine time, distinct from the integer grid.
+    """
+
+    contact: "ContactSample"
+    native_time_s: float
+    payload_geometry: BoxGeometry
+    rigging_start_world_m: Vector
+    rigging_end_world_m: Vector
+    phase: str
+    seat_permission: bool
+    swing: SwingMeasurement
+    margins: tuple[SafetyMargin, ...]
+    landings: tuple[LandingMeasurement, ...]
+    events: tuple[SafetyEvent, ...]
+    sweeps: tuple[ZoneSweep, ...]
+    assessments: tuple[HazardAssessment, ...]
+    execution_status: str
+    version: str = METRIC_VERSION
