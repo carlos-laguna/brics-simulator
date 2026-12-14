@@ -284,3 +284,58 @@ def test_landing_metric_contact_compliance_sensitivity_is_measured_not_calibrate
         a for a in rows[-1].assessments if a.hazard_id == "landing-normal"
     ).violated
     check_contact_momentum(config.contact, [r.contact for r in rows])
+
+
+def test_actual_rigging_zone_occupancy_matches_independent_line_rectangle_reference(
+    simulation_device: str,
+) -> None:
+    config = safety_reference("zone", device=simulation_device)
+    rows = simulate_safety(config)
+    occupied = []
+    for sample in rows:
+        a = sample.contact.wind.actuation
+        anchor, payload = a.anchor_position_world_m, a.position_world_m
+        # The actual attachments lie in XZ; use the four rectangle vertices and
+        # the signed line equation. Closest infinite-line projections are within
+        # the finite attachment segment (the zone lies around its midpoint).
+        assert (
+            abs(anchor[0]) < 1e-10
+            and abs(anchor[1]) < 1e-10
+            and abs(payload[1]) < 1e-10
+        )
+        slope = payload[0] / (payload[2] - anchor[2])
+        signed = [
+            x - slope * (z - anchor[2]) for x in (0.014, 0.016) for z in (-0.55, -0.45)
+        ]
+        crossing = min(signed) <= 0 <= max(signed)
+        distance = (
+            0 if crossing else min(abs(d) for d in signed) / sqrt(1 + slope * slope)
+        )
+        inside = distance <= 0.002
+        occupied.append(inside)
+        margin = next(
+            m
+            for m in sample.margins
+            if m.hazard_id == "zone:rigging-lane" and m.channel_id == "rigging"
+        )
+        assert margin.violating == inside
+        if distance > 0.002:
+            assert margin.raw_quantity == pytest.approx(distance - 0.002, abs=1e-10)
+    events = [
+        e
+        for e in rows[-1].events
+        if e.hazard_id == "zone:rigging-lane" and e.channel_id == "rigging"
+    ]
+    crossings = [
+        (i * 0.002, (i + 1) * 0.002)
+        for i, (left, right) in enumerate(pairwise(occupied))
+        if left != right
+    ]
+    assert events[0].onset_bracket_s == crossings[0]
+    assert events[0].removal_bracket_s == crossings[1]
+    assessment = next(
+        a for a in rows[-1].assessments if a.hazard_id == "zone:rigging-lane"
+    )
+    assert assessment.exposure.sampled_s == pytest.approx(
+        sum(occupied[:-1]) * 0.002, abs=1e-12
+    )

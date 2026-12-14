@@ -291,3 +291,47 @@ def test_native_restore_failure_keeps_snapshot_reusable_but_destination_unusable
     with pytest.raises(SimulationError, match="unusable"):
         target.advance_safety(1)
     assert continue_safety(snapshot) == simulate_safety(config)[1:]
+
+
+@pytest.mark.parametrize(
+    "capture,force,stale_open,source_open",
+    [(900, 0.18, True, False), (500, -0.2, False, True)],
+)
+def test_opposite_open_zone_histories_restore_the_complete_original_future(
+    simulation_device: str,
+    capture: int,
+    force: float,
+    stale_open: bool,
+    source_open: bool,
+) -> None:
+    config = safety_reference("zone", device=simulation_device)
+    source = _SafetyScene(config)
+    source.advance_safety(capture)
+    snapshot = source.capture_safety()
+    expected = source.advance_safety(config.contact.wind.actuation.steps - capture)
+    target = _SafetyScene(config)
+    target.wind_config = replace(config.contact.wind, baseline_force_x_world_n=force)
+    history = target.advance_safety(550)
+    assert (
+        any(e.is_open for e in history[-1].events if e.hazard_id.startswith("zone:"))
+        == stale_open
+    )
+    assert (
+        any(
+            e.is_open for e in snapshot.sample.events if e.hazard_id.startswith("zone:")
+        )
+        == source_open
+    )
+    assert history[-1].assessments != snapshot.sample.assessments
+    target.wind_config = config.contact.wind
+    target.restore_safety(snapshot)
+    assert (
+        target.advance_safety(config.contact.wind.actuation.steps - capture) == expected
+    )
+    if not source_open:
+        assert not any(
+            m.violating
+            for s in expected
+            for m in s.margins
+            if m.hazard_id.startswith("zone:")
+        )
