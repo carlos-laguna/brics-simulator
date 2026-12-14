@@ -19,7 +19,9 @@ of Cambridge.
 > adds bounded prescribed payload-COM loads, one deterministic gust and disturbed
 > continuation. The [contact guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-contact.md)
 > adds one bounded receiving tray, load-sharing seating, rim strikes and contact
-> continuation. Safety S0 and reusable placement remain later work.
+> continuation. The [safety S0 guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-safety.md)
+> adds bounded hazard measurement and evaluator continuation. Reusable placement
+> remains later work.
 
 ## Vision
 
@@ -315,6 +317,28 @@ reports. The [contact guide](https://github.com/carlos-laguna/brics-simulator/bl
 defines geometry, frictionless regularisation, numerical limits, failed candidates
 and the PR 7 handoff. Passing these examples is not safety S0 or calibrated impact.
 
+## Placement safety S0
+
+S0 measures declared landing speed, phase-aware payload/rigging clearance, forbidden
+contact, swing angle/rate and static exclusion zones around the unchanged contact
+world. Assumed thresholds never alter commands, forces or collision response. Full
+physics-rate records retain events, exposure, task outcome and execution status
+separately; exact replay/restore includes evaluator history.
+
+```bash
+uv run --no-sync brics safety --reference seat --device cpu --output-dir outputs/safety-seat
+uv run --no-sync brics safety --reference overspeed --device cuda:0 --output-dir outputs/safety-fast
+uv run --no-sync brics determinism --scene safety --reference zone --snapshot-step 500 --destination divergent --device cuda:0 --output-dir outputs/safety-zone-probe
+```
+
+References are `seat`, `rim`, `zone`, `overspeed`, `hold` and `release`. The
+[safety guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-safety.md)
+defines thresholds, compiled box geometry, the straight taut rigging capsule,
+causal seat permission, native point velocities and conservative zone crossing
+bounds. Possible between-sample crossings remain unresolved; this is not continuous
+zone protection. Passing S0 establishes simulated measurement only, not real-world
+safety, calibrated impact/injury, compliance, a safety controller or a risk bound.
+
 ## Documentation and next steps
 
 - [Documentation overview](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/index.md)
@@ -335,7 +359,8 @@ continuation. Prescribed constant COM loading and one deterministic gust now hav
 force, impulse and disturbed continuation references. The bounded receiving-tray
 contact slice adds load-sharing seating, rim response and contact continuation;
 its [contract and verification](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-contact.md)
-remain distinct from complete load transfer, reusable placement and safety S0. Device support must be
+remain distinct from complete load transfer and reusable placement. PR 7 adds
+bounded S0 measurement with its own [contract and verification](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-safety.md). Device support must be
 verified for each scenario and solver; see the
 [dependency and device policy](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/architecture.md#dependencies-and-execution-devices).
 

@@ -53,8 +53,12 @@ its own completion criteria:
 - Perception: no estimator or image observations are added; this milestone remains open.
 - Reusable placement: deterministic reference profiles and task outcomes are useful
   prerequisites, not the full configurable placement/observation contract; remains open.
-- Safety S0: landing-point observations and contact events are prerequisites only;
-  zones, margins, exposure, thresholds and hazard references remain PR 7 work.
+- Safety S0: [PR 7](examples/suspension-safety.md) implements the bounded declaration,
+  margin/event, landing/clearance/collision/swing/zone and exposure contract. Its
+  verification ledger assesses core references, sensitivity, failure records and
+  exact evaluator continuation independently. Conservative possible zone crossings
+  remain explicit; exact continuous occupancy/exposure is not claimed. This does
+  not complete S1, S2 or a reusable safety benchmark.
 - Perception-driven placement and optional integrations remain open.
 
 The first application guides priorities. New users and evidence can change

@@ -742,3 +742,13 @@ fixture. Off-centre contact can rotate the payload; PR 5's zero-angular-response
 COM-load reference does not apply to it. Contact checkpoints extend the inventory
 with cached raw observations and event history, without forward evaluation on restore.
 See the contact guide for PR 6 verification and PR 7 S0 prerequisites.
+
+## PR 7 measured placement hazards
+
+The [S0 extension](suspension-safety.md) preserves original prescribed wind profiles,
+absolute gust selection and actual applied/native wrench observations through
+contact and safety transitions. Its release reference combines a gust removal with
+a servo change, and separates other boundaries. Safety measurements do not clamp
+loads, select future inputs or enlarge this physical envelope. S0 snapshots bind the
+original wind profile and add evaluator phase/events/exposure; this guide's PR 5
+verification remains distinct from that later evidence.

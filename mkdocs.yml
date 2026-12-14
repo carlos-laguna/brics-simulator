@@ -20,6 +20,7 @@ nav:
   - Suspension actuation: examples/suspension-actuation.md
   - Suspension wind: examples/suspension-wind.md
   - Receiving-fixture contact: examples/suspension-contact.md
+  - Placement safety S0: examples/suspension-safety.md
   - Distribution: distribution.md
   - Platform roadmap: roadmap.md
   - Decisions:

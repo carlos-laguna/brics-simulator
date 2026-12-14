@@ -3,7 +3,7 @@
 > **Status:** proposed platform scope. The development environment, free-fall
 > reference and fixed-anchor suspension (taut release and bounded transitions)
 > a bounded jointed velocity-servo support, prescribed COM wind and a bounded
-> receiving-tray contact slice are implemented. The broader
+> receiving-tray contact and bounded S0 measurement slices are implemented. The broader
 > construction scenarios below are planned.
 
 ## Purpose
@@ -56,7 +56,11 @@ The fixed-anchor and zero-wind servo envelopes remain separate. The
 [contact slice](examples/suspension-contact.md) adds one box collision proxy and
 one shallow tray, partial load-sharing seating, unsuccessful rim strikes and
 same-process contact continuation. It excludes frictional stability and tendon
-unloading. Safety S0 and a complete reusable placement task remain unimplemented.
+unloading. [PR 7 S0](examples/suspension-safety.md) adds explicit hazard declarations,
+phase-aware geometric margins, native landing speeds, swing, static zones,
+per-hazard exposure and evaluator continuation. Full payload/capsule coverage has
+explicit exclusions and conservative possible-crossing records; it is not continuous
+zone protection. A complete reusable placement task remains unimplemented.
 
 The free-fall packaging milestone is complete. A camera investigation can
 accompany further suspended-load work: one inspected rig or crane asset,

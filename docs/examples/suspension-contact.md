@@ -651,3 +651,14 @@ PR 7 must separately establish all documented S0 criteria:
 Passing the bounded clean-seat/rim references does **not** implement safety S0,
 establish real-world safety or calibrated impact behaviour, or automatically
 complete reusable placement, camera/perception, safety or other roadmap milestones.
+
+## PR 7 evaluator extension
+
+The [bounded safety S0 guide](suspension-safety.md) now specifies declarations,
+compiled endpoint geometry, phase-aware permission, native landing-point speed,
+forbidden collision, swing, static zones, exposure and evaluator-history checkpoints.
+It preserves this physical model and its task/force/event conventions. In particular,
+load-sharing seating is not full unloading; candidate/constraint/loading are distinct;
+SAT gap is not Euclidean distance; and contact data precede the endpoint. S0 calls
+no native forward refresh and adds no forces or enforcement. PR 6 evidence remains
+physical/contact evidence only; PR 7 has its own verification ledger.

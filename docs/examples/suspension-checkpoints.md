@@ -403,3 +403,15 @@ fixture. Off-centre contact can rotate the payload; PR 5's zero-angular-response
 COM-load reference does not apply to it. Contact checkpoints extend the inventory
 with cached raw observations and event history, without forward evaluation on restore.
 See the contact guide for PR 6 verification and PR 7 S0 prerequisites.
+
+## PR 7 safety history inventory
+
+The [S0 checkpoint inventory](suspension-safety.md#checkpoint-inventory-and-lifetime)
+wraps PR 6 physical/contact state with causal phase, prior margins, native landing
+history, open/closed events, extrema, cumulative/continuous exposure and per-hazard
+assessment completeness. The completed observation is restored without processing
+it again. Thresholds, proxy/zone geometry, provenance and policy/metric definitions
+are immutable compatibility data. A differently configured re-analysis is not
+restoration of the original assessment. Full native continuation, divergent
+histories, snapshot reuse and deliberate history defects are checked independently
+on each device. Same-process/device in-memory lifetime remains unchanged.
