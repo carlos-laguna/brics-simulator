@@ -457,6 +457,17 @@ still completes as `seated`, with a normal landing-speed violation and no assign
 persistent-contact speed exposure. The held, unloaded placement reference completes
 as `unsuccessful`, without unrelated hazard violations and with landing inapplicable.
 
+The over-speed landing has four positively loaded first-stage points. CPU's tied
+maximum witness is native index 0 at approximately (0.0500000007,0.0500000007,
+-1.0704323249) m, with normal (0,0,1), signed normal velocity -0.0499785505 m/s
+and positive normal force 2.41143 N. GPU's index 0 selects the opposite XY corner,
+with signed velocity -0.0499788746 m/s and force 2.41139 N. Native ordering is
+device-local. Endpoint COM vertical speeds are already -0.0396675356 and
+-0.0396683961 m/s respectively. The negative landing margins therefore come from
+the actual preceding force-stage points, not from requested motion or post-impact
+endpoint speed. Raw points, both-body velocities and separate normal/tangent
+witness indices remain recorded.
+
 Seat onset is bracketed by force-stage observations [1.008,1.010] s and reported at
 1.012 s. Rim onset is [0.508,0.510] s, reported at 0.512 s. Over-speed onset is
 [0.414,0.416] s, reported at 0.418 s. Both devices have these same declared-grid
@@ -578,11 +589,98 @@ and test collection never depend on it. PR 0–6 evidence retains its historical
 scope. The verification ledger below is completed only after the final artifacts
 and required host/container/installed runs are checked.
 
+The branch starts at updated main `3c03d00`, the PR 6 squash merge #25. Its tree
+exactly matches the verified `feat/suspension-contact` tip `d8a3a94`; no stacked
+dependency remains. That feature branch and all earlier branches are preserved.
+The final runtime change is `3df5d77` (zero-budget probe validation); subsequent
+documentation commits do not change artifact inputs.
+
+Measured on 14 December 2026: Linux x86-64, kernel 7.0.0-48, host Python 3.12.15,
+glibc 2.43, an NVIDIA GeForce RTX 5070 Ti and driver 595.112.07. The GPU UUID is
+`GPU-5b74da99-e284-47f2-6cbf-8178fe9b65dc`. Newton 1.6.1, Warp 1.17.0 and
+MuJoCo/MuJoCo Warp 3.12.0 remain unchanged. Host NumPy is 2.5.5; the pinned image has
+Python 3.12.3, glibc 2.39 and NumPy 2.5.1. Both use pytest 9.1.1. Host tools are
+Ruff 0.17.1, mypy 1.19.0 and MkDocs 1.6.1. These are current observations, not copied
+PR 6 environment claims. The unchanged image is:
+
+```text
+nvcr.io/nvidia/isaac-lab@sha256:d47169952b55effb46dba8f79761d381532b521561ecba38a3019adc7648884b
+```
+
+Pinned-wheel checks install only BRICS with `--no-deps` and inherit that image's
+engine packages. No dependency or image pin changes. The final artifacts under
+`dist/suspension-safety-candidate/` have SHA-256 hashes:
+
+```text
+wheel: 5d00170baa2b7d8df39acc2cd05d732578676dac44ad3d3f0685208cb6654184
+sdist: 226b84538422e248f39fa0ace011b229f154081ba7deb9aabd61b58c188c385e
+```
+
+Rebuilding the wheel from that source archive gives the identical wheel hash.
+All 22 runtime modules match source bytes, and wheel metadata contains the exact
+final README. Artifact-content checks exclude tests, detailed guides, `.local/`,
+generated outputs, checkpoint dumps and exploratory scripts. The independent
+engine-free installed typing consumer follows imports normally: valid hazard,
+margin/event, exposure, assessment and checkpoint use passes; seven intentionally
+incorrect arguments fail with `arg-type`. Configured engine-free mypy also passes.
+
+The full broad runs use the corrected-geometry `release` wheel, whose SHA-256 is
+`47c3e222031421fb1f3892b97d79b16e3476b23e775730e1358a14eb2b0b2d72`.
+The final candidate differs only in `brics/safety_probe.py` and the wheel's `RECORD`;
+21 other runtime modules are byte-identical. The final follow-up runs all probe and
+recording tests, installed-package checks and the added actual zero-budget test
+against that candidate. This distinction prevents earlier-loaded validation tests
+from being described as tests of the later correction.
+
+The repository commands for the broad source and installed checks are:
+
+```bash
+.venv/bin/python -m pytest -q
+BRICS_RUN_CPU_TESTS=1 .venv/bin/python -m pytest -v -m cpu --tb=short
+BRICS_RUN_GPU_TESTS=1 .venv/bin/python -m pytest -v -m gpu --tb=short
+docker compose run --rm -T -e BRICS_RUN_CPU_TESTS=1 --entrypoint python brics-isaac-lab -m pytest -v -m cpu --tb=short
+./scripts/test-gpu -v --tb=short
+.venv/bin/python scripts/check_wheel.py --wheel dist/suspension-safety-release/brics-0.1.0-py3-none-any.whl --device cpu
+.venv/bin/python scripts/check_wheel.py --wheel dist/suspension-safety-release/brics-0.1.0-py3-none-any.whl --device cuda:0
+docker compose run --rm -T --entrypoint python brics-isaac-lab scripts/check_wheel.py --wheel dist/suspension-safety-release/brics-0.1.0-py3-none-any.whl --device cpu --inherit-engine
+docker compose run --rm -T --entrypoint python brics-isaac-lab scripts/check_wheel.py --wheel dist/suspension-safety-release/brics-0.1.0-py3-none-any.whl --device cuda:0 --inherit-engine
+```
+
+Final artifact and host checks use:
+
+```bash
+uv build --out-dir dist/suspension-safety-candidate
+BRICS_DIST_DIR=dist/suspension-safety-candidate .venv/bin/python -m pytest -q tests/test_distribution.py
+.venv/bin/python scripts/check_wheel.py --wheel dist/suspension-safety-candidate/brics-0.1.0-py3-none-any.whl
+BRICS_RUN_CPU_TESTS=1 BRICS_RUN_GPU_TESTS=1 .venv/bin/python -m pytest -q tests/test_safety_probe.py tests/test_safety_recording.py tests/test_safety_checkpoints.py::test_actual_zero_budget_fresh_probe_preserves_initial_unavailable_observations
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+.venv/bin/mypy
+.venv/bin/mkdocs build --strict
+docker compose run --build --rm -T brics-dev
+uv run --no-project --python 3.12 --with twine==6.2.0 twine check --strict dist/suspension-safety-candidate/*
+```
+
+The ignored `candidate-*` supervisors retain the exact commands, start/end times
+and source/test/README hashes for fresh installed follow-ups and CLI records.
+Each final installed CPU/GPU check uses a new environment outside the checkout;
+the pinned variants inherit engine packages. The CLI matrix records seat, rim,
+zone, over-speed, divergent zone/release probes, fresh zero-budget continuation,
+unsupported rim execution and invalid zero-budget divergence. Their expected exits
+are respectively 0 for completed runs/probes, 1 for unsupported execution and 2
+for invalid configuration. A valid safety violation still exits 0. These diagnostic
+scripts and raw records are retained evidence, not supported execution dependencies.
+
 The longer 3 s rim candidate remains **unsupported**: body orientation exceeds the
 original 0.5 rad guard at 1.05 s, after valid boundary 524. It is retained as an
 incomplete assessment, never promoted to a successful hazard reference. An injected
-native failure after genuine contact and invalid measurement after a valid boundary
-exercise separate failed/invalid records. No guard or threshold is relaxed.
+execution failure after genuine contact retains 351 samples through boundary 350
+and both earlier clearance/collision violations. Injected invalid measurement
+retains two samples through boundary 1, with incomplete, undetermined assessments.
+Both cases preserve their original exceptions on CPU and GPU. A separately retained
+restoration defect resets only payload-zone exposure: replay and physical suffixes
+remain exact, but later assessments differ and the completed probe records
+`passed=false`, with CLI exit 1. No guard or threshold is relaxed.
 
 A first restore-matrix test accidentally reused the original +0.2 N input as its
 supposed divergent pre-zone history. Its assertion requiring actual divergence
@@ -603,6 +701,12 @@ probe/recording paths, installed metadata/types and zero-budget native case. All
 physics, geometry, evaluator and checkpoint modules are byte-identical between
 those two artifacts. Earlier-loaded tests, corrected follow-ups and complete broad
 runs are distinguished in the ledger; interrupted checks do not count as passes.
+
+One final pinned-CPU CLI launcher returned 143 after recording all nine expected
+individual case exits. Its supervisor had no completion record, so that launcher
+is retained as interrupted. A separate `candidate-cli-pinned-cpu-complete` run used
+new output directories and completed with exit zero; individual successful
+records do not turn an interrupted launcher into a passing aggregate check.
 
 ### Completion boundary and follow-on
 
