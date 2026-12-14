@@ -169,6 +169,8 @@ collision path; its result must not be assumed to have the promised Euclidean
 meaning. S0 calls neither that query nor `mj_forward` to refresh geometry. See the
 versioned [MuJoCo 3.12 function documentation](https://mujoco.readthedocs.io/en/3.12.0/APIreference/APIfunctions.html#mj-geomdistance)
 and [Newton 1.6.1 solver documentation](https://newton-physics.github.io/newton/1.6.1/solvers/mujoco.html).
+The pure queries have no native cache, work-array writes or device synchronisation;
+the scene's existing observation transfers supply their copied inputs.
 
 Independent references cover axis-aligned face/edge/corner gaps, rotated boxes,
 common oblique 3D rotations, exact touching, shallow overlap, containment,
@@ -574,6 +576,20 @@ contact history. The probe records its actual destination parameters and boundar
 Recorded CLI probes separately exercise zone capture 500 and
 release capture 1100, with replay and restore reports kept separate on each device.
 
+A compact 1 ms probe complements that 2 ms matrix on CPU and GPU. It captures the
+over-speed reference at boundary 418, after the first resolved landing, restores
+after a genuinely different valid history and compares all 2582 remaining intervals.
+Replay and restoration are exact separately on each device. The captured sample
+already contains the landing-normal violation: first approach speeds are
+0.0500078276 m/s on CPU and 0.0500080884 m/s on GPU, with onset bracket
+[0.415, 0.416] s and reporting boundary 0.417 s. Restoration preserves that history.
+The original 3 s budget, command and thresholds are unchanged. The commands are:
+
+```bash
+brics determinism --scene safety --reference overspeed --time-step-s 0.001 --snapshot-step 418 --destination divergent --device cpu --output-dir outputs/suspension-safety/one-ms-cpu
+brics determinism --scene safety --reference overspeed --time-step-s 0.001 --snapshot-step 418 --destination divergent --device cuda:0 --output-dir outputs/suspension-safety/one-ms-gpu
+```
+
 Deliberately omitting events, exposure, minima or phase history changes later
 assessment while the physical trajectory still agrees. Stale overwritten native
 work and stale transcript values must permit exact continuation. Incompatible
@@ -586,8 +602,9 @@ variable records and subtraction overflow. No tolerance substitutes for equality
 
 The PR 7 evidence lives under ignored `outputs/suspension-safety/`; supported code
 and test collection never depend on it. PR 0–6 evidence retains its historical
-scope. The verification ledger below is completed only after the final artifacts
-and required host/container/installed runs are checked.
+scope. The final ledger below records completed native, artifact and documentation
+checks, with the interrupted outer launcher distinguished from its completed
+container test run.
 
 The branch starts at updated main `3c03d00`, the PR 6 squash merge #25. Its tree
 exactly matches the verified `feat/suspension-contact` tip `d8a3a94`; no stacked
@@ -631,6 +648,9 @@ The final candidate differs only in `brics/safety_probe.py` and the wheel's `REC
 recording tests, installed-package checks and the added actual zero-budget test
 against that candidate. This distinction prevents earlier-loaded validation tests
 from being described as tests of the later correction.
+The eight complete core-reference JSONL trajectories also match byte-for-byte
+between the corrected-geometry source CLI and final installed host wheel,
+separately for CPU and GPU. This is same-environment evidence, not portability.
 
 The repository commands for the broad source and installed checks are:
 
@@ -671,6 +691,35 @@ are respectively 0 for completed runs/probes, 1 for unsupported execution and 2
 for invalid configuration. A valid safety violation still exits 0. These diagnostic
 scripts and raw records are retained evidence, not supported execution dependencies.
 
+| Check | Recorded result |
+| --- | --- |
+| Final host, physics disabled | 769 passed; 589 disabled/special-environment skips |
+| Full source CPU, host and pinned image | Each 286 passed; 1068 deselected |
+| Full source GPU, host and pinned image | Each 287 passed; 1067 deselected; pinned launcher qualification below |
+| Full CPU wheel, host and pinned image | Each 1034 passed; 286 other-device skips |
+| Full GPU wheel, host and pinned image | Each 1035 passed; 285 other-device skips |
+| Final base wheel | 754 passed; 570 disabled-physics skips |
+| Final source follow-up, host and pinned image | Each 46 passed, with both devices enabled |
+| Final installed follow-up, each device/environment | Each 52 passed; five other-device skips |
+| Final installed CLI, each device/environment | Nine cases with the expected exits; replay and restore separate and exact |
+| Additional 1 ms continuation, CPU and GPU | Exact replay and divergent restoration through all 2582 remaining intervals |
+| Retained actual failed/invalid runs | Four expected failures; valid prefixes and original exceptions preserved |
+| Retained restored-exposure defect | CPU/GPU completed mismatches; unchanged physical suffix, later assessment differences |
+| Artifact contents | Three checks passed; source-archive reconstruction byte-identical |
+| Ruff lint/format and configured mypy | Passed; 114 Python files formatted, 22 application modules checked |
+| Installed typing and engine-free mypy | Passed; seven incorrect arguments rejected, corrected consumer accepted |
+| Strict docs and rendered links | Passed; 26 pages and 1115 local links/fragments checked |
+| Metadata and development image | Passed; engine pins unchanged |
+
+Other-device and engine-disabled skips are not passing physics evidence. Enabled
+checks require their dependencies/device and fail when unavailable. CPU source wall
+times were 2623.64 s on the host and 3244.08 s in the image; full CPU wheel tests
+took 2609.84 s and 3180.86 s. GPU source times were 6578.27 s and 7478.17 s;
+GPU wheel tests took 6734.15 s and 7531.42 s. Checks ran concurrently; these are
+verification wall times, not simulation performance benchmarks. The final provenance
+ledger records 27 completed checks and no pending native/artifact gate, including
+the explicit container-completion qualification below.
+
 The longer 3 s rim candidate remains **unsupported**: body orientation exceeds the
 original 0.5 rad guard at 1.05 s, after valid boundary 524. It is retained as an
 incomplete assessment, never promoted to a successful hazard reference. An injected
@@ -708,13 +757,41 @@ is retained as interrupted. A separate `candidate-cli-pinned-cpu-complete` run u
 new output directories and completed with exit zero; individual successful
 records do not turn an interrupted launcher into a passing aggregate check.
 
+The full pinned source GPU test process completed with all 287 selected tests
+passing, but its outer launcher returned 143 before writing a supervisor completion
+record. Unlike the earlier CLI interruption, independent Docker events establish
+completion: container `54c95dcd2a32`, named
+`brics-simulator-brics-isaac-lab-run-18cb25a6d881` in the test log, emitted a `die`
+event with exit code zero at 20:25:42 UTC. Its create/start/die/destroy events are
+retained in `release-pinned-source-gpu-docker-events.jsonl`. The ledger counts the
+complete native pytest run, not a successful outer launcher. The signal source is
+unestablished. The full pinned GPU wheel supervisor completed normally with exit
+zero and 1035 passing tests. No interrupted test run is substituted for completed
+native verification.
+
 ### Completion boundary and follow-on
 
-S0 completion requires the core geometric/metric references, four actual-engine
-references on each device, sensitivity, accurate failure records, non-interference,
-full evaluator replay/continuation and distribution/documentation gates. The final
-verification ledger determines which criteria are met; implementation alone is not
-evidence that those gates passed.
+The documented S0 completion criteria are met for this bounded family:
+
+- Declared hazard, margin, event, exposure and outcome contracts have independent
+  geometry/metric references, including equality, missing data and between-sample
+  passage/grazing qualifications.
+- Clean seating, rim strike, zone entry and over-speed landing complete on CPU and
+  GPU with the expected distinct task and hazard outcomes. Successful, violating,
+  unsuccessful, unsupported and failed records have been inspected.
+- Contact/timestep/geometric sensitivity is recorded against predeclared budgets;
+  exact non-interference and independent physical references pass on both devices.
+- Complete same-environment replay and evaluator continuation pass across the
+  documented fresh, divergent and reused destinations. Deliberate history defects
+  are detected despite identical body motion.
+- Typed installed interfaces, CLI records, engine-free checks, host/pinned source
+  and wheel checks, artifact reconstruction, metadata and rendered documentation
+  satisfy the final verification ledger and its stated provenance qualifications.
+
+No gate remains open for that contract. Exact continuous zone crossing times and
+exposure remain unestablished: conservative possible crossings and exposure bounds
+are supported results, and affected zone assessments remain explicitly incomplete.
+This qualification does not convert those intervals into no-violation findings.
 
 This slice does not complete reusable placement, camera/perception, S1 crane-rated
 limits or suspension integrity, S2 benchmark suites, controllers or RL interfaces.

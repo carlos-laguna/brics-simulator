@@ -1,7 +1,7 @@
 # Safety framework
 
-> **Status:** the bounded placement S0 implementation is described in the
-> [PR 7 guide](examples/suspension-safety.md), including its verification gates and
+> **Status:** bounded placement S0 is implemented and verified under the
+> [PR 7 contract](examples/suspension-safety.md), including its completed evidence and
 > explicit coverage limits. The wider catalogue, S1, S2 and research interfaces
 > below remain planned. [ADR 006](adr/006-safety-as-measured-platform-capability.md)
 > records the underlying decision.
@@ -138,6 +138,10 @@ Execution, task outcome, assessment completeness and per-hazard violations are
 separate. Known violations survive incomplete execution. No combined risk score or
 real-world safety claim follows from a no-violation record. Replay/restoration binds
 the immutable declarations and preserves phase, events, extrema and exposure.
+The [completion evidence](examples/suspension-safety.md#completion-boundary-and-follow-on)
+meets S0's documented criteria for this family on CPU and GPU, including inspected
+successful/failing episodes, metric sensitivity and exact evaluator continuation.
+Its temporal qualification does not establish exact continuous zone protection.
 
 ## Hazard catalogue
 
@@ -232,7 +236,7 @@ the suspended-load reference scene exists, but S0's contracts shape that scene.
 
 | Phase | Builds | Depends on | Completion evidence |
 | --- | --- | --- | --- |
-| S0 — margins and events for placement | Hazard entity and margin/event record schema; landing-speed, clearance, collision, swing and static exclusion-zone measurement; phase-aware clearance; outcome taxonomy in run records | Suspended-load reference scene; disturbance and contact cases | Reference cases with known margins and events pass (clean seating, rim strike, zone entry, over-speed landing); sensitivity of contact metrics recorded; both successful and failing episodes inspected |
+| S0 — margins and events for placement | Hazard entity and margin/event record schema; landing-speed, clearance, collision, swing and static exclusion-zone measurement; phase-aware clearance; outcome taxonomy in run records | Suspended-load reference scene; disturbance and contact cases | Complete for the bounded PR 7 contract: clean seating, rim strike, zone entry and over-speed landing pass on CPU/GPU; sensitivity recorded; successful and failing episodes inspected; exact evaluator replay/continuation verified |
 | S1 — crane-specific integrity | Operating-envelope checks with imported rated limits (including the wind envelope); suspension slack/re-tension events | S0; verified suspension model | Envelope excursions detected and labelled, never silently recovered; limitations documented per the model table |
 | S2 — safety scenario suite | Versioned suite over the core catalogue; reference guard/fallback controllers as documented consumers; suite-level reporting (per-hazard rates, margin distributions, exposure) | S0–S1; reusable placement scenario | Suite is versioned and frozen; a baseline controller's full report is reproducible from the recorded configuration; invalid and unsupported episodes appear in the report |
 

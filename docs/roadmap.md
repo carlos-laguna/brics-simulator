@@ -14,7 +14,7 @@
 | Reference perception pipeline | An example estimator consuming camera observations through a documented interface | Errors measured against separate ground truth across declared poses, lighting and occlusion cases; failed estimates recorded |
 | Disturbance and contact cases | Prescribed wind, landing and fixture interaction | Complete for prescribed COM wind and the bounded frictionless tray: independent forces/moments, contact records and numerical sensitivity studies |
 | Reusable placement scenario | Configurable placement task with observation and metric contracts | Documented assumptions, reset behaviour and successful/unsuccessful reference cases |
-| Safety margins and events | Hazard entities with margin channels and event records for the placement task ([safety framework](safety.md), phase S0) | Reference cases with known margins and events pass; contact-metric sensitivity recorded; failing episodes retained and labelled |
+| Safety margins and events | Hazard entities with margin channels and event records for the placement task ([safety framework](safety.md), phase S0) | Complete for bounded PR 7: CPU/GPU core references, contact-metric sensitivity, inspected failures and exact evaluator continuation; conservative zone temporal bounds remain explicit |
 | Perception-driven placement | A controller using image-derived estimates in the verified placement scenario | Successful and unsuccessful runs under declared sensing variations; comparison with an explicitly identified ground-truth reference controller; observation access checked |
 | Optional integrations | Isaac Sim RTX LiDAR or ROS 2 bridge | Demonstrated need and verified timing, transforms and reset behaviour |
 
@@ -53,11 +53,11 @@ its own completion criteria:
 - Perception: no estimator or image observations are added; this milestone remains open.
 - Reusable placement: deterministic reference profiles and task outcomes are useful
   prerequisites, not the full configurable placement/observation contract; remains open.
-- Safety S0: [PR 7](examples/suspension-safety.md) implements the bounded declaration,
+- Safety S0: [PR 7](examples/suspension-safety.md) completes the bounded declaration,
   margin/event, landing/clearance/collision/swing/zone and exposure contract. Its
-  verification ledger assesses core references, sensitivity, failure records and
-  exact evaluator continuation independently. Conservative possible zone crossings
-  remain explicit; exact continuous occupancy/exposure is not claimed. This does
+  final verification ledger establishes core references, sensitivity, inspected
+  failure records and exact evaluator continuation on CPU/GPU. Conservative possible
+  zone crossings remain explicit; exact continuous occupancy/exposure is not claimed. This does
   not complete S1, S2 or a reusable safety benchmark.
 - Perception-driven placement and optional integrations remain open.
 
