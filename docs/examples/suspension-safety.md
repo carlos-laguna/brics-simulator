@@ -57,7 +57,9 @@ brics determinism --scene safety --reference release --snapshot-step 1100 --dest
 `--time-step-s` accepts 0.001 or 0.002; `--steps` fixes the **original** budget,
 including zero. A shorter reference truncates its original profile at that budget;
 restoration never changes that budget or selects another future. Probe capture may
-be zero, interior or final. Non-zero comparison tolerance is rejected. The S0 CLI
+be zero, interior or final. A zero-budget probe supports a fresh destination;
+requesting divergent history without any physics interval is rejected before output
+or engine construction. Non-zero comparison tolerance is rejected. The S0 CLI
 accepts only the small deterministic reference set, without arbitrary control or
 wind overrides. Python exposes `SafetyConfig`, `SafetyThresholds`, `RiggingProxy`,
 `ExclusionZone`, `BoxGeometry`, plain samples/events/assessments and opaque
@@ -203,6 +205,10 @@ interval still closes the native pair event. No debounce, smoothing or hysteresi
 merges short removal/re-contact. An independently declared zone remains active even
 when the seat top is permitted.
 
+`relift` names the post-contact state without seat permission, including an
+unpermitted rim response. It does not assert upward motion: the recorded realised
+velocity and geometry determine whether a new descending approach can arm landing.
+
 Margins preserve raw geometry, applicable buffer/allowance, phase, policy ID and
 `policy_changed`. A newly negative margin caused by a policy change is recorded as
 `policy-crossing`, rather than presented as unexplained geometric motion. Task
@@ -214,7 +220,8 @@ A landing record is created on the first ordinary interval with an active constr
 and strictly positive normal load for a pair that was not positively loaded in the
 previous interval. Construction-time forward arrays are not an episode observation.
 Each landing retains every positively loaded point at that first pair observation,
-ordered by interval-local native index. New points within a persistent pair do not
+ordered by interval-local native index. Simultaneous pair records use the fixed
+order seat, negative X rim, positive X rim, negative Y rim, positive Y rim. New points within a persistent pair do not
 restart it; any unloaded interval followed by loading creates a new landing. Both
 permitted and forbidden pairs receive speed assessment.
 
@@ -297,7 +304,10 @@ uses the last ordinary unloaded and first positively loaded force-stage times.
 Native clocks, reporting time and raw point context remain available. No continuous
 impact time is invented. Events retain preceding, first, last, minimum and removal
 margins, open status, version and event-local exposure. All concurrent events remain
-in the record. Final open events stay open; no synthetic exit is added.
+in the record. Event counts count channel events: geometric and native views of
+one pair can both create records, so this count is not a count of physical impacts.
+The original PR 6 positively loaded pair events remain separate. Final open events
+stay open; no synthetic exit is added.
 
 For continuous channels, per-hazard sampled exposure is the interval union, not the
 sum of channel durations. Endpoint indicators are left-held on `[t_k,t_(k+1))`;
@@ -381,8 +391,8 @@ pickling/persistence and cross-process/device portability are rejected.
 | State | Treatment |
 | --- | --- |
 | Native state | Integration/warm start, Newton reduced state and controls captured by PR 3–6 inventory; same solver-specific qualification |
-| Servo and wind | Existing captured state; next stateless gust derives from immutable profile and absolute index |
-| Contact history | Captured unchanged by PR 6 |
+| Servo and wind | Captured servo cursor, commands, clocks and wind observations; next stateless gust derives from immutable profile and absolute index |
+| Contact history | Raw contact sample/events, dwell and task outcome captured unchanged by PR 6 |
 | Phase | Current phase and next-interval permission captured as causal history |
 | Previous margins | Values, availability, stage times and geometry in captured SafetySample; never re-evaluated on restore |
 | Landing history | Prior raw contact loading plus all landing records captured |
@@ -425,18 +435,54 @@ Every nested value is compared exactly, including later non-finite values,
 unmatched variable records and subtraction overflow. Tolerances for geometry or
 physical momentum are not restoration tolerances.
 
-### Verification record and retained failures
+### Actual-engine results
 
-The PR 7 evidence lives under ignored `outputs/suspension-safety/`; supported code
-and test collection never depend on it. PR 0–6 evidence retains its historical
-scope. The verification ledger below is completed only after the final artifacts
-and required host/container/installed runs are checked.
+The recorded 2 ms references give the following values. CPU and GPU are independent
+device runs, not a cross-device equality claim. Speeds are maxima over the actual
+first positively loaded native points; clearance values are metres.
 
-Initial actual-engine references on CPU and GPU established clean seating with
-normal approach about 0.019997 m/s, a valid one-second rim strike, payload/rigging
-zone entry and exit, and over-speed seating at about 0.049979 m/s. The frozen normal
-threshold is 0.03 m/s. Independent linear/angular momentum and native point-velocity
-references run alongside exact full-trajectory non-interference comparisons.
+| Quantity | CPU | GPU |
+| --- | --- | --- |
+| Seat approach, m/s | 0.0199971441 | 0.0199975297 |
+| Rim approach, m/s | 0.0199971087 | 0.0199979842 |
+| Over-speed approach, m/s | 0.0499785505 | 0.0499788746 |
+| Seat minimum margin, m | 0.0003735804 | 0.0003733420 |
+| Rim minimum margin, m | -0.0011320735 | -0.0011320725 |
+| Over-speed minimum margin, m | 0.0001451754 | 0.0001452946 |
+
+Both devices complete clean seating with every applicable hazard assessed without
+violation. The one-second rim reference completes as `rim-strike`, with clearance
+and forbidden-contact violations; it is a valid simulation. The over-speed reference
+still completes as `seated`, with a normal landing-speed violation and no assigned
+persistent-contact speed exposure. The held, unloaded placement reference completes
+as `unsuccessful`, without unrelated hazard violations and with landing inapplicable.
+
+Seat onset is bracketed by force-stage observations [1.008,1.010] s and reported at
+1.012 s. Rim onset is [0.508,0.510] s, reported at 0.512 s. Over-speed onset is
+[0.414,0.416] s, reported at 0.418 s. Both devices have these same declared-grid
+brackets; their separate native accumulated clocks remain in the records. The rim
+clearance event begins earlier, at [0.458,0.460] s. It remains open at the final
+boundary, with 0.540 s sampled exposure. Forbidden geometric/native events remain
+open with 0.490 s per-hazard union exposure, not twice that duration.
+
+The zone reference completes physically as `unsuccessful`, with separate swing
+angle, swing rate, payload-zone and rigging-zone violations. Independent full-box
+intersection and segment/capsule slab calculations check the geometry and event
+brackets. The payload zone enters at [0.572,0.574] s and exits at [1.430,1.432] s.
+The rigging zone enters at [0.522,0.524] s and [1.090,1.092] s, with exits at
+[0.912,0.914] s and [1.480,1.482] s. Both devices give:
+
+| Zone | Sampled exposure, s | Continuous bounds, s |
+| --- | --- | --- |
+| Payload lane | 0.858 | [0.812, 0.904] |
+| Rigging lane | 0.780 | [0.634, 0.992] |
+
+Unresolved durations are respectively 0.092 and 0.358 s. Maximum continuous sampled
+rigging exposure is 0.390 s. Maximum sampled penetration is approximately 15.780 mm
+for the payload zone and 4.482 mm for the rigging zone. These known violations have
+`complete=false` because continuous occupancy remains uncertain on some intervals;
+execution itself is completed. No point estimate is presented as exact continuous
+exposure.
 
 Additional independently selected profiles establish:
 
@@ -447,8 +493,90 @@ Additional independently selected profiles establish:
 - Fixture X=0.0185 m: seating with about 1.5 mm rim separation and 0.5 mm positive
   clearance margin, without rim contact.
 - Legal seating inside an independent zone: task success and zone violation.
-- Release profile: seat onset near [1.008,1.010] s, removal near [1.998,2.000] s,
-  re-contact near [2.412,2.414] s; gust removal coincides with a servo change.
+- Release profile: seat onset [1.008,1.010] s, removal [1.998,2.000] s, re-contact
+  [2.412,2.414] s. The 1.4 s gust onset is separate; gust removal and the first servo
+  change coincide at 2 s, followed by the second servo change at 2.2 s. The final
+  task is unsuccessful without a safety violation. Re-contact normal maxima are
+  0.0201223027 m/s on CPU and 0.0201226138 m/s on GPU.
+
+The tests compare complete physical/contact trajectories against the unchanged
+PR 6 scene, including commands/effort, wind and native wrenches, tendon/slide
+reactions, poses/velocities, contacts/forces/moments/clocks, events/dwell and task
+outcome. Separate changed-threshold/zone runs require exact physical equality.
+Independent linear/angular momentum and contact impulse checks also run through
+the transitions and restored suffixes. Geometry never supplies contact response.
+
+### Numerical sensitivity
+
+The predeclared sensitivity limits are 0.002 m/s for first normal approach,
+0.01 s for first contact time, 0.001 m for minimum clearance, 0.002 rad for maximum
+polar angle and 0.005 rad/s for maximum line-direction rate. They qualify numerical
+sensitivity; none changes a hazard threshold or exact restoration comparison.
+
+Separate 1 ms seat/rim/over-speed references are compared with their 2 ms originals,
+on both devices. Across these six comparisons the largest changes are
+3.052e-5 m/s, 0.001 s, 1.455e-5 m, 2.936e-5 rad and 4.457e-6 rad/s respectively.
+All stay within those limits and preserve the task and hazard labels. For the
+over-speed reference, private numerical diagnostics vary the contact time constant
+from its supported 0.020 s to 0.016 and 0.024 s. These four runs preserve first
+approach/time and task/hazard labels; the largest clearance-margin change is
+7.535e-5 m. Peak native normal load changes from about 9.65 N to 12.15 N and 8.00 N,
+showing sensitivity of force response even when the assessment label is unchanged.
+The diagnostics do not expand the supported contact settings or calibrate impact.
+
+Independent geometric references include the retained 1 nm near-parallel edge gap,
+analytic face/edge/corner distances and rigid-rotation invariance to 1e-10 m.
+Compiled float32 dimensions and quaternion reconstruction have the separate 2e-7 m
+qualification. Below/equal/above threshold tests retain strict boundary semantics;
+point-level normal/tangent witnesses can differ. The known sub-step capsule grazing
+case remains unresolved under the conservative tube. No geometric tolerance is
+used to erase a crossing or to make restoration pass.
+
+### Replay and continuation matrix
+
+The complete matrix independently reconstructs each original episode, then restores
+every selected snapshot into fresh, genuinely divergent and reused destinations.
+Each destination runs the entire original remaining budget. Captures include zero,
+early and final interior boundaries, the final episode boundary, and both sides of
+every phase, margin-violation or native contact-count change, plus original servo
+and gust boundaries. The observed capture indices at 2 ms are:
+
+- Seat: 0, 1, 505, 506, 507, 750, 1499, 1500.
+- Rim: 0, 1, 229, 230, 250, 254, 255, 256, 257, 271, 272, 499, 500.
+- Over-speed: 0, 1, 208, 209, 210, 750, 1499, 1500.
+- Zone: 0, 1, 51, 52, 53, 108, 109, 261, 262, 286, 287, 393, 394, 456, 457,
+  500, 545, 546, 609, 610, 715, 716, 740, 741, 755, 756, 757, 895, 896, 999, 1000.
+- Release: 0, 1, 505, 506, 507, 700, 701, 1000, 1001, 1004, 1005, 1035, 1036,
+  1037, 1100, 1101, 1107, 1108, 1109, 1207, 1208, 1209, 1999, 2000.
+
+These are 84 captures per device, each continued three times, with the captured
+boundary counted once. Separate cases cover simultaneous seat/rim contacts and
+short removal, opposite open-zone histories at boundaries 500 and 900, and
+zero-budget fresh replay/restoration. Snapshots are reused after their source and
+previous destinations have advanced. Repeated capture/observation has no effect.
+
+Private divergent histories change valid commands/wind before restoration; public
+compatibility and the restored future remain original. Zone histories use +0.18 N
+or -0.2 N to obtain different prior extrema, exposure and open/closed events.
+Other histories use 0.05 N with held or descending commands, including differing
+contact history. The probe records its actual destination parameters and boundary.
+Recorded CLI probes separately exercise zone capture 500 and
+release capture 1100, with replay and restore reports kept separate on each device.
+
+Deliberately omitting events, exposure, minima or phase history changes later
+assessment while the physical trajectory still agrees. Stale overwritten native
+work and stale transcript values must permit exact continuation. Incompatible
+thresholds/zones, missing/non-finite snapshots and representation changes reject
+before mutation; an injected native restoration failure makes the destination
+unusable. Comparison tests reject non-finite later rows on either side, unmatched
+variable records and subtraction overflow. No tolerance substitutes for equality.
+
+### Verification record and retained failures
+
+The PR 7 evidence lives under ignored `outputs/suspension-safety/`; supported code
+and test collection never depend on it. PR 0–6 evidence retains its historical
+scope. The verification ledger below is completed only after the final artifacts
+and required host/container/installed runs are checked.
 
 The longer 3 s rim candidate remains **unsupported**: body orientation exceeds the
 original 0.5 rad guard at 1.05 s, after valid boundary 524. It is retained as an
@@ -460,8 +588,21 @@ A first restore-matrix test accidentally reused the original +0.2 N input as its
 supposed divergent pre-zone history. Its assertion requiring actual divergence
 failed before restoration. The corrected private history uses +0.18 N; the opposite
 case uses -0.2 N. This is a verification correction, not a change to the immutable
-reference or assessment threshold. Earlier-loaded test runs and corrected final
-runs are kept distinguishable in the evidence ledger.
+reference or assessment threshold.
+
+A later analytic check found cancellation in the edge/edge Gram determinant for
+almost parallel support edges: an exact 1 nm gap was reported as about 7.78 nm.
+The corrected cross-product calculation preserves the interior closest pair and
+passes the 1e-10 m distance reference. This changes neither physics nor thresholds.
+The eight broad checks loaded before that fix were interrupted and retained. The
+`release-*` checks use the corrected geometry artifact and expanded tests. A final
+validation-only correction rejects impossible zero-budget divergent probes before
+construction. Its red/green regression and actual fresh zero-budget continuation
+are retained separately. `candidate-*` checks use the final artifact for the corrected
+probe/recording paths, installed metadata/types and zero-budget native case. All
+physics, geometry, evaluator and checkpoint modules are byte-identical between
+those two artifacts. Earlier-loaded tests, corrected follow-ups and complete broad
+runs are distinguished in the ledger; interrupted checks do not count as passes.
 
 ### Completion boundary and follow-on
 
