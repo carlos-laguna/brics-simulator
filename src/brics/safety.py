@@ -379,6 +379,9 @@ class SafetyEvent:
     removal: SafetyMargin | None
     exposure_s: float | None
     is_open: bool
+    landing_index: int | None = None
+    first_contact_points: tuple[ContactPoint, ...] = ()
+    extremum_contact_points: tuple[ContactPoint, ...] = ()
     version: str = METRIC_VERSION
 
 
@@ -422,6 +425,7 @@ class HazardAssessment:
     event_count: int
     exposure: SafetyExposure | None
     observation_end_s: float | None
+    maximum_penetration_m: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

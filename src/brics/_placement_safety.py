@@ -496,6 +496,17 @@ def evaluate_boundary(
         key = (m.hazard_id, m.channel_id)
         prior = old.get(key)
         instantaneous = m.hazard_id.startswith("landing-")
+        contact_context = (
+            new_landings[m.channel_id].points
+            if instantaneous and m.channel_id in new_landings
+            else tuple(
+                c
+                for c in contact.contacts or ()
+                if c.surface == m.channel_id.removeprefix("native:")
+            )
+            if m.stage == "native-force" and m.hazard_id == "forbidden-contact"
+            else ()
+        )
         index = next(
             (
                 i
@@ -548,6 +559,9 @@ def evaluate_boundary(
                         None,
                         None if instantaneous else 0.0,
                         not instantaneous,
+                        new_landings[m.channel_id].index if instantaneous else None,
+                        contact_context,
+                        contact_context,
                     )
                 )
             event = events[index]
@@ -563,6 +577,11 @@ def evaluate_boundary(
                 and m.value < event.minimum.value
                 else event.minimum,
                 exposure_s=duration,
+                extremum_contact_points=contact_context
+                if m.value is not None
+                and event.minimum.value is not None
+                and m.value < event.minimum.value
+                else event.extremum_contact_points,
             )
         elif index is not None and m.available:
             event = events[index]
@@ -664,6 +683,11 @@ def evaluate_boundary(
                     ),
                     default=None,
                 ),
+                max(0.0, -minimum.raw_quantity)
+                if name.startswith("zone:")
+                and minimum is not None
+                and minimum.raw_quantity is not None
+                else None,
             )
         )
     result = SafetySample(

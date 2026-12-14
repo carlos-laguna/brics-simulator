@@ -120,6 +120,9 @@ def test_zone_entry_exit_reentry_exposure_initial_and_final_open_events() -> Non
         a.exposure for a in final.assessments if a.hazard_id == "zone:strip"
     )
     assert exposure.sampled_s == 0.004  # left-held intervals [2,4), [4,6) ms
+    assert next(
+        a for a in final.assessments if a.hazard_id == "zone:strip"
+    ).maximum_penetration_m == pytest.approx(0.0001)
     events = [
         e
         for e in final.events
@@ -355,3 +358,24 @@ def test_full_capsule_can_graze_between_clear_endpoints_within_motion_bound() ->
     )
     assert assessment.exposure.sampled_s == 0
     assert assessment.exposure.continuous_upper_s == 0.002
+
+
+def test_collision_and_landing_events_retain_native_context_and_witness_link() -> None:
+    c = config()
+    first = evaluate_boundary(c, geometry(), row(0), 0)
+    point = replace(
+        contact_samples()[1].contacts[0],
+        surface="rim_x_neg",
+        payload_point_velocity_world_m_s=(0, 0, -0.04),
+        relative_velocity_world_m_s=(0, 0, -0.04),
+        relative_normal_velocity_m_s=-0.04,
+    )
+    final = evaluate_boundary(
+        c, geometry(), replace(row(1), contacts=(point,)), 0.002, first
+    )
+    collision = next(e for e in final.events if e.hazard_id == "forbidden-contact")
+    landing = next(e for e in final.events if e.hazard_id == "landing-normal")
+    assert collision.first_contact_points == (point,)
+    assert collision.extremum_contact_points == (point,)
+    assert landing.landing_index == final.landings[0].index
+    assert landing.first_contact_points == final.landings[0].points

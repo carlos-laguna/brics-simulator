@@ -136,3 +136,32 @@ def test_invalid_geometry_is_rejected(field: str, value: tuple[float, ...]) -> N
 def test_float32_quaternion_rounding_is_normalised_without_moving_the_centre() -> None:
     a = BoxGeometry((3, 0, 0), (1, 1, 1), (1.00000002, 0, 0, 0))
     assert box_distance(a, box()).signed_distance_m == 1
+
+
+def test_common_oblique_3d_rotation_preserves_independent_feature_distances() -> None:
+    angle = 0.63
+    q = (cos(angle / 2), *(sin(angle / 2) / sqrt(3) for _ in range(3)))
+    axis = (1 / sqrt(3),) * 3
+    for p, expected in (
+        ((3, 0, 0), 1),
+        ((3, 4, 0), sqrt(5)),
+        ((3, 4, 5), sqrt(14)),
+        ((1.999, 0, 0), -0.001),
+    ):
+        # Independent Rodrigues rotation, applied to both boxes. Rigid isometry
+        # preserves the known face/edge/corner reference and penetration depth.
+        cross = (
+            axis[1] * p[2] - axis[2] * p[1],
+            axis[2] * p[0] - axis[0] * p[2],
+            axis[0] * p[1] - axis[1] * p[0],
+        )
+        dot = sum(axis[i] * p[i] for i in range(3))
+        centre = tuple(
+            p[i] * cos(angle) + cross[i] * sin(angle) + axis[i] * dot * (1 - cos(angle))
+            for i in range(3)
+        )
+        a = BoxGeometry(centre, (1, 1, 1), q)
+        b = BoxGeometry((0, 0, 0), (1, 1, 1), q)
+        assert box_distance(a, b).signed_distance_m == pytest.approx(
+            expected, abs=1e-10
+        )
