@@ -85,3 +85,10 @@ def test_comparison_empty_unmatched_overflow_and_zero_final_capture() -> None:
         SafetyProbeConfig(safety_reference(steps=1), 2)
     with pytest.raises(TypeError):
         SafetyProbeConfig(safety_reference(steps=1), True)
+
+
+def test_zero_budget_allows_fresh_probe_but_cannot_have_divergent_history() -> None:
+    config = safety_reference(steps=0)
+    assert SafetyProbeConfig(config, 0).destination == "fresh"
+    with pytest.raises(ValueError, match="divergent.*at least one"):
+        SafetyProbeConfig(config, 0, "divergent")

@@ -15,6 +15,7 @@ from brics.examples.safety import (
     simulate_safety,
 )
 from brics.safety import BoxGeometry, ExclusionZone
+from brics.safety_probe import SafetyProbeConfig, run_safety_probe
 from tests.test_contact_reference import check_contact_momentum
 
 
@@ -178,6 +179,22 @@ def test_public_checkpoint_initial_final_budget_and_no_persistence(
             continue_safety(snapshot, steps=4 - k)
         with pytest.raises(TypeError, match="in-memory"):
             pickle.dumps(snapshot)
+
+
+def test_actual_zero_budget_fresh_probe_preserves_initial_unavailable_observations(
+    simulation_device: str,
+) -> None:
+    config = safety_reference(device=simulation_device, steps=0)
+    report = run_safety_probe(SafetyProbeConfig(config, 0))
+    assert report.passed and report.replay.identical and report.restore.identical
+    assert len(report.reference_samples) == len(report.restored_samples) == 1
+    initial = report.restored_samples[0]
+    assert initial.contact.contacts is None
+    assert initial.landings == ()
+    assert all(
+        a.exposure is None or a.exposure.sampled_s == 0 for a in initial.assessments
+    )
+    assert continue_safety(capture_safety(config, 0)) == [initial]
 
 
 def test_simultaneous_rim_seat_and_short_removal_restore_all_hazards(

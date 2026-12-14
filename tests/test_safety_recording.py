@@ -179,6 +179,33 @@ def test_actual_execution_records_unsupported_prefix_and_probe_continuation(
     assert probe.checkpoint["divergent_history"]["steps"] > 0
 
 
+def test_zero_budget_divergent_cli_rejects_before_output_or_engine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("invalid probe reached recording or engine construction")
+
+    monkeypatch.setattr(cli, "record_safety_probe", unexpected)
+    with pytest.raises(SystemExit) as caught:
+        cli.main(
+            [
+                "determinism",
+                "--scene",
+                "safety",
+                "--steps",
+                "0",
+                "--snapshot-step",
+                "0",
+                "--destination",
+                "divergent",
+                "--output-dir",
+                str(tmp_path / "invalid"),
+            ]
+        )
+    assert caught.value.code == 2
+    assert not (tmp_path / "invalid").exists()
+
+
 def test_actual_failed_execution_preserves_violation_prefix_and_original_error(
     simulation_device: str,
     tmp_path: Path,

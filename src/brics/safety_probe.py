@@ -20,6 +20,7 @@ class SafetyProbeConfig:
         scene: Original immutable configuration and total budget.
         snapshot_step: Completed boundary, including zero and the final boundary.
         destination: Fresh or genuinely engine-driven divergent verification history.
+            Divergence requires an original budget of at least one physics step.
     """
 
     scene: SafetyConfig = field(default_factory=safety_reference)
@@ -32,6 +33,11 @@ class SafetyProbeConfig:
         _validate_steps(self.snapshot_step, self.scene.contact.wind.actuation.steps)
         if self.destination not in ("fresh", "divergent"):
             raise ValueError("destination must be fresh or divergent")
+        if (
+            self.destination == "divergent"
+            and not self.scene.contact.wind.actuation.steps
+        ):
+            raise ValueError("divergent history requires at least one physics step")
 
 
 @dataclass(frozen=True, slots=True)
