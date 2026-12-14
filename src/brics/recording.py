@@ -51,6 +51,8 @@ from brics.examples.pendulum import (
 from brics.examples.pendulum import (
     backend_description as pendulum_backend_description,
 )
+from brics.examples.safety import _SafetyScene
+from brics.examples.safety import backend_description as safety_backend_description
 from brics.examples.wind import WindConfig, WindSample, simulate_wind
 from brics.examples.wind import backend_description as wind_backend_description
 from brics.pendulum_probe import (
@@ -58,6 +60,8 @@ from brics.pendulum_probe import (
     PendulumProbeReport,
     run_pendulum_probe,
 )
+from brics.safety import SafetyConfig, SafetySample
+from brics.safety_probe import SafetyProbeConfig, SafetyProbeReport, run_safety_probe
 from brics.wind_probe import WindProbeConfig, WindProbeReport, run_wind_probe
 
 
@@ -833,6 +837,164 @@ def record_contact_probe(
         record["construction"] = report.checkpoint["construction"]
         record["trajectories"] = {
             name: _write_contact_trajectory(output_dir, name, samples)
+            for name, samples in (
+                ("reference", report.reference_samples),
+                ("replay", report.replay_samples),
+                ("restored", report.restored_samples),
+            )
+        }
+        record["results"] = {
+            "passed": report.passed,
+            "replay": {**asdict(report.replay), "identical": report.replay.identical},
+            "restore": {
+                **asdict(report.restore),
+                "identical": report.restore.identical,
+            },
+        }
+        record["status"] = "completed"
+        record["finished_at_utc"] = _timestamp()
+        _write_record(path, record)
+        return report
+    except Exception as error:
+        _record_failure(record, path, error, result_key="results")
+        raise
+
+
+def _write_safety_trajectory(
+    output_dir: Path, name: str, samples: Sequence[SafetySample]
+) -> dict[str, Any]:
+    """Preserve every nested physical/evaluator record, including unavailable data."""
+    from brics.examples.contact import _check_finite
+
+    path = output_dir / f"{name}.jsonl"
+    with path.open("x", encoding="utf-8") as stream:
+        for sample in samples:
+            row = asdict(sample)
+            _check_finite(row)
+            stream.write(json.dumps(row, allow_nan=False, sort_keys=True) + "\n")
+    return {
+        "path": path.name,
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "sample_count": len(samples),
+        "format": "one complete SafetySample per line; null unavailable, [] available empty; prefix events and exposure retained",
+        "endpoint_csv": _write_jointed_trajectory(
+            output_dir, name, [s.contact.wind for s in samples]
+        ),
+    }
+
+
+def _safety_assessment(sample: SafetySample, execution_status: str) -> dict[str, Any]:
+    hazards = [asdict(a) for a in sample.assessments]
+    if execution_status != "completed":
+        for hazard in hazards:
+            hazard["complete"] = False
+            if not hazard["violated"]:
+                hazard["outcome"] = None
+    return {
+        "execution_status": execution_status,
+        "last_valid_step": sample.contact.wind.actuation.step_index,
+        "last_valid_time_s": sample.contact.wind.actuation.time_s,
+        "task_outcome": sample.contact.outcome,
+        "hazards": hazards,
+        "events": [asdict(e) for e in sample.events],
+        "landings": [asdict(e) for e in sample.landings],
+        "unobserved_remainder": execution_status != "completed",
+    }
+
+
+def record_safety(config: SafetyConfig, output_dir: Path) -> None:
+    """Record a complete S0 episode or its last valid assessed prefix on failure.
+
+    Args:
+        config: Original physical profiles, total budget and hazard declarations.
+        output_dir: New directory for run.json, full JSONL and physical endpoint CSV.
+
+    Configuration validation precedes output/engine side effects. Completed safety
+    violations and unsuccessful tasks remain completed executions. Unsupported or
+    failed execution retains its original exception, last valid boundary, prior
+    violations/exposure and incomplete assessment; no remainder is filled with zero.
+    Existing directories are refused. Output failures preserve the original error.
+    """
+    backend = safety_backend_description(config)
+    record = _new_record("safety", asdict(config), backend)
+    _create_output_dir(output_dir)
+    path = output_dir / "run.json"
+    _write_record(path, record)
+    scene = None
+    try:
+        scene = _SafetyScene(config)
+        record["construction"] = scene.native_description()
+        record["environment"]["device"] = _device_details(
+            config.contact.wind.actuation.device
+        )
+        samples = scene.advance_safety(config.contact.wind.actuation.steps)
+        record["trajectory"] = _write_safety_trajectory(
+            output_dir, "trajectory", samples
+        )
+        record["assessment"] = _safety_assessment(samples[-1], "completed")
+        record["status"] = "completed"
+        record["finished_at_utc"] = _timestamp()
+        _write_record(path, record)
+    except Exception as error:
+        if scene is not None:
+            record["assessment"] = _safety_assessment(
+                scene.history[-1], scene.failure_status or "failed"
+            )
+            try:
+                record["partial_trajectory"] = _write_safety_trajectory(
+                    output_dir, "partial", scene.history
+                )
+            except Exception as recording_error:  # noqa: BLE001 -- preserve original execution error
+                error.add_note(
+                    f"Could not write last valid safety prefix: {recording_error}"
+                )
+        else:
+            record["assessment"] = {
+                "execution_status": "failed",
+                "last_valid_step": None,
+                "hazards": None,
+                "unobserved_remainder": True,
+            }
+        _record_failure(record, path, error, result_key="trajectory")
+        raise
+
+
+def record_safety_probe(
+    config: SafetyProbeConfig, output_dir: Path
+) -> SafetyProbeReport:
+    """Record separate exact replay/restore reports and complete S0 trajectories.
+
+    Args:
+        config: Original declarations, absolute capture and destination history.
+        output_dir: New directory; an existing directory is never overwritten.
+
+    A comparison mismatch completes with passed=False. Execution or invalid data
+    raises and records failure. Snapshot metadata is not a persistent checkpoint.
+    """
+    if not isinstance(config, SafetyProbeConfig):
+        raise TypeError("config must be a SafetyProbeConfig")
+    record = _new_record(
+        "safety-determinism", asdict(config), safety_backend_description(config.scene)
+    )
+    record["probe"] = {
+        "checks": ["replay", "restore"],
+        "comparison": "exact same-environment numerical equality of every physical/evaluator field; captured boundary counted once",
+        "capture_step": config.snapshot_step,
+        "continuation_steps": config.scene.contact.wind.actuation.steps
+        - config.snapshot_step,
+    }
+    _create_output_dir(output_dir)
+    path = output_dir / "probe.json"
+    _write_record(path, record)
+    try:
+        report = run_safety_probe(config)
+        record["environment"]["device"] = _device_details(
+            config.scene.contact.wind.actuation.device
+        )
+        record["checkpoint"] = report.checkpoint
+        record["construction"] = report.checkpoint["construction"]
+        record["trajectories"] = {
+            name: _write_safety_trajectory(output_dir, name, samples)
             for name, samples in (
                 ("reference", report.reference_samples),
                 ("replay", report.replay_samples),

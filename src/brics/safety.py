@@ -10,8 +10,8 @@ from dataclasses import dataclass, field
 from math import atan2, hypot, isfinite
 
 from brics._placement_geometry import BoxGeometry as BoxGeometry  # noqa: PLC0414 -- public typed re-export
+from brics._placement_geometry import GeometryQuery as GeometryQuery  # noqa: PLC0414 -- public typed re-export
 from brics._placement_geometry import (
-    GeometryQuery,
     Vector,
     _dot,
     _norm,

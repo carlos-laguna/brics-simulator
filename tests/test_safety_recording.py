@@ -1,0 +1,299 @@
+"""S0 recording distinguishes violations, incomplete execution and comparison."""
+
+import json
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from brics import cli, recording
+from brics.examples.free_fall import SimulationError
+from brics.examples.safety import safety_reference
+from brics.safety_probe import (
+    SafetyProbeConfig,
+    SafetyProbeReport,
+    compare_safety_trajectories,
+)
+from tests.test_safety_probe import samples
+
+
+class Scene:
+    def __init__(self, config: Any) -> None:
+        self.history = samples()[:1]
+        self.failure_status = None
+
+    def native_description(self) -> dict[str, Any]:
+        return {"test": "copied native construction"}
+
+    def advance_safety(self, steps: int) -> list[Any]:
+        self.history = samples()
+        return self.history
+
+
+@pytest.fixture
+def fake_scene(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(recording, "_SafetyScene", Scene)
+    monkeypatch.setattr(recording, "_device_details", lambda _: {"alias": "cpu"})
+
+
+def test_complete_record_preserves_raw_records_and_separate_outcomes(
+    tmp_path: Path, fake_scene: None
+) -> None:
+    output = tmp_path / "run"
+    recording.record_safety(safety_reference(steps=1), output)
+    record = json.loads((output / "run.json").read_text())
+    rows = [
+        json.loads(s) for s in (output / "trajectory.jsonl").read_text().splitlines()
+    ]
+    assert record["status"] == "completed"
+    assert record["assessment"]["execution_status"] == "completed"
+    assert record["assessment"]["task_outcome"] == rows[-1]["contact"]["outcome"]
+    assert record["assessment"]["hazards"] == rows[-1]["assessments"]
+    assert rows[0]["contact"]["contacts"] is None
+    assert rows[1]["contact"]["contacts"] == []
+    assert record["backend"]["safety"]["thresholds"]["normal_speed_m_s"] == 0.03
+    with pytest.raises(FileExistsError):
+        recording.record_safety(safety_reference(steps=1), output)
+
+
+@pytest.mark.parametrize("status", ["unsupported excursion", "failed"])
+def test_failure_retains_original_exception_last_boundary_and_incomplete_history(
+    tmp_path: Path, fake_scene: None, monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    failure = SimulationError("original execution error")
+
+    def fail(self: Scene, steps: int) -> None:
+        self.failure_status = status
+        raise failure
+
+    monkeypatch.setattr(Scene, "advance_safety", fail)
+    output = tmp_path / "failure"
+    with pytest.raises(SimulationError) as caught:
+        recording.record_safety(safety_reference(steps=1), output)
+    assert caught.value is failure
+    record = json.loads((output / "run.json").read_text())
+    assert record["status"] == "failed"
+    assert record["error"]["message"] == str(failure)
+    assert record["assessment"]["execution_status"] == status
+    assert record["assessment"]["last_valid_step"] == 0
+    assert all(not a["complete"] for a in record["assessment"]["hazards"])
+    assert record["partial_trajectory"]["sample_count"] == 1
+    assert "trajectory" not in record
+
+
+def test_invalid_config_precedes_output_and_failed_probe_is_completed(
+    tmp_path: Path, fake_scene: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(TypeError):
+        recording.record_safety(None, tmp_path / "invalid")  # type: ignore[arg-type]
+    assert not (tmp_path / "invalid").exists()
+    rows = samples()
+    changed = [rows[0], replace(rows[1], phase="approach")]
+    good = compare_safety_trajectories(rows, rows)
+    bad = compare_safety_trajectories(rows, changed)
+    report = SafetyProbeReport(
+        good, bad, False, tuple(rows), tuple(rows), tuple(changed), {"construction": {}}
+    )
+    monkeypatch.setattr(recording, "run_safety_probe", lambda _: report)
+    output = tmp_path / "probe"
+    assert not recording.record_safety_probe(
+        SafetyProbeConfig(safety_reference(steps=1), 0), output
+    ).passed
+    record = json.loads((output / "probe.json").read_text())
+    assert record["status"] == "completed" and not record["results"]["passed"]
+    assert record["results"]["replay"]["identical"]
+    assert not record["results"]["restore"]["identical"]
+
+
+def test_installed_cli_extension_uses_declared_reference_and_rejects_other_controls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    received = []
+    monkeypatch.setattr(
+        cli, "record_safety", lambda config, path: received.append(config)
+    )
+    assert (
+        cli.main(
+            [
+                "safety",
+                "--reference",
+                "overspeed",
+                "--device",
+                "cpu",
+                "--steps",
+                "0",
+                "--output-dir",
+                str(tmp_path / "run"),
+            ]
+        )
+        == 0
+    )
+    assert received == [safety_reference("overspeed", device="cpu", steps=0)]
+    for flags in (
+        ["--force-x-world-n", "0.1"],
+        ["--tolerance", "0.01"],
+        ["--sequence", "hold"],
+    ):
+        with pytest.raises(SystemExit) as caught:
+            cli.main(
+                [
+                    "determinism",
+                    "--scene",
+                    "safety",
+                    *flags,
+                    "--output-dir",
+                    str(tmp_path / "bad"),
+                ]
+            )
+        assert caught.value.code == 2
+    assert not (tmp_path / "bad").exists()
+
+
+def test_actual_execution_records_unsupported_prefix_and_probe_continuation(
+    simulation_device: str,
+    tmp_path: Path,
+) -> None:
+    output = tmp_path / "unsupported"
+    with pytest.raises(SimulationError, match="Unsupported contact state"):
+        recording.record_safety(
+            safety_reference("rim", device=simulation_device, steps=1500), output
+        )
+    record = json.loads((output / "run.json").read_text())
+    assert record["status"] == "failed"
+    assert record["assessment"]["execution_status"] == "unsupported excursion"
+    assert record["assessment"]["last_valid_step"] == 524
+    assert any(a["violated"] for a in record["assessment"]["hazards"])
+    assert all(not a["complete"] for a in record["assessment"]["hazards"])
+    assert record["partial_trajectory"]["sample_count"] == 525
+    probe = recording.record_safety_probe(
+        SafetyProbeConfig(
+            safety_reference("overspeed", device=simulation_device, steps=500),
+            300,
+            "divergent",
+        ),
+        tmp_path / "probe-native",
+    )
+    assert probe.passed and probe.replay.identical and probe.restore.identical
+    assert probe.reference_samples[-1].landings
+    assert probe.checkpoint["divergent_history"]["steps"] > 0
+
+
+def test_actual_failed_execution_preserves_violation_prefix_and_original_error(
+    simulation_device: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from brics.examples.safety import _SafetyScene
+
+    original = _SafetyScene.advance
+    failure = RuntimeError("injected failure after genuine native rim history")
+
+    def fail_after_contact(self: _SafetyScene, steps: int) -> Any:
+        if self.sample.step_index == 350:
+            raise failure
+        return original(self, steps)
+
+    monkeypatch.setattr(_SafetyScene, "advance", fail_after_contact)
+    with pytest.raises(RuntimeError) as caught:
+        recording.record_safety(
+            safety_reference("rim", device=simulation_device),
+            tmp_path / "failed-native",
+        )
+    assert caught.value is failure
+    record = json.loads((tmp_path / "failed-native" / "run.json").read_text())
+    assert record["assessment"]["last_valid_step"] == 350
+    assert record["assessment"]["execution_status"] == "failed"
+    assert any(a["violated"] for a in record["assessment"]["hazards"])
+    assert not any(a["complete"] for a in record["assessment"]["hazards"])
+
+
+def test_output_failure_does_not_replace_original_execution_exception(
+    tmp_path: Path,
+    fake_scene: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    failure = RuntimeError("original native failure")
+
+    def fail(self: Scene, steps: int) -> None:
+        raise failure
+
+    def disk_error(*args: Any) -> None:
+        raise OSError("output unavailable")
+
+    monkeypatch.setattr(Scene, "advance_safety", fail)
+    monkeypatch.setattr(recording, "_write_safety_trajectory", disk_error)
+    with pytest.raises(RuntimeError) as caught:
+        recording.record_safety(safety_reference(steps=1), tmp_path / "disk-failure")
+    assert caught.value is failure
+    assert "output unavailable" in failure.__notes__[0]
+
+
+def test_invalid_measured_data_is_incomplete_and_does_not_reclassify_prior_boundary(
+    simulation_device: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from brics.examples import safety
+
+    original = safety.evaluate_boundary
+    error = ValueError("injected non-finite measurement")
+
+    def invalid(*args: Any, **kwargs: Any) -> Any:
+        if args[2].wind.actuation.step_index == 2:
+            raise error
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(safety, "evaluate_boundary", invalid)
+    with pytest.raises(ValueError) as caught:
+        recording.record_safety(
+            safety_reference(device=simulation_device, steps=3),
+            tmp_path / "invalid-data",
+        )
+    assert caught.value is error
+    result = json.loads((tmp_path / "invalid-data" / "run.json").read_text())
+    assert result["assessment"]["execution_status"] == "invalid run"
+    assert result["assessment"]["last_valid_step"] == 1
+    assert not any(a["complete"] for a in result["assessment"]["hazards"])
+    rows = [
+        json.loads(r)
+        for r in (tmp_path / "invalid-data" / "partial.jsonl").read_text().splitlines()
+    ]
+    assert [r["contact"]["wind"]["actuation"]["step_index"] for r in rows] == [0, 1]
+
+
+@pytest.mark.parametrize("missing", ["newton", "warp", "mujoco", "mujoco_warp"])
+def test_missing_optional_dependency_fails_s0_before_any_assessment(
+    missing: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import builtins
+
+    original = builtins.__import__
+
+    def unavailable(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == missing:
+            raise ModuleNotFoundError(missing, name=missing)
+        return original(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", unavailable)
+    output = tmp_path / "missing"
+    with pytest.raises(SimulationError):
+        recording.record_safety(safety_reference(steps=0), output)
+    record = json.loads((output / "run.json").read_text())
+    assert record["status"] == "failed"
+    assert record["assessment"]["last_valid_step"] is None
+    assert record["assessment"]["hazards"] is None
+
+
+def test_s0_unavailable_device_is_not_an_empty_success(
+    simulation_device: str, tmp_path: Path
+) -> None:
+    with pytest.raises(SimulationError):
+        recording.record_safety(
+            safety_reference(device="cuda:999999", steps=0), tmp_path / "missing-device"
+        )
+    record = json.loads((tmp_path / "missing-device" / "run.json").read_text())
+    assert record["assessment"]["execution_status"] == "failed"
+    assert record["assessment"]["hazards"] is None
