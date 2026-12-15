@@ -6,7 +6,8 @@ import json
 import os
 import platform
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, fields
 from datetime import UTC, datetime
 from importlib.metadata import distributions
@@ -159,18 +160,44 @@ def _create_output_dir(output_dir: Path) -> None:
         ) from error
 
 
+@contextmanager
+def _best_effort(error: Exception, operation: str) -> Iterator[None]:
+    """Keep an ordinary recovery error as context on the original exception."""
+    try:
+        yield
+    except Exception as secondary:  # noqa: BLE001 -- never replace the primary failure
+        error.add_note(
+            f"Could not {operation}: {type(secondary).__name__}: {secondary}"
+        )
+
+
 def _record_failure(
     record: dict[str, Any], record_path: Path, error: Exception, result_key: str
 ) -> None:
     record["status"] = "failed"
     record.pop(result_key, None)
-    record["finished_at_utc"] = _timestamp()
-    record["error"] = {"type": type(error).__name__, "message": str(error)}
-    try:
+    record["error"] = {"type": type(error).__name__}
+    with _best_effort(error, "write the full failure record"):
+        record["error"]["message"] = str(error)
+        record["finished_at_utc"] = _timestamp()
         _write_record(record_path, record)
-    except OSError as recording_error:
-        # Preserve the original failure even if the output disk also fails.
-        error.add_note(f"Could not update the failed run record: {recording_error}")
+        return
+
+    # One bounded attempt without optional native/device or probe metadata.
+    # Keep assessed evidence independent of those potentially invalid copies.
+    keys = (
+        "schema_version",
+        "scenario",
+        "status",
+        "started_at_utc",
+        "finished_at_utc",
+        "parameters",
+        "error",
+        "assessment",
+        "partial_trajectory",
+    )
+    with _best_effort(error, "write the reduced failure record"):
+        _write_record(record_path, {key: record[key] for key in keys if key in record})
 
 
 def record_free_fall(config: FreeFallConfig, output_dir: Path) -> None:
@@ -900,6 +927,12 @@ def _safety_assessment(
     }
 
 
+def _checked_metadata(details: dict[str, Any]) -> dict[str, Any]:
+    """Reject unrecordable copies before attaching them to a failure record."""
+    json.dumps(details, sort_keys=True, allow_nan=False)
+    return details
+
+
 def record_safety(config: SafetyConfig, output_dir: Path) -> None:
     """Record a complete S0 episode or its last valid assessed prefix on failure.
 
@@ -917,13 +950,13 @@ def record_safety(config: SafetyConfig, output_dir: Path) -> None:
     record = _new_record("safety", asdict(config), backend)
     _create_output_dir(output_dir)
     path = output_dir / "run.json"
-    _write_record(path, record)
     scene = None
     try:
+        _write_record(path, record)
         scene = _SafetyScene(config)
-        record["construction"] = scene.native_description()
-        record["environment"]["device"] = _device_details(
-            config.contact.wind.actuation.device
+        record["construction"] = _checked_metadata(scene.native_description())
+        record["environment"]["device"] = _checked_metadata(
+            _device_details(config.contact.wind.actuation.device)
         )
         samples = scene.advance_safety(config.contact.wind.actuation.steps)
         record["assessment"] = _safety_assessment(samples[-1])
@@ -939,16 +972,13 @@ def record_safety(config: SafetyConfig, output_dir: Path) -> None:
             record["partial_trajectory"] = record.pop("trajectory")
         elif scene is not None:
             if "assessment" not in record:
-                record["assessment"] = _safety_assessment(
-                    scene.history[-1], scene.failure_status
-                )
-            try:
+                with _best_effort(error, "summarise the last assessment"):
+                    record["assessment"] = _safety_assessment(
+                        scene.history[-1], scene.failure_status
+                    )
+            with _best_effort(error, "write the last valid safety prefix"):
                 record["partial_trajectory"] = _write_safety_trajectory(
                     output_dir, "partial", scene.history
-                )
-            except Exception as recording_error:  # noqa: BLE001 -- preserve original execution error
-                error.add_note(
-                    f"Could not write last valid safety prefix: {recording_error}"
                 )
         else:
             record["assessment"] = {
