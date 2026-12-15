@@ -270,6 +270,16 @@ opposite X displacement and no entry, restoration at step two matched all four
 remaining rows, including the capture. This checks one actual divergent history.
 It does not establish divergence for every requested probe destination.
 
+The same zero-buffer zone illustrates the limit of cross-device comparisons.
+In a 550-step seat run, CPU retained the initial positive gap. On GPU, a small
+change in the copied orientation during loading gave entry in [1.010, 1.012] s,
+a minimum gap of about −2e-12 m and 0.088 s of sampled exposure. Independent
+projection onto world X agreed at every endpoint on each device. The entire
+1.1 s remained unresolved between samples on both devices. Neither trace
+establishes physical clearance at this scale. On each device all 551 physical
+rows matched contact alone, replay was exact, and restoration at step 510
+into a previously unloaded destination reproduced all 41 remaining rows.
+
 ## Causal phase and seat permission
 
 `SafetySample.phase` and `seat_permission` are decisions for the **next** interval.
