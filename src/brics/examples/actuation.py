@@ -10,7 +10,7 @@ import os
 import re
 from dataclasses import asdict, dataclass, field, replace
 from importlib.metadata import version
-from math import atan2, cos, isfinite, sin, sqrt
+from math import atan2, cos, hypot, isfinite, sin, sqrt
 from typing import Any
 
 from brics._validation import _real_float
@@ -874,7 +874,7 @@ class _ActuationScene:
             or abs(q) > 0.102
             or abs(qd) > 0.2
             or sqrt(sum(x * x for x in v[:3])) > 0.3
-            or abs(atan2(p[0] - a[0], a[2] - p[2])) > 0.1
+            or atan2(hypot(p[0] - a[0], p[1] - a[1]), a[2] - p[2]) > 0.1
         ):
             raise SimulationError(
                 f"Actuation left supported taut/travel envelope at {time} s: line_length_m={length}, joint_position_m={q}, joint_velocity_m_s={qd}",
