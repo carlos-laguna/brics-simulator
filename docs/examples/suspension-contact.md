@@ -82,6 +82,12 @@ exceeded the rotation bound and is retained as unsupported; the rim reference ha
 a one-second budget. Fixed-anchor, contact-free actuation and wind envelopes are
 unchanged. Unloaded tendon, slack and re-tension are excluded in this family.
 
+The [line angle](suspension-actuation.md#suspension-line-angle) uses the two
+attachment positions. The rotation check uses the payload quaternion after
+the line check passes. In the three-second rim attempt at 2 ms, the line was
+only about 0.00681 rad from vertical when the body passed 0.5 rad at step 525.
+The last validated contact sample was step 524.
+
 ## Contact model and native construction
 
 One frictionless contact law is selected before interpreting results: dimension 1,

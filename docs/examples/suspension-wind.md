@@ -44,7 +44,9 @@ is not evidence for a moving, disturbed support.
 Support velocity, not payload velocity or position, is the servo target. A zero
 command requests rest and does not restore an absolute position. Wind-driven payload
 swing is expected motion; the old vertical-case payload tracking criterion is not
-applied to it. Suspension angle is distinct from payload rigid-body orientation.
+applied to it. The [suspension line angle](suspension-actuation.md#suspension-line-angle)
+uses both horizontal components relative to the moving support. Payload body
+orientation and the direction of the prescribed force do not define that angle.
 
 ### One rectangular gust
 
@@ -487,6 +489,14 @@ clock differences are not substituted for integration timesteps. The retained
 The onset/removal brackets are `[0.498,0.500]` and
 `[1.498,1.500]` s at 2 ms; the first post-removal interval has exactly zero wind.
 The opposing profile returns to +0.2 N at 2 s without a stale zero-force tail.
+
+Rechecking the opposing profile CSVs with both horizontal components gives peaks of
+0.091516878 rad on CPU and 0.091516946 rad on GPU at step 1501. The last
+displayed GPU digit above differs from the recorded values. These runs start
+at −0.01 rad with the motion sequence, a 25 N effort limit, +0.2 N baseline
+and −0.2 N increment over steps `[500, 1000)`. A
+[different public servo schedule](../validation.md#suspension-line-angle)
+with the same wind crosses the physical limit.
 
 All six recorded cases have **zero unloaded intervals** on each device. Public
 applied torque is exactly zero. Maximum recorded angular speed is zero on CPU
