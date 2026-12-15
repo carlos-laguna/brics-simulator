@@ -1,17 +1,19 @@
 """Pure completed-boundary measurement for the single bounded placement family."""
 
 from dataclasses import asdict, dataclass, replace
+from fractions import Fraction
 from math import isfinite
 
 from brics._placement_geometry import (
     BoxGeometry,
-    GeometryQuery,
     Vector,
+    _box,
+    _box_projection,
+    _capsule_projection,
     _dot,
     _norm,
+    _Projection,
     _sub,
-    box_distance,
-    capsule_distance,
 )
 from brics.examples.contact import ContactPoint, ContactSample, _check_finite
 from brics.examples.pendulum import _validate_steps
@@ -53,18 +55,25 @@ class PlacementGeometry:
             )
 
 
-def _region(payload: BoxGeometry, geometry: PlacementGeometry) -> bool:
-    seat, xn, xp, yn, yp = (b for _, b in geometry.fixture)
-    vertices = payload.vertices_world_m
-    return (
-        min(p[0] for p in vertices) >= xn.centre_world_m[0] + xn.half_extents_m[0]
-        and max(p[0] for p in vertices) <= xp.centre_world_m[0] - xp.half_extents_m[0]
-        and min(p[1] for p in vertices) >= yn.centre_world_m[1] + yn.half_extents_m[1]
-        and max(p[1] for p in vertices) <= yp.centre_world_m[1] - yp.half_extents_m[1]
-        and payload.centre_world_m[2] > seat.centre_world_m[2] + seat.half_extents_m[2]
-        and min(p[2] for p in vertices)
-        > seat.centre_world_m[2] - seat.half_extents_m[2]
+def _landing_region(
+    payload: BoxGeometry, geometry: PlacementGeometry
+) -> tuple[bool, Fraction]:
+    """Check the whole footprint and bottom gap before rounding world vertices."""
+    seat, xn, xp, yn, yp = (_box(b) for _, b in geometry.fixture)
+    body = _box(payload)
+    left, right = body.interval(0)
+    front, back = body.interval(1)
+    bottom, _ = body.interval(2)
+    underside, top = seat.interval(2)
+    inside = (
+        left >= xn.interval(0)[1]
+        and right <= xp.interval(0)[0]
+        and front >= yn.interval(1)[1]
+        and back <= yp.interval(1)[0]
+        and payload.centre_world_m[2] > top
+        and bottom > underside
     )
+    return inside, bottom - top
 
 
 def _top_point(point: ContactPoint, geometry: PlacementGeometry) -> bool:
@@ -85,18 +94,14 @@ def _top_point(point: ContactPoint, geometry: PlacementGeometry) -> bool:
 
 
 def _phase(
-    payload: BoxGeometry,
-    geometry: PlacementGeometry,
+    region: bool,
+    gap_m: Fraction,
     contact: ContactSample,
     previous: SafetySample | None,
 ) -> tuple[str, bool]:
-    seat = geometry.fixture[0][1]
-    bottom = min(p[2] for p in payload.vertices_world_m)
-    gap = bottom - seat.centre_world_m[2] - seat.half_extents_m[2]
-    region = _region(payload, geometry)
     permission = region and (
-        (0 <= gap <= 0.04 and contact.wind.actuation.velocity_world_m_s[2] <= 0)
-        or (previous is not None and previous.seat_permission and gap <= 0.001)
+        (0 <= gap_m <= 0.04 and contact.wind.actuation.velocity_world_m_s[2] <= 0)
+        or (previous is not None and previous.seat_permission and gap_m <= 0.001)
     )
     loaded = any(
         c.surface == "seat" and c.normal_force_n > 0 for c in contact.contacts or ()
@@ -226,35 +231,38 @@ def evaluate_boundary(
             raise ValueError(
                 "Endpoint displacement exceeds the declared zone motion tube"
             )
-    phase, permission = _phase(payload, geometry, contact, previous)
+    region, gap_m = _landing_region(payload, geometry)
+    phase, permission = _phase(region, gap_m, contact, previous)
     measured_phase = previous.phase if previous else phase
     permitted = previous.seat_permission if previous else permission
-    region = _region(payload, geometry)
     old = {(m.hazard_id, m.channel_id): m for m in previous.margins} if previous else {}
     margins = []
 
     def add(
         hazard: str,
         channel: str,
-        raw: float | None,
+        raw: float | _Projection | None,
         threshold: float,
         units: str,
         *,
         distance: bool = False,
         closed: bool = False,
         allowance: float = 0,
-        query: GeometryQuery | None = None,
         native: bool = False,
         available: bool = True,
         applicable: bool = True,
         reason: str = "",
         policy: str = "threshold-v1",
     ) -> SafetyMargin:
-        value = (
-            (raw - threshold + allowance if distance else threshold - raw)
-            if raw is not None and available and applicable
-            else None
-        )
+        query = None
+        value = None
+        if isinstance(raw, _Projection):
+            query = raw.query()
+            if available and applicable:
+                value = raw.margin(threshold, allowance)
+            raw = query.signed_distance_m
+        elif raw is not None and available and applicable:
+            value = raw - threshold if distance else threshold - raw
         prior = old.get((hazard, channel))
         margin = SafetyMargin(
             hazard,
@@ -298,10 +306,10 @@ def evaluate_boundary(
     )
     for surface, fixture in geometry.fixture:
         for coverage in ("payload", "rigging"):
-            query = (
-                box_distance(payload, fixture)
+            projection = (
+                _box_projection(payload, fixture)
                 if coverage == "payload"
-                else capsule_distance(
+                else _capsule_projection(
                     a.anchor_position_world_m,
                     a.position_world_m,
                     config.rigging.radius_m,
@@ -314,24 +322,20 @@ def evaluate_boundary(
             add(
                 "clearance",
                 coverage + ":" + surface,
-                query.signed_distance_m,
+                projection,
                 0 if allowed else threshold.clearance_m,
                 "m",
-                distance=True,
                 allowance=threshold.seat_penetration_m if allowed else 0,
-                query=query,
                 policy="seat-top-v1" if allowed else "free-space-v1",
             )
             if coverage == "payload":
                 add(
                     "forbidden-contact",
                     "geometry:" + surface,
-                    query.signed_distance_m,
+                    projection,
                     0,
                     "m",
-                    distance=True,
                     closed=True,
-                    query=query,
                     applicable=not allowed,
                     reason="permitted seat top" if allowed else "",
                     policy="seat-top-v1" if allowed else "forbidden-v1",
@@ -360,10 +364,10 @@ def evaluate_boundary(
         )
     for zone in sorted(config.zones, key=lambda z: z.name):
         for coverage in ("payload", "rigging"):
-            query = (
-                box_distance(payload, zone.geometry)
+            projection = (
+                _box_projection(payload, zone.geometry)
                 if coverage == "payload"
-                else capsule_distance(
+                else _capsule_projection(
                     a.anchor_position_world_m,
                     a.position_world_m,
                     config.rigging.radius_m,
@@ -373,12 +377,10 @@ def evaluate_boundary(
             add(
                 "zone:" + zone.name,
                 coverage,
-                query.signed_distance_m,
+                projection,
                 zone.clearance_m,
                 "m",
-                distance=True,
                 closed=True,
-                query=query,
                 policy="closed-static-zone-v1",
             )
 

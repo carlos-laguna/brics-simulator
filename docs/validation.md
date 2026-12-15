@@ -309,12 +309,19 @@ simulated outcomes within the evaluated conditions.
 ## Placement review
 
 The December 2026 review of `b645e45` identified limits beyond the recorded
-PR 7 cases. Keep those results tied to their tested inputs. Before widening
-the placement task, add regressions for the following observations.
+PR 7 cases. Keep those results tied to their tested inputs.
+
+The [geometry correction](examples/suspension-safety.md#reading-a-near-contact-result)
+addresses the initial static-zone failure. Check both operand orders against
+rational face coordinates and exercise exact contact, adjacent centres and
+non-zero buffers through the actual evaluator. Compare the applicable margin
+before rounding the raw value. Keep the compiled geometry qualification separate
+from the simulated boundary rule.
+
+The following observations remain open before widening the placement task.
 
 | Observation | Required check |
 | --- | --- |
-| A valid static zone can abort the initial query at a near-touching face. | Check both box orders, exact contact and adjacent representable offsets using the compiled half-width. |
 | A late export error can mark completed assessments incomplete. | Preserve the execution, task and assessment results independently of file status. Compare with a genuine mid-run failure. |
 | A requested divergent destination can reproduce the same physical history. | Verify what actually changed before restore and compare the entire suffix separately. |
 | The excursion guard uses only X and Z. A private native test missed excessive Y motion. | Check full polar excursion in both horizontal axes and mixed directions. |

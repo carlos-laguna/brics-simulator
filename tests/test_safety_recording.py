@@ -53,6 +53,7 @@ def test_complete_record_preserves_raw_records_and_separate_outcomes(
     assert rows[0]["contact"]["contacts"] is None
     assert rows[1]["contact"]["contacts"] == []
     assert record["backend"]["safety"]["thresholds"]["normal_speed_m_s"] == 0.03
+    assert record["backend"]["safety"]["geometry_revision"] == 2
     with pytest.raises(FileExistsError):
         recording.record_safety(safety_reference(steps=1), output)
 

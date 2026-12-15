@@ -12,8 +12,9 @@ does not establish real-world safety, calibrated injury or impact behaviour,
 regulatory compliance, a safety controller or a certified risk bound.
 
 See the [placement review](../validation.md#placement-review) for subsequently
-identified limits on near-contact geometry, motion checks, exposure, reporting
-and the interpretation of divergent restore probes.
+identified limits on motion checks, exposure, reporting and the interpretation of
+divergent restore probes. The [geometry correction](#reading-a-near-contact-result)
+addresses the near-touching failure found in that review.
 
 ## Physical and application boundary
 
@@ -136,52 +137,148 @@ summed into a risk score.
 
 ## Geometric query meaning
 
-The evaluator uses **copied endpoint body poses and actual compiled geometry**.
-Native construction already rounds through float32, including CPU models whose
-subsequent dynamics use float64. Nominal dimensions are insufficient for strict
-boundary comparisons. Scalar-first local-to-world quaternions within 1e-5 of unit
-norm are normalised on the copied value; `q` and `-q` are equivalent. Malformed or
-non-finite geometry is rejected. This operation does not modify native state.
+S0 measures the copied endpoint poses and the **compiled** half extents. Even on
+CPU, construction rounds through float32 before the dynamics run. The evaluator
+treats the stored binary64 centres, lengths and quaternion components as the
+inputs. `BoxGeometry` normalises a copied scalar-first local-to-world quaternion
+within the existing 1e-5 norm limit. The query uses its component ratios, dividing
+the quadratic rotation formula by the stored squared norm. This gives orthogonal
+axes even if the stored norm differs slightly from one. Reversing all four signs
+leaves the rotation unchanged. Invalid and non-finite inputs fail validation.
 
-For disjoint boxes, the result is the true minimum Euclidean separation of the
-reconstructed boxes. The finite feature search considers vertex/box and edge/edge
-closest pairs. Faces, edges and corners therefore use Euclidean distance, not the
-largest separating-axis gap. Positive results include both closest points and a
-unit normal from fixture/zone B towards payload A. At exact touching the result is
-zero. For overlap, the negative result is the minimum fixed-orientation translation
-needed to separate the convex boxes: the smallest Minkowski supporting-facet depth
-over box face normals and non-degenerate edge cross products. Containment uses this
-translation depth, not intersection width. Overlapping/touching pairs have no unique
-closest-point witnesses; their point fields are unavailable and the normal is a
-deterministically selected separation direction.
+### Reading a near-contact result
 
-For the capsule, minimise the squared segment/box distance on intervals separated
-by slab crossings, then subtract radius. If the centreline overlaps the box, the
-segment/box Minkowski zonotope has face normals from the box axes and their cross
-products with the segment direction. Its nearest supporting facet gives translation
-depth; radius offsets that signed distance. This includes both endpoints, degenerate
-zero-length segments, oblique lines and containment. Positive capsule witnesses
-lie on the capsule surface and box. It is a measurement proxy, not a cable solver.
+Consider the initial seat reference and a static zone at
+`(0.06000000074505806, 0, -1)` m with half extents `(0.01, 0.1, 0.1)` m.
+The compiled payload half-width is 0.05000000074505806 m. With zero buffer,
+let `u = 2^-59` m (about 1.735e-18 m). Adjacent binary64 centres here differ
+by exactly `4u`.
 
-The old contact guide's SAT gap remains unchanged and separately labelled. It is
-not relabelled as this Euclidean query. The new code has no general mesh support.
+| Zone centre X | Signed gap | Initial payload event |
+| --- | ---: | --- |
+| Next smaller float | −3u | Entry |
+| As given | +u | None |
+| Next larger float | +5u | None |
 
-MuJoCo's `mj_geomDistance` reads cached `geom_xpos`/`geom_xmat`. After the current
-Euler step those arrays describe the preceding force stage, not the transferred
-endpoint. With the contact family's NATIVECCD disable bit it also follows the legacy
-collision path; its result must not be assumed to have the promised Euclidean
-meaning. S0 calls neither that query nor `mj_forward` to refresh geometry. See the
-versioned [MuJoCo 3.12 function documentation](https://mujoco.readthedocs.io/en/3.12.0/APIreference/APIfunctions.html#mj-geomdistance)
+In the middle case both world X witnesses round to the same coordinate.
+Subtracting rounded witnesses loses the gap.
+Changing the centre to 0.06562500074505806 m and half-width to 0.015625 m gives
+exact contact, zero distance and entry on the closed boundary.
+
+For positive separation the points represent one closest pair. Use the recorded
+distance and unit normal from B (fixture or zone) towards A (payload or rigging).
+The evaluator derives both from the unrounded displacement. Coordinates and
+normal components have finite precision. Box queries in reverse order swap the
+same separated witnesses and reverse the normal. At touch and overlap the point
+fields are unavailable. The normal selects a supporting direction for translating
+A. Tied directions, including at coincident centres, have no unique physical
+orientation. Selection is deterministic. A common rigid motion preserves the
+distance mathematically, but rounding the transformed inputs can change a tiny
+gap or select a different tied feature.
+
+The evaluator rounds the raw distance and the applicable margin **separately**.
+It applies the radius, buffer or allowance before rounding the corresponding
+quantity. A rounded raw value can equal the buffer while the recorded margin
+is non-zero. Use `value` and `violating` for threshold decisions. Events and
+sampled exposure consume that decision. The seat footprint and bottom gap also
+use unrounded box spans. A non-zero distance or applicable margin too small to
+survive binary64 rounding fails measurement explicitly.
+
+These signs describe the represented geometry only. A nominal decimal design
+can differ from the compiled geometry by much more than the gap. The recorded
+2e-7 m reconstruction qualification leaves physical clearance at this scale
+unestablished. It does not dilate a zone, grant an allowance or erase a sampled
+event. [Between-sample uncertainty](#between-sample-coverage) remains separate.
+
+### Distance and translation depth
+
+For each box, write its points as the centre plus three rotated half-edges
+multiplied by coefficients in [−1, 1]. A segment uses one half-edge. All these
+vectors are rational for the stored inputs. A common denominator permits integer
+feature tests, including cross products of nearly parallel edges.
+
+The set of differences `D = A − B` has centre equal to the centre difference
+and contains the half-edge contributions of both shapes. The sign of a B
+coefficient can be reversed because the coefficient range is symmetric.
+Each facet has a normal perpendicular to two independent half-edges.
+
+- **Touch or overlap.** If the origin satisfies every supporting half-space,
+  the distance to the nearest supporting plane gives the fixed-orientation
+  translation depth. Report its negative, or zero at touch. This also covers
+  containment. Compare squared depths by cross multiplication.
+- **Separation.** The closest difference lies on a facet visible from the
+  origin. Otherwise a small step towards the origin would remain in the set.
+  The supporting ends fix all non-tangent coefficients. Among tangent
+  half-edges, a linear dependence lets us move coefficients without moving
+  the point until another coefficient reaches an end. Repeating leaves at
+  most two independent free coefficients. Enumerate these parallelograms,
+  testing the perpendicular projection and, when outside, the closest points
+  on the four closed sides.
+- **Verification of a candidate.** Accept a difference `x` only when the
+  minimum of `x · y` over all `y` in D equals `x · x`. This checks that moving
+  towards any feasible point cannot decrease squared length. The minimum is
+  the centre projection minus the sum of absolute half-edge projections.
+  The length of the accepted vector is the Euclidean separation. A positive
+  separating-axis gap alone can underestimate an edge or corner distance.
+
+For the rigging, expanding the centreline by a ball subtracts the radius from
+the signed segment/box distance. This includes both end caps, a point segment,
+centreline intersection and containment. A separated capsule witness is offset
+from the centreline towards the box along the computed normal.
+
+The remaining length involves a square root. Every binary64 rounding midpoint
+is a multiple of `2^-1075`. Integer square root and a remainder test locate the
+length either on that grid or strictly between neighbours. Any binary64 offset
+shifts it by whole cells, so the same information suffices for nearest-even
+rounding of the signed margin. Only the final values enter the public records.
+
+### Geometry revision and checks
+
+Run and probe metadata identify `backend.safety.geometry_revision = 2`.
+This also changes the checkpoint compatibility hash. Earlier records lack this
+field and retain their original results. The S0 v1 quantities, threshold rules,
+record fields on samples and in-memory checkpoint representation are unchanged.
+Rounded values, tied witnesses and boundary classifications may differ across
+revisions. Pin the code and compare within one revision for exact replay.
+
+The [PR 6 axis gaps](suspension-contact.md#timing-forces-and-events) and native
+collision response remain separate. MuJoCo's `mj_geomDistance` reads cached
+`geom_xpos`/`geom_xmat`. After the Euler step those arrays describe the preceding
+force stage. With the contact family's NATIVECCD disable bit it also follows the
+legacy collision path. S0 calls neither that query nor `mj_forward` to refresh
+geometry. See the [MuJoCo 3.12 function documentation](https://mujoco.readthedocs.io/en/3.12.0/APIreference/APIfunctions.html#mj-geomdistance)
 and [Newton 1.6.1 solver documentation](https://newton-physics.github.io/newton/1.6.1/solvers/mujoco.html).
-The pure queries have no native cache, work-array writes or device synchronisation;
-the scene's existing observation transfers supply their copied inputs.
+The pure evaluator writes no native state and adds no device synchronisation.
 
-Independent references cover axis-aligned face/edge/corner gaps, rotated boxes,
-common oblique 3D rotations, exact touching, shallow overlap, containment,
-quaternion sign/normalisation, capsule endpoints and oblique segment/corner gaps.
-Expected values use analytic distances and rigid isometry, never the query under
-test. Actual-engine checks separately verify compiled dimensions, endpoint poses
-and the stale native force-stage arrays.
+The December 2026 correction reproduced the initial exception on CPU and GPU.
+Among 64 nominal face contacts in both orders, nine queries raised and 19 other
+results disagreed in sign with rational projections of the represented inputs.
+All 384 controls at ±1 nm, ±1 µm and ±1 mm retained the expected sign. Revision 2
+matched the rounded rational distance in all 448 queries. An independent local
+110-digit check covered another 256 relatively rotated box pairs and 128
+capsules, using vertex and edge distances, projected intervals and piecewise
+segment minimisation. The rounded distances agreed. These finite samples
+complement the analytic regressions for faces, crossing edges, corners,
+containment, common rotations, quaternion sign and degenerate segments.
+
+Both devices measured the initial cases above. With a held support and +0.2 N
+world-X force for five 2 ms steps, the middle case and a buffered control both
+entered in [0, 0.002] s. Each recorded 0.008 s sampled exposure and continuous
+bounds [0, 0.010] s. All six physical rows matched the contact-only scene.
+Same-device replay matched all six rows. After a different wind history with
+opposite X displacement and no entry, restoration at step two matched all four
+remaining rows, including the capture. This checks one actual divergent history.
+It does not establish divergence for every requested probe destination.
+
+The same zero-buffer zone illustrates the limit of cross-device comparisons.
+In a 550-step seat run, CPU retained the initial positive gap. On GPU, a small
+change in the copied orientation during loading gave entry in [1.010, 1.012] s,
+a minimum gap of about −2e-12 m and 0.088 s of sampled exposure. Independent
+projection onto world X agreed at every endpoint on each device. The entire
+1.1 s remained unresolved between samples on both devices. Neither trace
+establishes physical clearance at this scale. On each device all 551 physical
+rows matched contact alone, replay was exact, and restoration at step 510
+into a previously unloaded destination reproduced all 41 remaining rows.
 
 ## Causal phase and seat permission
 
@@ -604,7 +701,8 @@ variable records and subtraction overflow. No tolerance substitutes for equality
 
 ### Verification record and retained failures
 
-The PR 7 evidence lives under ignored `outputs/suspension-safety/`; supported code
+The original PR 7 evidence predates [geometry revision 2](#geometry-revision-and-checks).
+It lives under ignored `outputs/suspension-safety/`; supported code
 and test collection never depend on it. PR 0–6 evidence retains its historical
 scope. The final ledger below records completed native, artifact and documentation
 checks, with the interrupted outer launcher distinguished from its completed

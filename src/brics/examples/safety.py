@@ -113,6 +113,8 @@ def backend_description(config: SafetyConfig) -> dict[str, Any]:
             "rigging": asdict(config.rigging),
             "zones": [asdict(z) for z in config.zones],
             "geometry": "copied compiled boxes; positive Euclidean distance, negative minimum fixed-orientation translation depth; full closed capsule rigging",
+            "geometry_revision": 2,
+            "geometry_arithmetic": "exact feature tests on copied input ratios; signed distance and applicable margin rounded separately to binary64; rounded witnesses can coincide",
             "numerical_geometry_qualification_m": 2e-7,
             "phase_policy": "causal-seat-top-v1; previous boundary arms full interior footprint from above; top-only native normal/region check; all rims and sides remain forbidden",
             "landing": "first active positive-load interval per pair; both bodies actual point velocities; max approaching normal and tangent with separate witnesses; no duration exposure",

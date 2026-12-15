@@ -303,6 +303,8 @@ class SafetyMargin:
 
     A positive value satisfies the declared boundary rule; zero violates only closed
     zone/collision boundaries. None is unavailable/inapplicable, never a safe zero.
+    Geometric raw quantity and margin round separately after applying the relevant
+    offsets. Subtracting the threshold from a rounded raw value can lose the sign.
     Geometry witnesses use metres/world XYZ. Stage is endpoint or native-force;
     measurement time and reporting boundary are distinct. Numerical uncertainty
     qualifies geometry and never moves a physical threshold.

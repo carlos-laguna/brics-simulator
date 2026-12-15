@@ -1,7 +1,8 @@
 """Analytic evaluator boundaries; these do not replace native scene references."""
 
 from dataclasses import replace
-from math import sqrt
+from fractions import Fraction
+from math import inf, nextafter, sqrt
 
 import pytest
 
@@ -442,3 +443,81 @@ def test_landing_thresholds_and_point_witnesses_are_independent(
         final,
     )
     assert continued.landings == final.landings
+
+
+@pytest.mark.parametrize(
+    "channel,x,z,half,extent",
+    [
+        ("payload", 0.1, -1, 0.01, 0.05000000074505806),
+        ("rigging", 0.05, -0.5, 0.001, 0.002),
+    ],
+)
+def test_zone_margin_applies_buffer_before_rounding_distance(
+    channel: str, x: float, z: float, half: float, extent: float
+) -> None:
+    # Both exact distances are just above their nearest binary64 value.
+    raw = Fraction(x) - Fraction(half) - Fraction(extent)
+    assert raw > float(raw)
+    actual = replace(geometry(), payload_half_extents_m=(0.05000000074505806,) * 3)
+    for buffer in (float(raw), nextafter(float(raw), inf)):
+        zone = ExclusionZone("strip", BoxGeometry((x, 0, z), (half, 0.1, 0.1)), buffer)
+        sample = evaluate_boundary(config(0, (zone,)), actual, row(0), 0)
+        margin = next(
+            m
+            for m in sample.margins
+            if m.hazard_id == "zone:strip" and m.channel_id == channel
+        )
+        assert margin.geometry is not None
+        assert margin.raw_quantity == margin.geometry.signed_distance_m == float(raw)
+        assert margin.value == float(raw - Fraction(buffer))
+        assert margin.violating == (raw <= buffer)
+        assert (
+            any(
+                e.hazard_id == "zone:strip" and e.channel_id == channel
+                for e in sample.events
+            )
+            == margin.violating
+        )
+
+
+@pytest.mark.parametrize("boundary", ["rim", "floor"])
+def test_landing_permission_respects_unrounded_payload_support(boundary: str) -> None:
+    # Exact binary face contact with the compiled dimensions. Tilting the cube
+    # about Y increases its X and Z half spans by h*(sin(theta)+cos(theta)-1).
+    # This is strictly positive for 0 < theta < pi/2, even below a vertex ULP.
+    h = 0.05000000074505806
+    seat_z = -1.080399990081787
+    half = 0.009999999776482582
+    rim_x = 0.07999999821186066
+    tray = geometry()
+    seat = BoxGeometry((0, 0, seat_z), (0.09, 0.09, half))
+    rim = BoxGeometry((rim_x, 0, -1.0654), (half, 0.09, 0.005))
+    actual = replace(
+        tray,
+        payload_half_extents_m=(h,) * 3,
+        fixture=(
+            ("seat", seat),
+            tray.fixture[1],
+            ("rim_x_pos", rim),
+            *tray.fixture[3:],
+        ),
+    )
+    pose = (
+        row(0, x=rim_x - half - h) if boundary == "rim" else row(0, z=seat_z + half + h)
+    )
+    assert evaluate_boundary(config(), actual, pose, 0).seat_permission
+    q = (1.0, 0.0, 2.0**-60, 0.0)
+    tilted = replace(
+        pose,
+        wind=replace(
+            pose.wind, actuation=replace(pose.wind.actuation, rotation_world_wxyz=q)
+        ),
+    )
+    initial = evaluate_boundary(config(), actual, tilted, 0)
+    assert not initial.seat_permission
+    if boundary == "floor":
+        seat_margin = next(
+            m for m in initial.margins if m.channel_id == "geometry:seat"
+        )
+        assert seat_margin.violating and seat_margin.applicable
+        assert any(e.channel_id == "geometry:seat" for e in initial.events)
