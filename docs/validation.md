@@ -93,6 +93,24 @@ versions with the results. A photorealistic image does not establish sensor accu
 or transfer to the physical rig; those claims need comparison with real observations
 under documented conditions.
 
+## Testing access to task information
+
+For a future [engineering task](architecture.md#engineering-information-for-a-task),
+start with one fixture, a dimensioned detail and a delayed survey result. Use
+paired trials to check that the robot can use the material and that the interface
+keeps evaluator data private.
+
+| Change in the test | Expected evidence |
+| --- | --- |
+| Change a hidden fixture offset while holding all delivered inputs and policy state fixed | The same deterministic policy makes identical queries and requests until it can observe a difference. |
+| Revise an issued opening dimension across a specified fit limit | A reference policy changes its decision only once it receives the revision. Record the element, revision, dimensions, units and calculation it used. |
+| Delay, omit or contradict a required reading | The policy follows the specified wait or clarification rule. A reset discards stale replies. Restoration delivers a pending reply exactly once. |
+
+Compare the original detail with an equivalent structured extract and a case
+without that information. Keep tool access, timing and action limits matched.
+Score interpretation and requests for clarification separately from placement,
+contact, hazard measurements and execution failures.
+
 ## Define safety-related measurements precisely
 
 | Measurement | Required definition |
@@ -287,6 +305,24 @@ Real-rig evidence is a later gate for physical accuracy claims. Synchronised pos
 commands, wind, and suitable force measurements would strengthen validation; sensor
 location and bandwidth limit what they establish. Until then, report improvements as
 simulated outcomes within the evaluated conditions.
+
+## Placement review
+
+The December 2026 review of `b645e45` identified limits beyond the recorded
+PR 7 cases. Keep those results tied to their tested inputs. Before widening
+the placement task, add regressions for the following observations.
+
+| Observation | Required check |
+| --- | --- |
+| A valid static zone can abort the initial query at a near-touching face. | Check both box orders, exact contact and adjacent representable offsets using the compiled half-width. |
+| A late export error can mark completed assessments incomplete. | Preserve the execution, task and assessment results independently of file status. Compare with a genuine mid-run failure. |
+| A requested divergent destination can reproduce the same physical history. | Verify what actually changed before restore and compare the entire suffix separately. |
+| The excursion guard uses only X and Z. A private native test missed excessive Y motion. | Check full polar excursion in both horizontal axes and mixed directions. |
+| A constructed switch from geometric to native evidence shortened the longest reported exposure. | Reconstruct consecutive active intervals from the union of the two stages, including across a checkpoint. |
+
+The last two tests establish local failures. Reproduction through an ordinary
+public command profile remains open. Neither passing the reference matrix nor
+matching a replay establishes correctness for every permitted input.
 
 ## Bounded safety measurement references (PR 7)
 

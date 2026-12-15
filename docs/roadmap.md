@@ -20,10 +20,11 @@ Each stage depends on evidence from the preceding work.
 
 ## Near-term milestones
 
-Before extending the examples, trace a delayed observation through the controller's
-decision, the applied command and the resulting motion. Check who advances physics,
-which data the controller can see and what reset must clear and restoration must
-preserve. Inspect candidate rigs in parallel.
+First address the [placement review findings](validation.md#placement-review)
+with focused regression tests. Trace a delayed observation through the controller's
+decision, applied command and resulting motion. For candidate rigs, compare the
+imported bodies, joint connections and attachment frames with the source before
+testing motion.
 
 | Planned stage | Evidence needed to proceed |
 | --- | --- |
@@ -39,6 +40,14 @@ geometry and motion bounds behind each safety channel for the selected rig.
 Before comparing controllers, audit observation access, timing and how failures
 enter the results. The [validation guide](validation.md) sets out the reference
 checks and the additional evidence needed for real-rig accuracy claims.
+
+## Engineering information
+
+Plan for a robot to consult [issued task information](architecture.md#engineering-information-for-a-task)
+alongside its observations. Once a reference task works, try a note, a drawing
+and a survey result for one fixture. Test whether the robot uses the right
+revision and requests clarification when information conflicts. Compare a
+curated BIM extract with the drawing before considering wider import support.
 
 ## Sim-to-real evaluation
 

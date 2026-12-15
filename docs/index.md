@@ -12,8 +12,9 @@ simulation of suspended-load handling and placement.
 > continuation. [Bounded wind loading](examples/suspension-wind.md) adds a prescribed
 > horizontal COM load, one deterministic gust and disturbed continuation. A
 > [bounded receiving tray](examples/suspension-contact.md) adds load-sharing seating,
-> rim response and contact continuation. Persistence, portability and safety S0
-> retain separate gates.
+> rim response and contact continuation. [Bounded safety S0](examples/suspension-safety.md)
+> measures hazards in that scene and preserves assessment history on restoration.
+> Persistent and portable checkpoints remain outside the verified scope.
 
 The [roadmap](roadmap.md) extends the mechanical reference cases towards
 photorealistic camera scenes, reference perception pipelines and perception-driven
@@ -26,7 +27,7 @@ placement. These capabilities remain planned.
 | [Project scope](project-scope.md) | What does the platform serve first, and how can its scope grow? |
 | [Architecture](architecture.md) | Who owns physics, time, observations and integration boundaries? |
 | [Validation and limitations](validation.md) | What evidence supports a result, and what can the simulator not establish? |
-| [Safety framework](safety.md) | How will hazards be represented, measured and evaluated? (proposed design) |
+| [Safety framework](safety.md) | Which hazards can BRICS measure and which remain proposals? |
 | [Interpretability bridge](interpretability.md) | How could model internals be recorded and shown with the scene? (exploratory) |
 | [Free-fall reference example](examples/free-fall.md) | What does the first working example do and how is it verified? |
 | [Pendulum reference](examples/pendulum.md) | How are taut motion, bounded transitions, native tension and compliance verified? |
@@ -34,6 +35,7 @@ placement. These capabilities remain planned.
 | [Suspension actuation](examples/suspension-actuation.md) | What does the bounded velocity servo establish? |
 | [Suspension wind](examples/suspension-wind.md) | How do prescribed loads reach dynamics and survive disturbed continuation? |
 | [Receiving-fixture contact](examples/suspension-contact.md) | How are bounded seating, rim response, native contact records and continuation verified? |
+| [Placement safety S0](examples/suspension-safety.md) | What do landing, clearance, forbidden contact, swing and zone measurements establish? |
 | [Distribution](distribution.md) | What do the artifacts contain, and which installation and tooling checks apply? |
 | [Platform roadmap](roadmap.md) | What should we build next, and what must wait? |
 | [Architecture decisions](adr/README.md) | Which choices have been made and which are still open? |

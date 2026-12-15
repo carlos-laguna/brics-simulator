@@ -1,8 +1,9 @@
 # Safety framework
 
 > **Status:** bounded placement S0 is implemented and verified under the
-> [PR 7 contract](examples/suspension-safety.md), including its completed evidence and
-> explicit coverage limits. The wider catalogue, S1, S2 and research interfaces
+> [PR 7 contract](examples/suspension-safety.md) for the recorded references.
+> The [placement review](validation.md#placement-review) identifies further limits.
+> The wider catalogue, S1, S2 and research interfaces
 > below remain planned. [ADR 006](adr/006-safety-as-measured-platform-capability.md)
 > records the underlying decision.
 
@@ -34,11 +35,11 @@ decide them.
    a hidden safety controller. Reference guard or fallback controllers may be
    provided as documented, optional consumers, so that studies can compare
    behaviour with and against them.
-3. **Margins are continuous; violations are events.** Each hazard exposes a
-   signed margin sampled at physics rate (for example, distance to a keep-out
-   boundary). A violation is a declared crossing of that margin with recorded
-   context. Near misses are visible in the margin record, not lost to a binary
-   flag.
+3. **Margins retain the observation context.** Sample ongoing hazards such as
+   exclusion-zone occupancy at physics rate. Evaluate landing speed at resolved
+   onset. Record the signed margin, availability, violation rule and event
+   context so that near misses remain visible. An instantaneous landing event
+   has no duration exposure.
 4. **Severity is reported, not invented.** BRICS records physical quantities
    (approach speed, impulse, exposure time, minimum separation). It does not
    convert them into injury, damage or monetary severity without a documented,

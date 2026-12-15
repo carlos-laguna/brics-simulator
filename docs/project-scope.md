@@ -60,8 +60,9 @@ unloading. [PR 7 S0](examples/suspension-safety.md) adds explicit hazard declara
 phase-aware geometric margins, native landing speeds, swing, static zones,
 per-hazard exposure and evaluator continuation. Full payload/capsule coverage has
 explicit exclusions and conservative possible-crossing records; it is not continuous
-zone protection. The documented bounded S0 completion criteria are verified on CPU
-and GPU. A complete reusable placement task remains unimplemented.
+zone protection. The bounded CPU and GPU reference results and the
+[subsequent review](validation.md#placement-review) delimit the current evidence.
+A complete reusable placement task remains unimplemented.
 
 The free-fall packaging milestone is complete. A camera investigation can
 accompany further suspended-load work: one inspected rig or crane asset,

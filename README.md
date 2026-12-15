@@ -189,8 +189,8 @@ brics determinism --scene wind --device cpu --force-x-world-n 0 --gust-start-ste
 The [wind guide](https://github.com/carlos-laguna/brics-simulator/blob/main/docs/examples/suspension-wind.md)
 defines the narrower disturbed initial-angle envelope, native force/timing records,
 physical references and immutable original-future continuation. `brics wind --help`
-needs no engine. The same installed-wheel and pinned-container workflows exercise
-all four scenes and their probes; there are no additional dependencies.
+needs no engine. All six reference commands and their replay and restoration
+probes share the same optional engine dependencies.
 
 The default free-fall experiment starts at 1 m, with zero vertical velocity and gravity
 -9.81 m/s², and takes 40 steps of 0.01 s. Use `brics free-fall --help` to see the
