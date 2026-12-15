@@ -13,6 +13,7 @@ from brics.examples.contact import (
     contact_reference,
 )
 from brics.examples.pendulum import _validate_steps
+from brics.restoration import RestorationEvidence, _measure_restoration
 from brics.wind_probe import compare_wind_trajectories
 
 
@@ -23,7 +24,7 @@ class ContactProbeConfig:
     Attributes:
         scene: Immutable original geometry, force/command profiles and budget.
         snapshot_step: Absolute boundary with at least one remaining interval.
-        destination: Fresh or actual privately contact/command/wind-divergent history.
+        destination: Fresh or a request for a private diagnostic drive.
     """
 
     scene: ContactConfig = field(default_factory=contact_reference)
@@ -150,6 +151,7 @@ class ContactProbeReport:
     replay_samples: tuple[ContactSample, ...]
     restored_samples: tuple[ContactSample, ...]
     checkpoint: dict[str, Any]
+    restoration_evidence: RestorationEvidence | None = None
 
 
 def run_contact_probe(config: ContactProbeConfig) -> ContactProbeReport:
@@ -160,7 +162,7 @@ def run_contact_probe(config: ContactProbeConfig) -> ContactProbeReport:
     """
     if not isinstance(config, ContactProbeConfig):
         raise TypeError("config must be a ContactProbeConfig")
-    reference, replayed, restored, provenance = _probe_trajectories(
+    reference, replayed, restored, provenance, prior = _probe_trajectories(
         config.scene, config.snapshot_step, config.destination
     )
     replay = compare_contact_trajectories(reference, replayed)
@@ -173,4 +175,10 @@ def run_contact_probe(config: ContactProbeConfig) -> ContactProbeReport:
         tuple(replayed),
         tuple(restored),
         provenance,
+        _measure_restoration(
+            reference,
+            reference[config.snapshot_step],
+            prior,
+            driven=config.destination == "divergent",
+        ),
     )

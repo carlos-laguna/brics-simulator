@@ -873,7 +873,11 @@ def continue_contact(
 def _probe_trajectories(
     config: ContactConfig, snapshot_step: int, destination: str
 ) -> tuple[
-    list[ContactSample], list[ContactSample], list[ContactSample], dict[str, Any]
+    list[ContactSample],
+    list[ContactSample],
+    list[ContactSample],
+    dict[str, Any],
+    tuple[ContactSample, ...],
 ]:
     """Scene-owned probe; divergent interventions never enter the public API."""
     source = _ContactScene(config)
@@ -884,6 +888,7 @@ def _probe_trajectories(
     replay = simulate_contact(config)
     target = _ContactScene(config)
     history = None
+    rows = [target.contact_sample]
     if destination == "divergent":
         active = bool(snapshot.sample.contacts)
         count = min(
@@ -904,10 +909,16 @@ def _probe_trajectories(
             "steps": count,
             "commands": tuple(asdict(c) for c in commands),
             "baseline_force_x_world_n": 0.05,
-            "endpoint": asdict(rows[-1]),
+            "gust": None,
+            "endpoint": asdict(target.contact_sample),
             "ever_loaded": bool(rows[-1].events),
         }
         target.config, target.wind_config = config.wind.actuation, config.wind
+    prior = tuple(rows)
+    if prior[-1] != target.contact_sample:
+        raise ValueError(
+            "Destination history does not end at the live contact boundary"
+        )
     target.restore_contact(snapshot)
     restored = target.advance_contact(remaining)
     provenance = {
@@ -927,7 +938,7 @@ def _probe_trajectories(
         "boundary": "completed validated sample before next input selection; cached force/event interval counted once",
         "construction": source.native_description(),
     }
-    return reference, replay, restored, provenance
+    return reference, replay, restored, provenance, prior
 
 
 def _recorded_contact(
