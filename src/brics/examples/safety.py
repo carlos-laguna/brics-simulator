@@ -411,32 +411,22 @@ def _probe_trajectories(
     history = None
     rows = [target.safety_sample]
     if destination == "divergent":
-        count = min(
-            servo.steps,
-            round(
-                (0.8 if abs(config.contact.fixture_offset_x_m) > 0.09 else 1.5)
-                / servo.time_step_s
-            ),
-        )
-        active = bool(snapshot.sample.contact.contacts)
-        commands = () if active else (VelocityCommand(0, -0.02),)
-        force = -0.2 if config.contact.wind.baseline_force_x_world_n > 0 else 0.2
-        target.config = replace(servo, commands=commands)
-        target.wind_config = replace(
-            config.contact.wind, baseline_force_x_world_n=force, gust=None
-        )
-        rows = target.advance_safety(count)
-        history = {
-            "kind": "engine-driven contact/safety/command/wind history",
-            "steps": count,
-            "commands": tuple(asdict(c) for c in commands),
-            "baseline_force_x_world_n": force,
-            "gust": None,
-            "endpoint": asdict(target.safety_sample),
-            "ever_loaded": bool(rows[-1].contact.events),
-            "ever_violated": any(a.violated for a in rows[-1].assessments),
-        }
-        target.config, target.wind_config = servo, config.contact.wind
+        with target._diagnostic_drive(
+            snapshot.sample.contact, (row.contact for row in reference), 0.2
+        ) as count:
+            rows = target.advance_safety(count)
+            history = {
+                "kind": "engine-driven contact/safety/command/wind history",
+                "steps": count,
+                "commands": tuple(asdict(c) for c in target.config.commands),
+                "baseline_force_x_world_n": target.wind_config.baseline_force_x_world_n,
+                "gust": None,
+                "endpoint": asdict(target.safety_sample),
+                "ever_loaded": bool(target.contact_sample.events),
+                "ever_violated": any(
+                    a.violated for a in target.safety_sample.assessments
+                ),
+            }
     prior = tuple(rows)
     if prior[-1] != target.safety_sample:
         raise ValueError("Destination history does not end at the live safety boundary")

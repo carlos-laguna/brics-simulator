@@ -21,6 +21,12 @@ def test_repeated_effective_input_does_not_establish_physical_divergence(
         gust=RectangularGust(0, 3, 0.05) if pulse else None,
     )
     config = replace(base, wind=wind)
+    # Deliberately repeat the earlier private constant drive. The engine,
+    # measurement, compatibility validation and restoration run unchanged.
+    monkeypatch.setattr(
+        "brics.examples.contact._diagnostic_force",
+        lambda rows, magnitude_n: magnitude_n,
+    )
     # Observe the live destination and then call the real restore.
     restore = _ContactScene.restore_contact
     seen = []
@@ -224,3 +230,117 @@ def test_constructed_evaluator_memory_can_differ_with_identical_current_flags() 
         assert q["zone:side.exposure"].first_difference.destination.sampled_s == 0.002
         assert q["zone:side.open_events"].first_difference is None
         assert q["seat_permission"].first_difference is None
+
+
+@pytest.mark.parametrize("safety", [False, True], ids=["contact", "safety"])
+@pytest.mark.parametrize("zero", [False, True], ids=["repeated-wind", "zero-wind"])
+def test_private_drive_changes_applied_force_and_motion_before_rim_loading(
+    simulation_device: str, safety: bool, zero: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from brics.examples.safety import _SafetyScene
+    from brics.safety import SafetyConfig
+    from brics.safety_probe import SafetyProbeConfig, run_safety_probe
+
+    base = contact_reference("rim", device=simulation_device, steps=401)
+    wind = replace(
+        base.wind,
+        baseline_force_x_world_n=0 if zero or safety else 0.05,
+        gust=RectangularGust(0, 401, 0.2) if safety and not zero else None,
+    )
+    config = replace(base, wind=wind, initial_floor_gap_m=0.030)
+    cls = _SafetyScene if safety else _ContactScene
+    kind = "safety" if safety else "contact"
+    advance = getattr(cls, "advance_" + kind)
+    restore = getattr(cls, "restore_" + kind)
+    histories = {}
+    seen = []
+
+    def observe(scene: Any, steps: int) -> list[Any]:
+        rows = advance(scene, steps)
+        histories[scene] = tuple(rows)
+        return rows
+
+    def before(scene: Any, snapshot: Any) -> None:
+        assert scene.config == wind.actuation and scene.wind_config == wind
+        prior = histories[scene]
+        assert prior[-1] == getattr(scene, kind + "_sample")
+        seen.append(prior)
+        restore(scene, snapshot)
+        assert getattr(scene, kind + "_sample") == snapshot.sample
+
+    monkeypatch.setattr(cls, "advance_" + kind, observe)
+    monkeypatch.setattr(cls, "restore_" + kind, before)
+    report = (
+        run_safety_probe(SafetyProbeConfig(SafetyConfig(config), 400, "divergent"))
+        if safety
+        else run_contact_probe(ContactProbeConfig(config, 400, "divergent"))
+    )
+    (destination,) = seen
+    reference = report.reference_samples
+    assert report.passed and report.replay_samples == reference
+    assert report.restored_samples == reference[400:]
+    assert (len(reference), len(destination), len(report.restored_samples)) == (
+        402,
+        401,
+        2,
+    )
+    assert destination[0] == reference[0]
+    evidence = report.restoration_evidence
+    assert evidence is not None and evidence.matched is not None
+    assert evidence.physical_divergence == "observed"
+    assert evidence.matched.identical_rows == 1
+    force = 0.2 if safety else 0.05
+    for i, (left, right) in enumerate(
+        zip(reference[1:401], destination[1:], strict=True), 1
+    ):
+        a, b = (left.contact, right.contact) if safety else (left, right)
+        assert a.contact_time_s == b.contact_time_s == (i - 1) * 0.002
+        assert a.contacts == b.contacts == () and a.events == b.events == ()
+        assert a.wind.native_wind_force_world_n[0] == pytest.approx(
+            0 if zero else force, abs=2e-8
+        )
+        assert b.wind.native_wind_force_world_n[0] == pytest.approx(
+            force if zero else -force, abs=2e-8
+        )
+        assert a.wind.actuation.native_input_m_s == b.wind.actuation.native_input_m_s
+        assert a.wind.actuation.position_world_m != b.wind.actuation.position_world_m
+    for window, index in ((evidence.matched, 1), (evidence.before_restore, 400)):
+        q = window.quantities
+        assert q["native_wind_force_world_n"].first_difference.reference_step == index
+        assert q["native_input_m_s"].first_difference is None
+        assert q["position_world_m"].first_difference.destination_step == index
+        assert q["loaded_surfaces"].first_difference is None
+        assert q["open_contact_events"].first_difference is None
+
+
+def test_drive_uses_effective_interval_inputs_and_restores_command_edges(
+    simulation_device: str,
+) -> None:
+    from brics.examples.actuation import VelocityCommand
+
+    base = contact_reference(device=simulation_device, steps=4, time_step_s=0.001)
+    commands = (VelocityCommand(0, -0.17), VelocityCommand(2, 0.01))
+    wind = replace(
+        base.wind,
+        actuation=replace(base.wind.actuation, commands=commands),
+        baseline_force_x_world_n=0.05,
+        gust=RectangularGust(0, 2, -0.05),
+    )
+    scene = replace(base, wind=wind)
+    report = run_contact_probe(ContactProbeConfig(scene, 0, "divergent"))
+    assert report.passed and report.reference_samples == report.restored_samples
+    assert [
+        x.wind.requested_wind_force_world_n[0] for x in report.restored_samples[1:]
+    ] == [0, 0, 0.05, 0.05]
+    assert report.restored_samples[3].wind.actuation.native_input_m_s == pytest.approx(
+        0.01
+    )
+    evidence = report.restoration_evidence
+    q = evidence.matched.quantities
+    assert q["requested_velocity_z_world_m_s"].first_difference.reference == -0.17
+    assert q["applied_velocity_z_world_m_s"].first_difference.reference == -0.05
+    assert q["native_input_m_s"].first_difference.reference == -0.05000000074505806
+    assert q["native_input_m_s"].first_difference.destination == -0.019999999552965164
+    assert q["native_wind_force_world_n"].first_difference.reference == (0, 0, 0)
+    assert q["native_wind_force_world_n"].first_difference.destination[0] < 0
+    assert evidence.before_restore.quantities["native_input_m_s"].compared_rows == 0
