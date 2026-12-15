@@ -846,7 +846,8 @@ class _ActuationScene:
                 )
             if tension <= 0:
                 raise SimulationError(
-                    f"Actuation left supported taut envelope at force time {force_time} s: tension_n={tension}, input_length_m={self.sample.line_length_m}"
+                    f"Actuation left supported taut envelope at force time {force_time} s: tension_n={tension}, input_length_m={self.sample.line_length_m}",
+                    unsupported_excursion=True,
                 )
             observation = {
                 "tension_n": tension,
@@ -876,7 +877,8 @@ class _ActuationScene:
             or abs(atan2(p[0] - a[0], a[2] - p[2])) > 0.1
         ):
             raise SimulationError(
-                f"Actuation left supported taut/travel envelope at {time} s: line_length_m={length}, joint_position_m={q}, joint_velocity_m_s={qd}"
+                f"Actuation left supported taut/travel envelope at {time} s: line_length_m={length}, joint_position_m={q}, joint_velocity_m_s={qd}",
+                unsupported_excursion=True,
             )
         return ActuationSample(
             step_index,

@@ -325,3 +325,298 @@ def test_s0_unavailable_device_is_not_an_empty_success(
     record = json.loads((tmp_path / "missing-device" / "run.json").read_text())
     assert record["assessment"]["execution_status"] == "failed"
     assert record["assessment"]["hazards"] is None
+
+
+@pytest.mark.parametrize(
+    "secondary",
+    [ValueError("invalid JSON"), TypeError("bad metadata"), OSError("no space")],
+)
+@pytest.mark.parametrize("persistent", [False, True])
+def test_failure_writer_preserves_primary_and_attempts_a_reduced_record(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_scene: None,
+    secondary: Exception,
+    persistent: bool,
+) -> None:
+    primary = RuntimeError("step failed")
+    original = recording._write_record
+    states = []
+
+    def fail_step(self: Scene, steps: int) -> None:
+        raise primary
+
+    def fail_report(path: Path, record: dict[str, Any]) -> None:
+        states.append(record["status"])
+        if record["status"] == "failed" and (persistent or states.count("failed") == 1):
+            raise secondary
+        original(path, record)
+
+    monkeypatch.setattr(Scene, "advance_safety", fail_step)
+    monkeypatch.setattr(recording, "_write_record", fail_report)
+    output = tmp_path / "recovery"
+    with pytest.raises(RuntimeError) as caught:
+        recording.record_safety(safety_reference(steps=1), output)
+    assert caught.value is primary
+    assert caught.traceback[-1].name == "fail_step"
+    assert states == ["running", "failed", "failed"]
+    assert str(secondary) in primary.__notes__[0]
+    record = json.loads((output / "run.json").read_text())
+    if persistent:
+        assert record["status"] == "running"
+        assert len(primary.__notes__) == 2
+    else:
+        assert record["status"] == "failed"
+        assert record["error"] == {"type": "RuntimeError", "message": str(primary)}
+        assert record["assessment"]["last_valid_step"] == 0
+        assert record["partial_trajectory"]["sample_count"] == 1
+
+
+def test_initial_manifest_failure_prevents_construction_and_reports_no_sample(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = recording._write_record
+    failure = OSError("initial manifest unavailable")
+
+    def fail_running(path: Path, record: dict[str, Any]) -> None:
+        if record["status"] == "running":
+            raise failure
+        original(path, record)
+
+    monkeypatch.setattr(recording, "_write_record", fail_running)
+    monkeypatch.setattr(recording, "_SafetyScene", lambda _: pytest.fail("constructed"))
+    output = tmp_path / "initial"
+    with pytest.raises(OSError) as caught:
+        recording.record_safety(safety_reference(steps=0), output)
+    assert caught.value is failure
+    assert list(output.iterdir()) == [output / "run.json"]
+    record = json.loads((output / "run.json").read_text())
+    assert record["status"] == "failed"
+    assert record["assessment"]["hazards"] is None
+    assert record["assessment"]["last_valid_step"] is None
+    assert "partial_trajectory" not in record
+
+
+@pytest.mark.parametrize(
+    "bad,exception",
+    [(float("nan"), ValueError), (float("inf"), ValueError), (object(), TypeError)],
+)
+@pytest.mark.parametrize("steps", [0, 2])
+def test_bad_copied_metadata_stops_before_stepping_without_losing_initial_assessment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    simulation_device: str,
+    bad: object,
+    exception: type[Exception],
+    steps: int,
+) -> None:
+    from brics.examples.safety import _SafetyScene
+
+    original = _SafetyScene.native_description
+
+    def invalid(self: _SafetyScene) -> dict[str, Any]:
+        return {**original(self), "solver_tolerance": bad}
+
+    monkeypatch.setattr(_SafetyScene, "native_description", invalid)
+    monkeypatch.setattr(_SafetyScene, "advance", lambda *_: pytest.fail("stepped"))
+    output = tmp_path / "metadata"
+    with pytest.raises(exception) as caught:
+        recording.record_safety(
+            safety_reference(device=simulation_device, steps=steps), output
+        )
+    record = json.loads((output / "run.json").read_text())
+    json.dumps(record, allow_nan=False)
+    assert record["status"] == "failed" and "construction" not in record
+    assert record["error"] == {"message": str(caught.value), "type": exception.__name__}
+    assert record["assessment"]["last_valid_step"] == 0
+    assert record["assessment"]["unobserved_remainder"] == bool(steps)
+    assert record["assessment"]["execution_status"] == (
+        "failed" if steps else "completed"
+    )
+    assert record["partial_trajectory"]["sample_count"] == 1
+
+
+@pytest.mark.parametrize("stage", ["assessment", "prefix"])
+def test_reporting_a_step_error_keeps_independently_recoverable_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_scene: None, stage: str
+) -> None:
+    failure = RuntimeError("step failed")
+
+    def fail_step(self: Scene, steps: int) -> None:
+        raise failure
+
+    def reject(*args: Any) -> None:
+        raise TypeError("unencodable copied field")
+
+    monkeypatch.setattr(Scene, "advance_safety", fail_step)
+    # A CSV failure leaves a JSONL file without a verified pair.
+    monkeypatch.setattr(
+        recording,
+        "_safety_assessment" if stage == "assessment" else "_write_jointed_trajectory",
+        reject,
+    )
+    output = tmp_path / "report"
+    with pytest.raises(RuntimeError) as caught:
+        recording.record_safety(safety_reference(steps=1), output)
+    assert caught.value is failure
+    assert "unencodable copied field" in failure.__notes__[0]
+    record = json.loads((output / "run.json").read_text())
+    assert record["status"] == "failed" and "trajectory" not in record
+    assert (output / "partial.jsonl").is_file()
+    if stage == "prefix":
+        assert "partial_trajectory" not in record
+        assert record["assessment"]["last_valid_step"] == 0
+    else:
+        assert "assessment" not in record
+        assert record["partial_trajectory"]["sample_count"] == 1
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        ValueError("unexpected input"),
+        TypeError("unexpected type"),
+        SimulationError("Unsupported contact state in an unrelated operation"),
+    ],
+)
+def test_backend_failure_is_neither_measurement_nor_excursion(
+    tmp_path: Path,
+    simulation_device: str,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: Exception,
+) -> None:
+    from brics.examples.safety import _SafetyScene
+
+    select = _SafetyScene._select_command
+
+    def fail_second(self: _SafetyScene, step_index: int) -> None:
+        if step_index == 1:
+            raise fault
+        select(self, step_index)
+
+    monkeypatch.setattr(_SafetyScene, "_select_command", fail_second)
+    output = tmp_path / "backend"
+    with pytest.raises(type(fault)) as caught:
+        recording.record_safety(
+            safety_reference(device=simulation_device, steps=2), output
+        )
+    assert caught.value is fault and caught.traceback[-1].name == "fail_second"
+    record = json.loads((output / "run.json").read_bytes())
+    assert record["assessment"]["execution_status"] == "failed"
+    assert record["assessment"]["last_valid_step"] == 1
+    assert record["partial_trajectory"]["sample_count"] == 2
+
+
+@pytest.mark.parametrize("step_index", [0, 2])
+def test_cli_identifies_rejected_measurement_even_before_first_assessment(
+    tmp_path: Path,
+    simulation_device: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    step_index: int,
+) -> None:
+    from brics.examples import safety
+
+    original = safety.evaluate_boundary
+
+    def reject(*args: Any) -> Any:
+        if args[2].wind.actuation.step_index == step_index:
+            raise ValueError("invalid observed data")
+        return original(*args)
+
+    monkeypatch.setattr(safety, "evaluate_boundary", reject)
+    output = tmp_path / "measurement"
+    assert (
+        cli.main(
+            [
+                "safety",
+                "--steps",
+                "2",
+                "--device",
+                simulation_device,
+                "--output-dir",
+                str(output),
+            ]
+        )
+        == 1
+    )
+    assert "invalid observed data" in capsys.readouterr().err
+    record = json.loads((output / "run.json").read_bytes())
+    assert record["assessment"]["execution_status"] == "invalid run"
+    if step_index == 0:
+        assert record["assessment"]["last_valid_step"] is None
+        assert "partial_trajectory" not in record
+    else:
+        assert record["assessment"]["last_valid_step"] == 1
+        assert record["partial_trajectory"]["sample_count"] == 2
+
+
+@pytest.mark.parametrize("probe", [False, True])
+def test_safety_cli_preserves_unexpected_value_error_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, probe: bool
+) -> None:
+    fault = ValueError("unexpected backend input")
+
+    def fail(*args: Any) -> None:
+        raise fault
+
+    monkeypatch.setattr(cli, "record_safety_probe" if probe else "record_safety", fail)
+    command = ["determinism", "--scene", "safety"] if probe else ["safety"]
+    with pytest.raises(ValueError) as caught:
+        cli.main([*command, "--output-dir", str(tmp_path / "unexpected")])
+    assert caught.value is fault and caught.traceback[-1].name == "fail"
+
+
+def test_safety_cli_shows_recovery_errors_alongside_primary_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fail(*args: Any) -> None:
+        raise OSError("storage unavailable")
+
+    monkeypatch.setattr(recording, "_write_record", fail)
+    assert cli.main(["safety", "--output-dir", str(tmp_path / "unwritable")]) == 1
+    stderr = capsys.readouterr().err
+    assert "brics: error: storage unavailable" in stderr
+    assert "full failure record" in stderr
+    assert "reduced failure record" in stderr
+
+
+def test_invalid_summary_copy_cannot_poison_the_reduced_failure_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_scene: None
+) -> None:
+    primary = RuntimeError("step failed")
+    summarise = recording._safety_assessment
+
+    def fail_step(self: Scene, steps: int) -> None:
+        raise primary
+
+    def corrupt_copy(*args: Any) -> dict[str, Any]:
+        # The original samples remain valid and independently exportable.
+        summary = summarise(*args)
+        summary["last_valid_time_s"] = float("nan")
+        return summary
+
+    monkeypatch.setattr(Scene, "advance_safety", fail_step)
+    monkeypatch.setattr(recording, "_safety_assessment", corrupt_copy)
+    output = tmp_path / "invalid-summary"
+    with pytest.raises(RuntimeError) as caught:
+        recording.record_safety(safety_reference(steps=1), output)
+    assert caught.value is primary and "ValueError" in primary.__notes__[0]
+    record = json.loads((output / "run.json").read_bytes())
+    json.dumps(record, allow_nan=False)
+    assert record["status"] == "failed" and record["error"]["message"] == str(primary)
+    assert "assessment" not in record
+    assert record["partial_trajectory"]["sample_count"] == 1
+
+
+def test_interruption_leaves_running_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_scene: None
+) -> None:
+    def interrupt(self: Scene, steps: int) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Scene, "advance_safety", interrupt)
+    output = tmp_path / "interrupted"
+    with pytest.raises(KeyboardInterrupt):
+        recording.record_safety(safety_reference(steps=1), output)
+    assert json.loads((output / "run.json").read_bytes())["status"] == "running"

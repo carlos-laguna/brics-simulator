@@ -128,6 +128,15 @@ def backend_description(config: SafetyConfig) -> dict[str, Any]:
     }
 
 
+# Built-in validation exceptions must reach callers unchanged, including when
+# the initial assessment fails before the caller has a scene.
+_INVALID_MEASUREMENT = "_brics_invalid_safety_measurement"
+
+
+def _is_invalid_measurement(error: Exception) -> bool:
+    return getattr(error, _INVALID_MEASUREMENT, False) is True
+
+
 class _SafetyScene(_ContactScene):
     """One new completed-boundary observation; inherited code remains sole step owner."""
 
@@ -161,23 +170,31 @@ class _SafetyScene(_ContactScene):
         self.measurement_geometry = PlacementGeometry(
             _vector(m.geom_size[payload]), tuple(fixtures)
         )
-        self.safety_sample = evaluate_boundary(
-            config, self.measurement_geometry, self.contact_sample, 0
-        )
+        self.safety_sample = self._assess(None)
         self.history = [self.safety_sample]
+
+    def _assess(self, previous: SafetySample | None) -> SafetySample:
+        try:
+            return evaluate_boundary(
+                self.safety_config,
+                self.measurement_geometry,
+                self.contact_sample,
+                self.previous_native_time if previous is not None else 0,
+                previous,
+            )
+        except (ValueError, TypeError) as error:
+            setattr(error, _INVALID_MEASUREMENT, True)
+            raise
 
     def _sample(self, step_index: int) -> ActuationSample:
         sample = super()._sample(step_index)
         if step_index:
             # Parent has copied raw force-stage contacts and validated the endpoint.
             # No forward/collision query, force write or next-input selection occurs.
-            self.safety_sample = evaluate_boundary(
-                self.safety_config,
-                self.measurement_geometry,
-                self.contact_sample,
-                self.previous_native_time,
-                self.safety_sample,
-            )
+            self.safety_sample = self._assess(self.safety_sample)
+            # Once evaluated this boundary belongs to the transcript, even if
+            # control never returns to the caller of advance().
+            self.history.append(self.safety_sample)
         return sample
 
     def advance_safety(self, steps: int) -> list[SafetySample]:
@@ -189,18 +206,13 @@ class _SafetyScene(_ContactScene):
             for _ in range(steps):
                 self.advance(1)
                 result.append(self.safety_sample)
-                self.history.append(self.safety_sample)
         except Exception as error:
             self._usable = False
             self.failure_status = (
                 "unsupported excursion"
-                if isinstance(error, SimulationError)
-                and (
-                    "supported taut" in str(error)
-                    or "Unsupported contact state" in str(error)
-                )
+                if isinstance(error, SimulationError) and error.unsupported_excursion
                 else "invalid run"
-                if isinstance(error, (ValueError, TypeError))
+                if _is_invalid_measurement(error)
                 else "failed"
             )
             raise

@@ -12,7 +12,7 @@ from brics.examples.actuation import ActuationConfig, VelocityCommand
 from brics.examples.contact import contact_reference
 from brics.examples.free_fall import FreeFallConfig, SimulationError
 from brics.examples.pendulum import PendulumConfig
-from brics.examples.safety import safety_reference
+from brics.examples.safety import _is_invalid_measurement, safety_reference
 from brics.examples.wind import RectangularGust, WindConfig
 from brics.pendulum_probe import PendulumProbeConfig
 from brics.recording import (
@@ -705,8 +705,14 @@ def _run_safety(
                 return 1
         else:
             record_safety(scene, args.output_dir)
-    except (SimulationError, OSError, ValueError) as error:
+    except (SimulationError, OSError, ValueError, TypeError) as error:
+        if isinstance(error, (ValueError, TypeError)) and not _is_invalid_measurement(
+            error
+        ):
+            raise
         print(f"brics: error: {error}", file=sys.stderr)
+        for note in getattr(error, "__notes__", ()):
+            print(note, file=sys.stderr)
         return 1
     print(f"Saved safety {'probe' if probe else 'run'} record to {args.output_dir}")
     return 0

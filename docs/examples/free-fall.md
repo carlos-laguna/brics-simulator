@@ -98,6 +98,13 @@ or temporary files. Consumers must require `completed` and check the CSV hash;
 file existence alone does not establish a valid run. Atomic replacement protects
 against partial documents, but is not a power-loss durability guarantee.
 
+If writing a failure report also fails, the shared recorder attaches a note to
+the primary exception and tries once to write a reduced failed record. This can
+omit environment and backend details. Both attempts require strict finite JSON.
+If neither succeeds, the original exception still propagates. The
+[S0 prefix rules](suspension-safety.md#when-recording-fails) apply only to that
+scene's ordinary episode recordings.
+
 Malformed input is rejected before creating a run directory. Existing directories
 are never overwritten. A numerical failure writes no trajectory because the physics
 function returns samples only when all steps succeed. An output-writing failure

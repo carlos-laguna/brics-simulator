@@ -174,3 +174,27 @@ def test_free_fall_rejects_wrong_config_before_creating_output(tmp_path: Path) -
     with pytest.raises(TypeError, match="FreeFallConfig"):
         recording.record_free_fall(DeterminismProbeConfig(), output)  # type: ignore[arg-type]
     assert not output.exists()
+
+
+def test_unserialisable_device_does_not_mask_a_trajectory_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    failure = OSError("trajectory unavailable")
+
+    def fail_csv(*args: Any) -> None:
+        raise failure
+
+    monkeypatch.setattr(
+        recording, "simulate_free_fall", lambda **kwargs: [FreeFallSample(0, 1, 0)]
+    )
+    monkeypatch.setattr(recording, "_device_details", lambda _: {"alias": object()})
+    monkeypatch.setattr(recording.csv, "writer", fail_csv)
+    output = tmp_path / "unserialisable"
+    with pytest.raises(OSError) as caught:
+        recording.record_free_fall(FreeFallConfig(steps=0), output)
+    assert caught.value is failure
+    assert "TypeError" in failure.__notes__[0]
+    record = json.loads((output / "run.json").read_text())
+    assert record["scenario"] == "free-fall" and record["status"] == "failed"
+    assert record["error"] == {"type": "OSError", "message": str(failure)}
+    assert "trajectory" not in record

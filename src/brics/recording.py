@@ -6,7 +6,8 @@ import json
 import os
 import platform
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, fields
 from datetime import UTC, datetime
 from importlib.metadata import distributions
@@ -51,7 +52,7 @@ from brics.examples.pendulum import (
 from brics.examples.pendulum import (
     backend_description as pendulum_backend_description,
 )
-from brics.examples.safety import _SafetyScene
+from brics.examples.safety import _is_invalid_measurement, _SafetyScene
 from brics.examples.safety import backend_description as safety_backend_description
 from brics.examples.wind import WindConfig, WindSample, simulate_wind
 from brics.examples.wind import backend_description as wind_backend_description
@@ -79,6 +80,12 @@ def _code_hash() -> str:
         digest.update(path.read_bytes())
         digest.update(b"\0")
     return digest.hexdigest()
+
+
+def _checked_metadata(details: dict[str, Any]) -> dict[str, Any]:
+    """Reject unrecordable copies before attaching them to a failure record."""
+    json.dumps(details, sort_keys=True, allow_nan=False)
+    return details
 
 
 def _write_record(path: Path, record: dict[str, Any]) -> None:
@@ -159,18 +166,46 @@ def _create_output_dir(output_dir: Path) -> None:
         ) from error
 
 
+@contextmanager
+def _best_effort(error: Exception, operation: str) -> Iterator[None]:
+    """Keep an ordinary recovery error as context on the original exception."""
+    try:
+        yield
+    except Exception as secondary:  # noqa: BLE001 -- never replace the primary failure
+        error.add_note(
+            f"Could not {operation}: {type(secondary).__name__}: {secondary}"
+        )
+
+
 def _record_failure(
     record: dict[str, Any], record_path: Path, error: Exception, result_key: str
 ) -> None:
     record["status"] = "failed"
     record.pop(result_key, None)
-    record["finished_at_utc"] = _timestamp()
-    record["error"] = {"type": type(error).__name__, "message": str(error)}
-    try:
+    record["error"] = {"type": type(error).__name__}
+    with _best_effort(error, "write the full failure record"):
+        record["error"]["message"] = str(error)
+        record["finished_at_utc"] = _timestamp()
         _write_record(record_path, record)
-    except OSError as recording_error:
-        # Preserve the original failure even if the output disk also fails.
-        error.add_note(f"Could not update the failed run record: {recording_error}")
+        return
+
+    # One bounded attempt without optional native/device or probe metadata.
+    # Keep assessed evidence independent of those potentially invalid copies.
+    keys = (
+        "schema_version",
+        "scenario",
+        "status",
+        "started_at_utc",
+        "finished_at_utc",
+        "error",
+    )
+    reduced = {key: record[key] for key in keys if key in record}
+    for key in ("parameters", "assessment", "partial_trajectory"):
+        if key in record:
+            with _best_effort(error, f"retain {key} in the reduced failure record"):
+                reduced[key] = _checked_metadata(record[key])
+    with _best_effort(error, "write the reduced failure record"):
+        _write_record(record_path, reduced)
 
 
 def record_free_fall(config: FreeFallConfig, output_dir: Path) -> None:
@@ -883,74 +918,80 @@ def _write_safety_trajectory(
     }
 
 
-def _safety_assessment(sample: SafetySample, execution_status: str) -> dict[str, Any]:
-    hazards = [asdict(a) for a in sample.assessments]
-    if execution_status != "completed":
-        for hazard in hazards:
-            hazard["complete"] = False
-            if not hazard["violated"]:
-                hazard["outcome"] = None
+def _safety_assessment(
+    sample: SafetySample, failure_status: str | None = None
+) -> dict[str, Any]:
+    # Only the evaluator knows which hazards are complete, including at step zero.
+    completed = sample.execution_status == "completed"
     return {
-        "execution_status": execution_status,
+        "execution_status": "completed" if completed else failure_status or "failed",
         "last_valid_step": sample.contact.wind.actuation.step_index,
         "last_valid_time_s": sample.contact.wind.actuation.time_s,
         "task_outcome": sample.contact.outcome,
-        "hazards": hazards,
+        "hazards": [asdict(a) for a in sample.assessments],
         "events": [asdict(e) for e in sample.events],
         "landings": [asdict(e) for e in sample.landings],
-        "unobserved_remainder": execution_status != "completed",
+        "unobserved_remainder": not completed,
     }
 
 
 def record_safety(config: SafetyConfig, output_dir: Path) -> None:
     """Record a complete S0 episode or its last valid assessed prefix on failure.
 
+    A failed recording can contain a completed execution. The last assessed
+    sample determines task outcome, hazard coverage and observed history.
+    Recovery advertises a file pair only after both files have been hashed.
+    An interrupted or unwritable run may have no final manifest.
+
     Args:
         config: Original physical profiles, total budget and hazard declarations.
         output_dir: New directory for run.json, full JSONL and physical endpoint CSV.
 
-    Configuration validation precedes output/engine side effects. Completed safety
-    violations and unsuccessful tasks remain completed executions. Unsupported or
-    failed execution retains its original exception, last valid boundary, prior
-    violations/exposure and incomplete assessment; no remainder is filled with zero.
-    Existing directories are refused. Output failures preserve the original error.
+    Raises:
+        TypeError: For the wrong configuration type before output or engine work.
+        FileExistsError: If the directory already exists.
+        Exception: The original execution, measurement or output error. Secondary
+            recovery failures are attached as exception notes.
     """
     backend = safety_backend_description(config)
     record = _new_record("safety", asdict(config), backend)
     _create_output_dir(output_dir)
     path = output_dir / "run.json"
-    _write_record(path, record)
     scene = None
     try:
+        _write_record(path, record)
         scene = _SafetyScene(config)
-        record["construction"] = scene.native_description()
-        record["environment"]["device"] = _device_details(
-            config.contact.wind.actuation.device
+        record["construction"] = _checked_metadata(scene.native_description())
+        record["environment"]["device"] = _checked_metadata(
+            _device_details(config.contact.wind.actuation.device)
         )
         samples = scene.advance_safety(config.contact.wind.actuation.steps)
+        record["assessment"] = _safety_assessment(samples[-1])
         record["trajectory"] = _write_safety_trajectory(
             output_dir, "trajectory", samples
         )
-        record["assessment"] = _safety_assessment(samples[-1], "completed")
         record["status"] = "completed"
         record["finished_at_utc"] = _timestamp()
         _write_record(path, record)
     except Exception as error:
-        if scene is not None:
-            record["assessment"] = _safety_assessment(
-                scene.history[-1], scene.failure_status or "failed"
-            )
-            try:
+        if "trajectory" in record:
+            # The complete pair was written and hashed before the manifest failed.
+            record["partial_trajectory"] = record.pop("trajectory")
+        elif scene is not None:
+            if "assessment" not in record:
+                with _best_effort(error, "summarise the last assessment"):
+                    record["assessment"] = _safety_assessment(
+                        scene.history[-1], scene.failure_status
+                    )
+            with _best_effort(error, "write the last valid safety prefix"):
                 record["partial_trajectory"] = _write_safety_trajectory(
                     output_dir, "partial", scene.history
                 )
-            except Exception as recording_error:  # noqa: BLE001 -- preserve original execution error
-                error.add_note(
-                    f"Could not write last valid safety prefix: {recording_error}"
-                )
         else:
             record["assessment"] = {
-                "execution_status": "failed",
+                "execution_status": "invalid run"
+                if _is_invalid_measurement(error)
+                else "failed",
                 "last_valid_step": None,
                 "hazards": None,
                 "unobserved_remainder": True,
