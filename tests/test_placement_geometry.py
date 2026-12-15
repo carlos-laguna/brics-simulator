@@ -5,7 +5,7 @@ from math import hypot, inf, nextafter, ulp
 
 import pytest
 
-from brics._placement_geometry import BoxGeometry, box_distance
+from brics._placement_geometry import BoxGeometry, box_distance, capsule_distance
 
 _PAYLOAD_HALF_M = 0.05000000074505806
 _ZONE_X_M = 0.06000000074505806
@@ -128,3 +128,50 @@ def test_exact_tied_contact_has_a_supporting_direction_but_no_points(
     assert result.point_a_world_m is result.point_b_world_m is None
     assert sum(result.normal_b_to_a_world[:count]) == 1
     assert hypot(*result.normal_b_to_a_world) == 1
+
+
+@pytest.mark.parametrize(
+    "x", [nextafter(0.002001, -inf), 0.002001, nextafter(0.002001, inf)]
+)
+def test_rigging_surface_preserves_residual_after_radius_subtraction(x: float) -> None:
+    box = BoxGeometry((x, 0, -0.5), (1e-6, 0.1, 0.1))
+    expected = float(Fraction(x) - Fraction(1e-6) - Fraction(0.002))
+    start, end = (0, 0, 0), (0, 0, -1)
+    query = capsule_distance(start, end, 0.002, box)
+    assert query == capsule_distance(end, start, 0.002, box)
+    assert query.signed_distance_m == expected
+    assert query.normal_b_to_a_world == (-1, 0, 0)
+    if expected > 0:
+        assert query.point_a_world_m is not None and query.point_b_world_m is not None
+        assert query.point_a_world_m[0] == 0.002
+        assert query.point_b_world_m[0] == x - 1e-6
+        assert query.point_a_world_m[1:] == query.point_b_world_m[1:]
+        assert -0.6 <= query.point_a_world_m[2] <= -0.4
+    else:
+        assert query.point_a_world_m is query.point_b_world_m is None
+
+
+def test_zero_length_zero_radius_capsule_has_euclidean_corner_gap() -> None:
+    gap = ulp(1.0)
+    p = (1 + gap, 1 + gap, 1 + gap)
+    result = capsule_distance(p, p, 0, BoxGeometry())
+    assert result.signed_distance_m == hypot(gap, gap, gap)
+    assert result.point_a_world_m == p
+    assert result.point_b_world_m == (1, 1, 1)
+    assert result.normal_b_to_a_world == pytest.approx((3**-0.5,) * 3, abs=1e-15)
+
+
+def test_capsule_touch_and_containment_have_no_separated_witnesses() -> None:
+    for x, distance in ((1.125, 0.0), (0.25, -0.875)):
+        result = capsule_distance((x, 0, -2), (x, 0, 2), 0.125, BoxGeometry())
+        assert result.signed_distance_m == distance
+        assert result.normal_b_to_a_world == (1, 0, 0)
+        assert result.point_a_world_m is result.point_b_world_m is None
+
+
+@pytest.mark.parametrize("bad", [inf, float("nan"), True])
+def test_invalid_capsule_coordinates_and_radius_are_rejected(bad: float) -> None:
+    with pytest.raises((ValueError, TypeError)):
+        capsule_distance((0, 0, 0), (bad, 0, 0), 0, BoxGeometry())
+    with pytest.raises((ValueError, TypeError)):
+        capsule_distance((0, 0, 0), (0, 0, 0), bad, BoxGeometry())

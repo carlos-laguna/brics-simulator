@@ -7,7 +7,8 @@ geometric queries only; they neither resolve contact nor access a simulator.
 
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from itertools import combinations, pairwise, product
+from fractions import Fraction
+from itertools import combinations, product
 from math import hypot, isfinite, isqrt, lcm, sqrt
 
 from brics._validation import _real_float
@@ -137,22 +138,6 @@ class GeometryQuery:
     normal_b_to_a_world: Vector
 
 
-def _projection_radius(box: BoxGeometry, axis: Vector) -> float:
-    return sum(h * abs(_dot(a, axis)) for h, a in zip(box.half_extents_m, box.axes))
-
-
-def _closest(point: Vector, box: BoxGeometry) -> Vector:
-    x, y, z = box.local(point)
-    a, b, c = box.half_extents_m
-    return box.world((max(-a, min(a, x)), max(-b, min(b, y)), max(-c, min(c, z))))
-
-
-def _unit_axes(axes: list[Vector]) -> list[Vector]:
-    # Exactly parallel products vanish. Tiny non-zero products are still retained;
-    # dropping them with a geometric tolerance could hide a separating facet.
-    return [_scale(a, 1 / n) for a in axes if (n := _norm(a)) > 0]
-
-
 # In a common length unit each box is c + sum(t_i * g_i), -1 <= t_i <= 1.
 # The three generators are its rotated half-edges. Keep the denominator implicit
 # in all feature tests, including the projections of almost parallel edges.
@@ -220,18 +205,38 @@ def _unit(v: _IntVector) -> Vector:
 _MIDPOINT_BITS = 1075  # Half the least positive binary64 subnormal is 2**-1075.
 
 
-def _root(square: int, denominator: int) -> float:
-    """Round sqrt(square)/denominator to binary64 without squaring in float."""
+def _root(square: int, denominator: int) -> Fraction:
+    """Locate sqrt(square)/denominator relative to all binary64 midpoints."""
     # Every binary64 rounding midpoint is a multiple of 2**-1075. Keep an
     # exact grid hit, otherwise use the centre of its open grid cell. Both
     # give the same nearest-even rounding as the original square root.
     scaled = square << (2 * _MIDPOINT_BITS)
     floor = isqrt(scaled) // denominator
     remainder = (floor * denominator) ** 2 != scaled
-    result = (2 * floor + remainder) / (1 << (_MIDPOINT_BITS + 1))
-    if result == 0 and square:
+    # Subtracting any binary64 radius translates the grid by whole cells.
+    return Fraction(2 * floor + remainder, 1 << (_MIDPOINT_BITS + 1))
+
+
+def _metres(distance: Fraction) -> float:
+    result = float(distance)
+    if result == 0 and distance:
         raise ValueError("Non-zero geometry distance below binary64 resolution")
     return result
+
+
+@dataclass(frozen=True, slots=True)
+class _Projection:
+    """Signed length on the rounding grid and independently computed witnesses."""
+
+    distance: Fraction
+    point_a: Vector | None
+    point_b: Vector | None
+    normal: Vector
+
+    def query(self) -> GeometryQuery:
+        return GeometryQuery(
+            _metres(self.distance), self.point_a, self.point_b, self.normal
+        )
 
 
 def _point(point: _IntVector, denominator: int) -> Vector:
@@ -267,7 +272,7 @@ def _offset(
 
 def _closest_on_facet(
     a: _Shape, b: _Shape, delta: _IntVector, i: int, j: int, normal: _IntVector
-) -> GeometryQuery | None:
+) -> _Projection | None:
     """Search the visible supporting facet for the global closest difference."""
     generators = a.generators + b.generators
     u, v = generators[i], generators[j]
@@ -300,7 +305,7 @@ def _closest_on_facet(
                 _offset(a.generators, coefficients[: len(a.generators)]),
             )
             denominator = d * a.scale
-            return GeometryQuery(
+            return _Projection(
                 _root(square, denominator),
                 _point(p, denominator),
                 _point(_sub(p, diff), denominator),
@@ -309,7 +314,7 @@ def _closest_on_facet(
     return None
 
 
-def _distance(a: _Shape, b: _Shape) -> GeometryQuery:
+def _distance(a: _Shape, b: _Shape) -> _Projection:
     """Project the origin onto the boundary of the Minkowski difference."""
     scale = lcm(a.scale, b.scale)
     a, b = a.rescale(scale), b.rescale(scale)
@@ -336,8 +341,8 @@ def _distance(a: _Shape, b: _Shape) -> GeometryQuery:
         raise ValueError("No supporting feature for geometry query")
     # The closest supporting plane gives translation depth, even for containment.
     slack, square, normal = depth
-    distance = -_root(slack**2 * square, scale * square) if slack else 0.0
-    return GeometryQuery(distance, None, None, _unit(normal))
+    distance = -_root(slack**2 * square, scale * square)
+    return _Projection(distance, None, None, _unit(normal))
 
 
 def box_distance(a: BoxGeometry, b: BoxGeometry) -> GeometryQuery:
@@ -353,14 +358,14 @@ def box_distance(a: BoxGeometry, b: BoxGeometry) -> GeometryQuery:
     first, second = _box(a), _box(b)
     # Canonical order also swaps the same witnesses for non-unique closest pairs.
     if a.centre_world_m > b.centre_world_m:
-        reverse = _distance(second, first)
+        reverse = _distance(second, first).query()
         return GeometryQuery(
             reverse.signed_distance_m,
             reverse.point_b_world_m,
             reverse.point_a_world_m,
             _scale(reverse.normal_b_to_a_world, -1),
         )
-    return _distance(first, second)
+    return _distance(first, second).query()
 
 
 def capsule_distance(
@@ -374,68 +379,27 @@ def capsule_distance(
         radius_m: Non-negative measurement radius in metres, at most 1e6.
         box: Copied obstacle/zone geometry.
 
-    Segment-to-box separation minimises a piecewise quadratic in segment parameter.
-    Overlap uses the segment/box Minkowski zonotope's facets. Offsetting that convex
-    set by a ball subtracts the radius from its signed distance. This also handles
-    a point segment, containment and a centreline intersecting the box.
+    The segment and box use the same supporting facets as the box query.
+    Expanding the segment by a ball subtracts its radius from signed distance,
+    including for a point segment or a centreline inside the box. Non-zero
+    distances rounding to zero raise ValueError.
     """
-    _tuple(start, 3, "start")
-    _tuple(end, 3, "end")
+    p = _tuple(start, 3, "start")
+    q = _tuple(end, 3, "end")
     radius_m = _real_float(radius_m, "radius_m")
     if not isfinite(radius_m) or not 0 <= radius_m <= 1e6:
         raise ValueError("radius_m must be finite and non-negative")
-    p, q = box.local(start), box.local(end)
-    u = _sub(q, p)
-    cuts = {0.0, 1.0}
-    for x, v, h in zip(p, u, box.half_extents_m):
-        if v:
-            cuts.update(t for sign in (-1, 1) if 0 < (t := (sign * h - x) / v) < 1)
-    times = sorted(cuts)
-    candidates = list(times)
-    for lo, hi in pairwise(times):
-        mid = (lo + hi) / 2
-        numerator = denominator = 0.0
-        for x, v, h in zip(p, u, box.half_extents_m):
-            at = x + v * mid
-            if abs(at) > h:
-                target = h if at > 0 else -h
-                numerator += v * (x - target)
-                denominator += v * v
-        if denominator:
-            candidates.append(max(lo, min(hi, -numerator / denominator)))
-    pairs = []
-    for t in candidates:
-        point = _add(start, _scale(_sub(end, start), t))
-        pairs.append((point, _closest(point, box)))
-    first, second = min(pairs, key=lambda pair: _dot(_sub(*pair), _sub(*pair)))
-    distance = _norm(_sub(first, second))
-    if distance > 1e-14:
-        normal = _scale(_sub(first, second), 1 / distance)
-        signed = distance - radius_m
-        return GeometryQuery(
-            signed,
-            _sub(first, _scale(normal, radius_m)) if signed > 0 else None,
-            second if signed > 0 else None,
-            normal,
-        )
-    direction = _sub(end, start)
-    centre = _scale(_add(start, end), 0.5)
-    delta = _sub(centre, box.centre_world_m)
-    axes = _unit_axes([*box.axes, *(_cross(direction, a) for a in box.axes)])
-    axis = max(
-        axes,
-        key=lambda n: (
-            abs(_dot(delta, n))
-            - 0.5 * abs(_dot(direction, n))
-            - _projection_radius(box, n)
-        ),
-    )
-    gap = (
-        abs(_dot(delta, axis))
-        - 0.5 * abs(_dot(direction, axis))
-        - _projection_radius(box, axis)
-        - radius_m
-    )
-    return GeometryQuery(
-        gap, None, None, _scale(axis, 1 if _dot(delta, axis) >= 0 else -1)
-    )
+    if p > q:
+        p, q = q, p
+    (x, y, z, u, v, w), scale = _integers(p + q)
+    # Midpoint and half-segment, without rounding either endpoint.
+    segment = _Shape((x + u, y + v, z + w), ((u - x, v - y, w - z),), 2 * scale)
+    centreline = _distance(segment, _box(box))
+    signed = centreline.distance - Fraction(radius_m)
+    normal = centreline.normal
+    if signed <= 0:
+        return GeometryQuery(_metres(signed), None, None, normal)
+    if centreline.point_a is None or centreline.point_b is None:
+        raise ValueError("Missing centreline witnesses for separated capsule")
+    surface = _sub(centreline.point_a, _scale(normal, radius_m))
+    return GeometryQuery(_metres(signed), surface, centreline.point_b, normal)
