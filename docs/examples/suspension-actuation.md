@@ -545,15 +545,11 @@ offset-COM diagnostics and full disturbed continuation establish the path. PR 4'
 zero external channels alone established no wind checkpoint completeness. Its
 original zero-wind operating envelope and references remain unchanged.
 
-PR 6 must separately inventory contact constraints, collision caches, friction and
-warm starts, fixture state, contact event history, and sleeping/islands if enabled.
-Restore before/during/after contact in fresh and divergent destinations, including
-grazing, initial overlap, seating and rim strike. Recheck force directions, event
-brackets, impulse and timestep/settings sensitivity. Servo continuation through
-travel limits or wind boundaries is not restore-through-contact evidence. Contact
-and safety S0 remain unimplemented; the full suspended-load milestone and later
-roadmap gates remain open.
-
+The PR 5 handoff called for separate evidence on contact constraints, collision
+caches, friction, warm starts, fixture state, event history and sleeping or islands
+if enabled. Continuation through travel limits and wind boundaries alone could
+only establish the contact-free case. The extensions below describe the subsequent
+contact and safety work and its limits.
 
 ## Bounded contact extension (PR 6)
 

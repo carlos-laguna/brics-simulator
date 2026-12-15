@@ -55,10 +55,12 @@ The current implementation has a small set of working boundaries:
 
 | Module | Current responsibility |
 | --- | --- |
-| `examples.free_fall`, `examples.pendulum`, `examples.actuation`, `examples.wind` | Validated configuration, model construction, sole ownership of stepping, backend provenance and plain samples |
+| `examples.free_fall`, `examples.pendulum`, `examples.actuation`, `examples.wind`, `examples.contact` | Validated configuration, model construction, scene-owned stepping, backend provenance and plain samples |
+| `examples.safety` | Observation and checkpoint integration with the existing contact scene |
+| `safety`, `_placement_geometry`, `_placement_safety` | Plain declarations and records, geometry queries and measurement on copied data |
 | `cli` | Argument parsing, configuration construction and process exit behaviour |
 | `recording` | New output directories, trajectory files and explicit run outcomes |
-| `determinism`, `pendulum_probe`, `actuation_probe`, `wind_probe` | Scene-specific replay/continuation comparison and plain reports |
+| `determinism`, `pendulum_probe`, `actuation_probe`, `wind_probe`, `contact_probe`, `safety_probe` | Scene-specific replay and continuation comparisons and plain reports |
 | `_comparison` | Finite scalar subtraction shared by the scene probes |
 | `_validation` | Internal real-scalar conversion shared by the supported configurations |
 
@@ -296,9 +298,10 @@ observations are captured alongside native integration state. It has one control
 mode, no position-target integration, callback or controller framework. Its finite
 support mass and Euler integration have separate force/momentum references.
 The [wind scene](examples/suspension-wind.md) composes the original servo
-configuration with a bounded baseline and one stateless integer-step gust. It
-extends the existing private scene lifecycle at a single after-clear/before-step
-body-force hook. Models, body mapping, native force observations and checkpoint
+configuration with a bounded baseline and one stateless integer-step gust. At
+each physics step it selects the gust alongside the servo request and applies
+the load after force clearing, before the solver step. Models, body mapping,
+native force observations and checkpoint
 transfer remain scene-owned. There is no general disturbance framework or second
 step authority. Its plain sample contains the unchanged servo sample plus requested,
 applied, Newton and native wind inputs and force-stage COM coordinates. The native
@@ -311,6 +314,36 @@ cleared before next use; restored cached observations are not cleared or reappli
 Persistent or portable checkpoints remain unverified. The separate
 [receiving-tray family](examples/suspension-contact.md) extends same-environment
 continuation to its bounded native contact contract.
+
+### Receiving-tray contact ownership
+
+`_ContactScene` extends the existing wind/servo scene at two narrow construction
+hooks and at completed-boundary observation. It does not duplicate stepping or
+introduce a controller/backend registry. Geometry, native collision selection,
+force-row decoding, capacity checks and checkpoints remain scene-owned. Plain
+`ContactConfig`, `ContactSample`, `ContactEvent` and `ContactCheckpoint` separate
+application records from native handles. JSONL preserves variable contact counts
+and unavailable-versus-empty semantics; endpoint CSV remains compatible with the
+wind fields. The [contact guide](examples/suspension-contact.md) defines the fixed
+law, separate contact envelope, timing, history and safety limitations.
+
+### Bounded S0 ownership and data flow
+
+`_SafetyScene` adds one completed-boundary evaluator call after inherited contact
+extraction and physical validity checks. `_ActuationScene.advance` remains the sole
+native stepping authority. The pure evaluator receives copied endpoint poses,
+compiled box dimensions and cached native force-stage observations; it cannot write
+forces, select inputs or call the solver. It never refreshes stale native geometry
+with forward evaluation. There is no new scene language or episode-runner layer.
+
+`SafetyConfig` holds immutable physical inputs and explicit hazard declarations;
+`SafetySample` holds margins, phase, raw landing points, events, exposure and
+per-hazard assessments. `SafetyCheckpoint` wraps the PR 6 physical/contact inventory
+with that actual evaluator history. Compatibility includes thresholds, geometry,
+provenance and metric/phase/exposure versions. Recorded task outcome, execution and
+assessment completeness remain separate. Pure measurement geometry does not create
+a second physics authority. The [S0 guide](examples/suspension-safety.md) specifies
+causal permission, stages, conservative temporal coverage and exact continuation.
 
 ## Cameras and rendering
 
@@ -392,34 +425,3 @@ dot -Tsvg docs/assets/architecture-timing.dot -o docs/assets/architecture-timing
 
 Inspect the images and commit source and SVG together. Building or reading the
 site does not require Graphviz.
-
-
-### Receiving-tray contact ownership
-
-`_ContactScene` extends the existing wind/servo scene at two narrow construction
-hooks and at completed-boundary observation. It does not duplicate stepping or
-introduce a controller/backend registry. Geometry, native collision selection,
-force-row decoding, capacity checks and checkpoints remain scene-owned. Plain
-`ContactConfig`, `ContactSample`, `ContactEvent` and `ContactCheckpoint` separate
-application records from native handles. JSONL preserves variable contact counts
-and unavailable-versus-empty semantics; endpoint CSV remains compatible with the
-wind fields. The [contact guide](examples/suspension-contact.md) defines the fixed
-law, separate contact envelope, timing, history and safety limitations.
-
-### Bounded S0 ownership and data flow
-
-`_SafetyScene` adds one completed-boundary evaluator call after inherited contact
-extraction and physical validity checks. `_ActuationScene.advance` remains the sole
-native stepping authority. The pure evaluator receives copied endpoint poses,
-compiled box dimensions and cached native force-stage observations; it cannot write
-forces, select inputs or call the solver. It never refreshes stale native geometry
-with forward evaluation. There is no new scene language or episode-runner layer.
-
-`SafetyConfig` holds immutable physical inputs and explicit hazard declarations;
-`SafetySample` holds margins, phase, raw landing points, events, exposure and
-per-hazard assessments. `SafetyCheckpoint` wraps the PR 6 physical/contact inventory
-with that actual evaluator history. Compatibility includes thresholds, geometry,
-provenance and metric/phase/exposure versions. Recorded task outcome, execution and
-assessment completeness remain separate. Pure measurement geometry does not create
-a second physics authority. The [S0 guide](examples/suspension-safety.md) specifies
-causal permission, stages, conservative temporal coverage and exact continuation.
