@@ -389,13 +389,21 @@ class SafetyEvent:
 
 @dataclass(frozen=True, slots=True)
 class SafetyExposure:
-    """Per-hazard union exposure, never a sum over simultaneous channels/hazards.
+    """Sampled exposure in seconds over one hazard's completed intervals.
 
-    Sampled seconds use left-held endpoint indicators and current native-force
-    intervals. Initial observations contribute the first interval, final endpoints
-    none. Continuous lower/upper bounds exist only for zones under the documented
-    bounded Euler motion tube. Unresolved duration remains explicit, not filled with
-    zero. Continuous_s is the current run of sampled violating intervals.
+    Count an interval once if any applicable channel violates at its left
+    endpoint or at its native force stage reported at the right endpoint.
+    Boundary zero has no duration. The final endpoint adds no extra interval.
+
+    sampled_s totals active intervals. continuous_s measures the consecutive
+    active intervals ending at the latest completed interval, even if all
+    events have closed. Only an inactive interval breaks the run.
+    maximum_continuous_s retains the longest such run. observed_duration_s
+    covers all assessed intervals, including inactive ones.
+
+    Only zones have continuous_lower_s and continuous_upper_s bounds on
+    occupancy under the motion tube. unresolved_duration_s records uncertainty
+    within the assessed prefix. No duration includes an unobserved remainder.
     """
 
     sampled_s: float = 0.0
