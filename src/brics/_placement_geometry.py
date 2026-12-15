@@ -157,6 +157,14 @@ class _Shape:
     generators: tuple[_IntVector, ...]
     scale: int
 
+    def interval(self, axis: int) -> tuple[Fraction, Fraction]:
+        """Exact minimum and maximum along one world axis in metres."""
+        radius = sum(abs(g[axis]) for g in self.generators)
+        centre = self.centre[axis]
+        return Fraction(centre - radius, self.scale), Fraction(
+            centre + radius, self.scale
+        )
+
     def rescale(self, scale: int) -> "_Shape":
         if self.scale == scale:
             return self
