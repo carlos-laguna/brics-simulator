@@ -9,7 +9,16 @@ from brics._validation import _real_float
 
 
 class SimulationError(RuntimeError):
-    """An expected dependency, device or numerical failure prevented a valid run."""
+    """An expected dependency, device or numerical failure prevented a valid run.
+
+    Args:
+        *args: Original exception arguments, including the diagnostic message.
+        unsupported_excursion: True only for a physical operating envelope guard.
+    """
+
+    def __init__(self, *args: object, unsupported_excursion: bool = False) -> None:
+        super().__init__(*args)
+        self.unsupported_excursion = unsupported_excursion
 
 
 _SPHERE_RADIUS_M = 0.1

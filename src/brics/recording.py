@@ -52,7 +52,7 @@ from brics.examples.pendulum import (
 from brics.examples.pendulum import (
     backend_description as pendulum_backend_description,
 )
-from brics.examples.safety import _SafetyScene
+from brics.examples.safety import _is_invalid_measurement, _SafetyScene
 from brics.examples.safety import backend_description as safety_backend_description
 from brics.examples.wind import WindConfig, WindSample, simulate_wind
 from brics.examples.wind import backend_description as wind_backend_description
@@ -982,7 +982,9 @@ def record_safety(config: SafetyConfig, output_dir: Path) -> None:
                 )
         else:
             record["assessment"] = {
-                "execution_status": "failed",
+                "execution_status": "invalid run"
+                if _is_invalid_measurement(error)
+                else "failed",
                 "last_valid_step": None,
                 "hazards": None,
                 "unobserved_remainder": True,

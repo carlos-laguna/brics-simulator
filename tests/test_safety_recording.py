@@ -469,3 +469,113 @@ def test_reporting_a_step_error_keeps_independently_recoverable_evidence(
     else:
         assert "assessment" not in record
         assert record["partial_trajectory"]["sample_count"] == 1
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        ValueError("unexpected input"),
+        TypeError("unexpected type"),
+        SimulationError("Unsupported contact state in an unrelated operation"),
+    ],
+)
+def test_backend_failure_is_neither_measurement_nor_excursion(
+    tmp_path: Path,
+    simulation_device: str,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: Exception,
+) -> None:
+    from brics.examples.safety import _SafetyScene
+
+    select = _SafetyScene._select_command
+
+    def fail_second(self: _SafetyScene, step_index: int) -> None:
+        if step_index == 1:
+            raise fault
+        select(self, step_index)
+
+    monkeypatch.setattr(_SafetyScene, "_select_command", fail_second)
+    output = tmp_path / "backend"
+    with pytest.raises(type(fault)) as caught:
+        recording.record_safety(
+            safety_reference(device=simulation_device, steps=2), output
+        )
+    assert caught.value is fault and caught.traceback[-1].name == "fail_second"
+    record = json.loads((output / "run.json").read_bytes())
+    assert record["assessment"]["execution_status"] == "failed"
+    assert record["assessment"]["last_valid_step"] == 1
+    assert record["partial_trajectory"]["sample_count"] == 2
+
+
+@pytest.mark.parametrize("step_index", [0, 2])
+def test_cli_identifies_rejected_measurement_even_before_first_assessment(
+    tmp_path: Path,
+    simulation_device: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    step_index: int,
+) -> None:
+    from brics.examples import safety
+
+    original = safety.evaluate_boundary
+
+    def reject(*args: Any) -> Any:
+        if args[2].wind.actuation.step_index == step_index:
+            raise ValueError("invalid observed data")
+        return original(*args)
+
+    monkeypatch.setattr(safety, "evaluate_boundary", reject)
+    output = tmp_path / "measurement"
+    assert (
+        cli.main(
+            [
+                "safety",
+                "--steps",
+                "2",
+                "--device",
+                simulation_device,
+                "--output-dir",
+                str(output),
+            ]
+        )
+        == 1
+    )
+    assert "invalid observed data" in capsys.readouterr().err
+    record = json.loads((output / "run.json").read_bytes())
+    assert record["assessment"]["execution_status"] == "invalid run"
+    if step_index == 0:
+        assert record["assessment"]["last_valid_step"] is None
+        assert "partial_trajectory" not in record
+    else:
+        assert record["assessment"]["last_valid_step"] == 1
+        assert record["partial_trajectory"]["sample_count"] == 2
+
+
+@pytest.mark.parametrize("probe", [False, True])
+def test_safety_cli_preserves_unexpected_value_error_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, probe: bool
+) -> None:
+    fault = ValueError("unexpected backend input")
+
+    def fail(*args: Any) -> None:
+        raise fault
+
+    monkeypatch.setattr(cli, "record_safety_probe" if probe else "record_safety", fail)
+    command = ["determinism", "--scene", "safety"] if probe else ["safety"]
+    with pytest.raises(ValueError) as caught:
+        cli.main([*command, "--output-dir", str(tmp_path / "unexpected")])
+    assert caught.value is fault and caught.traceback[-1].name == "fail"
+
+
+def test_safety_cli_shows_recovery_errors_alongside_primary_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fail(*args: Any) -> None:
+        raise OSError("storage unavailable")
+
+    monkeypatch.setattr(recording, "_write_record", fail)
+    assert cli.main(["safety", "--output-dir", str(tmp_path / "unwritable")]) == 1
+    stderr = capsys.readouterr().err
+    assert "brics: error: storage unavailable" in stderr
+    assert "full failure record" in stderr
+    assert "reduced failure record" in stderr

@@ -527,7 +527,8 @@ class _ContactScene(_WindScene):
             or sum(c.normal_force_n for c in contacts) > 100
         ):
             raise SimulationError(
-                f"Unsupported contact state at {a.time_s} s: rotation_rad={angle}, angular_speed_rad_s={angular_speed}, geometry={geometry}"
+                f"Unsupported contact state at {a.time_s} s: rotation_rad={angle}, angular_speed_rad_s={angular_speed}, geometry={geometry}",
+                unsupported_excursion=True,
             )
         time = (step_index - 1) * self.config.time_step_s
         previous = self.contact_sample
