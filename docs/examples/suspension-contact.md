@@ -462,7 +462,7 @@ devices the final selected-model capture steps are:
 | Rim | 0, 1, 250, 255, 256, 271, 272, 499, 500 | Off-centre impact, multiplicity change, continued rotation |
 | Release with gust [700,1000) | 0, 1, 505, 506, 540, 541, 700, 701, 704, 705, 750, 1000, 1001, 1004, 1005, 1499, 1500 | Active-contact wind, servo reversal, removal, subsequent flight |
 
-Each capture is restored into fresh, engine-driven divergent and reused
+Each capture in this matrix is restored into fresh, engine-driven and reused
 destinations, with exact full-suffix comparisons and independent momentum checks.
 A separate offset +0.021 m case captures simultaneous seat/rim pair and point-count
 changes through 600 steps, including rim removal. The physics/sensitivity matrix
@@ -511,6 +511,100 @@ parameter provenance, native construction, device/runtime and original profiles
 are recorded. Existing output directories are refused. Running/completed/failed
 records, original exceptions and CLI exit codes retain their existing meanings.
 Ordinary imports, validation and help require no optional engine.
+
+## Reading restoration evidence
+
+For both contact and [placement safety measurements](suspension-safety.md#evaluator-history-before-restore),
+read **what changed before restore** separately from **what matched afterwards**.
+`checkpoint.destination` records the request. To check that a test actually
+replaced a loaded seat with an unloaded state, for example, inspect the force and
+event witnesses at the boundary. A change in wind alone cannot establish that.
+
+```python
+evidence = report.restoration_evidence
+if evidence is not None:
+    print(evidence.physical_divergence)
+    if evidence.matched is not None:
+        pairs = evidence.matched.quantities
+        key = "native_wind_force_world_n"
+        print(pairs[key].compared_rows)
+        print(pairs[key].first_difference)
+    prior = evidence.before_restore.quantities
+    loads = prior["normal_loads_n"]
+    events = prior["open_contact_events"]
+    print(loads.first_difference)
+    print(events.first_difference)
+print(report.replay.identical)
+print(report.restore.identical)
+```
+
+The same fields appear under `restoration_evidence` (version 1) in a completed
+`probe.json`. This addition keeps manifest schema 1, the three trajectory pairs
+and the checkpoint formats. Treat an absent field in an older record or `None`
+in a manually constructed report as **unknown** coverage.
+
+### Which steps are compared
+
+Let `N` be the episode length in intervals, `k` the capture step and `h` the
+number of intervals actually run on the destination before restore.
+
+- `matched` compares source and driven destination at equal steps from 0 through
+  `h`, even when `h` falls before or after `k`. An early change counts even if
+  the endpoints later coincide. A fresh destination has no matched drive.
+- `before_restore` compares the captured sample at `k` with the live destination
+  sample about to be replaced at `h` (0 for fresh). These states may have
+  different ages. Only the matched comparison can establish physical divergence.
+- Replay compares 0 through `N`. Restoration compares `k` through `N`, including
+  the cached boundary once and every remaining interval under the original
+  profiles. A final safety capture checks only the cached boundary.
+
+Each comparison in the evidence gives both start steps, `sample_count` and
+`identical_rows` for full records, including labels. Each quantity counts rows
+with two available values in `compared_rows`. `first_difference` gives both
+values and absolute steps for the first unequal pair. A change between missing
+and present has its own `first_availability_difference`. Check the count before
+interpreting a null witness. For example, initial force data are unavailable.
+An empty contact list is an observation. At step `i > 0`, input and force data
+describe interval `i - 1`, alongside the resulting endpoint motion.
+
+### What counts as physical divergence
+
+- `observed` requires a paired difference in native wind or servo input, measured
+  payload, anchor or joint motion, actuator effort, tension, joint limit force
+  or positive normal load by surface. Orientation treats opposite signs of the
+  same quaternion as equivalent here. Raw rotations remain sign-sensitive in
+  the record and both exact comparisons.
+- `unexercised` means the driven history showed no such difference. Requests
+  can clip or round to the same input. A phase label, clock, contact candidate,
+  event or evaluator history alone cannot establish physical divergence.
+- `not-requested` identifies a fresh destination.
+
+Inspect `contacts` for the native candidates and `active_surfaces` for active
+constraints. `loaded_surfaces` and `normal_loads_n` use only active points
+with positive normal force. `open_contact_events` identifies surface, event
+index and onset bracket. `contact_events` also retains closed history. Dwell,
+contact phase and task outcome are separate observations.
+
+The private drive holds if the capture contains any candidate and otherwise
+requests −0.02 m/s from step zero. It applies a constant X force of magnitude
+0.05 N for contact or 0.2 N for safety. Its sign opposes the first nonzero
+native source X force over the matched intervals, including gusts. With no
+such force it uses positive X. Later forces can coincide. Duration is capped
+by the episode and by 0.8 s for absolute fixture X offsets above 0.09 m or
+1.5 s otherwise. The original profiles are reinstated before restoration.
+
+`checkpoint.divergent_history` retains the actual drive parameters and endpoint
+or is null for fresh. The evidence summarises copied observations. It cannot
+reconstruct every intermediate destination row or identify changes in hidden
+solver state. It adds no simulation or evaluation steps.
+
+The CLI prints physical coverage, replay and restoration separately.
+`results.passed` and exit 0 require both exact comparisons, including labels,
+even when physical divergence was unexercised. A completed mismatch retains
+the first difference and exits 1. Execution or output failure also exits 1.
+Check for a completed record before using results. Failed records may lack
+evidence and there is no guaranteed partial probe trajectory. Invalid arguments
+exit 2.
 
 ## Verification record and retained failures
 
