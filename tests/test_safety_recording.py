@@ -579,3 +579,44 @@ def test_safety_cli_shows_recovery_errors_alongside_primary_failure(
     assert "brics: error: storage unavailable" in stderr
     assert "full failure record" in stderr
     assert "reduced failure record" in stderr
+
+
+def test_invalid_summary_copy_cannot_poison_the_reduced_failure_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_scene: None
+) -> None:
+    primary = RuntimeError("step failed")
+    summarise = recording._safety_assessment
+
+    def fail_step(self: Scene, steps: int) -> None:
+        raise primary
+
+    def corrupt_copy(*args: Any) -> dict[str, Any]:
+        # The original samples remain valid and independently exportable.
+        summary = summarise(*args)
+        summary["last_valid_time_s"] = float("nan")
+        return summary
+
+    monkeypatch.setattr(Scene, "advance_safety", fail_step)
+    monkeypatch.setattr(recording, "_safety_assessment", corrupt_copy)
+    output = tmp_path / "invalid-summary"
+    with pytest.raises(RuntimeError) as caught:
+        recording.record_safety(safety_reference(steps=1), output)
+    assert caught.value is primary and "ValueError" in primary.__notes__[0]
+    record = json.loads((output / "run.json").read_bytes())
+    json.dumps(record, allow_nan=False)
+    assert record["status"] == "failed" and record["error"]["message"] == str(primary)
+    assert "assessment" not in record
+    assert record["partial_trajectory"]["sample_count"] == 1
+
+
+def test_interruption_leaves_running_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_scene: None
+) -> None:
+    def interrupt(self: Scene, steps: int) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Scene, "advance_safety", interrupt)
+    output = tmp_path / "interrupted"
+    with pytest.raises(KeyboardInterrupt):
+        recording.record_safety(safety_reference(steps=1), output)
+    assert json.loads((output / "run.json").read_bytes())["status"] == "running"

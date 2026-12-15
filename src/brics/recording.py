@@ -82,6 +82,12 @@ def _code_hash() -> str:
     return digest.hexdigest()
 
 
+def _checked_metadata(details: dict[str, Any]) -> dict[str, Any]:
+    """Reject unrecordable copies before attaching them to a failure record."""
+    json.dumps(details, sort_keys=True, allow_nan=False)
+    return details
+
+
 def _write_record(path: Path, record: dict[str, Any]) -> None:
     # Replace a whole JSON document; an interrupted write cannot look completed.
     temporary = path.with_suffix(".json.tmp")
@@ -191,13 +197,15 @@ def _record_failure(
         "status",
         "started_at_utc",
         "finished_at_utc",
-        "parameters",
         "error",
-        "assessment",
-        "partial_trajectory",
     )
+    reduced = {key: record[key] for key in keys if key in record}
+    for key in ("parameters", "assessment", "partial_trajectory"):
+        if key in record:
+            with _best_effort(error, f"retain {key} in the reduced failure record"):
+                reduced[key] = _checked_metadata(record[key])
     with _best_effort(error, "write the reduced failure record"):
-        _write_record(record_path, {key: record[key] for key in keys if key in record})
+        _write_record(record_path, reduced)
 
 
 def record_free_fall(config: FreeFallConfig, output_dir: Path) -> None:
@@ -927,24 +935,23 @@ def _safety_assessment(
     }
 
 
-def _checked_metadata(details: dict[str, Any]) -> dict[str, Any]:
-    """Reject unrecordable copies before attaching them to a failure record."""
-    json.dumps(details, sort_keys=True, allow_nan=False)
-    return details
-
-
 def record_safety(config: SafetyConfig, output_dir: Path) -> None:
     """Record a complete S0 episode or its last valid assessed prefix on failure.
+
+    A failed recording can contain a completed execution. The last assessed
+    sample determines task outcome, hazard coverage and observed history.
+    Recovery advertises a file pair only after both files have been hashed.
+    An interrupted or unwritable run may have no final manifest.
 
     Args:
         config: Original physical profiles, total budget and hazard declarations.
         output_dir: New directory for run.json, full JSONL and physical endpoint CSV.
 
-    Configuration validation precedes output/engine side effects. Completed safety
-    violations and unsuccessful tasks remain completed executions. Unsupported or
-    failed execution retains its original exception, last valid boundary, prior
-    violations/exposure and incomplete assessment; no remainder is filled with zero.
-    Existing directories are refused. Output failures preserve the original error.
+    Raises:
+        TypeError: For the wrong configuration type before output or engine work.
+        FileExistsError: If the directory already exists.
+        Exception: The original execution, measurement or output error. Secondary
+            recovery failures are attached as exception notes.
     """
     backend = safety_backend_description(config)
     record = _new_record("safety", asdict(config), backend)
