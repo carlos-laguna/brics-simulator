@@ -11,6 +11,10 @@ Passing these checks establishes only this simulated measurement capability. It
 does not establish real-world safety, calibrated injury or impact behaviour,
 regulatory compliance, a safety controller or a certified risk bound.
 
+See the [placement review](../validation.md#placement-review) for subsequently
+identified limits on near-contact geometry, motion checks, exposure, reporting
+and the interpretation of divergent restore probes.
+
 ## Physical and application boundary
 
 The physical model, guards and task outcome are unchanged. Newton 1.6.1 with Warp

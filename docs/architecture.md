@@ -2,9 +2,9 @@
 
 > **Status:** accepted platform, physics ownership and Python decisions; proposed
 > component interfaces and integrations. The [ADR register](adr/README.md) records
-> the decisions. The [free-fall example](examples/free-fall.md) is implemented;
-> the [fixed-anchor pendulum](examples/pendulum.md) is also implemented. The general
-> task runner and sensors remain planned.
+> the decisions. The [implemented scenes](#component-boundaries) cover free fall
+> through bounded placement measurement. The general task runner and sensors
+> remain planned.
 
 ## Design objective
 
@@ -264,6 +264,24 @@ endpoint state; do not relabel all fields with the endpoint timestamp. Backend
 force estimates, impulses, contact identifiers and peak loads
 are not automatically comparable; see [validation and limitations](validation.md).
 
+### Engineering information for a task
+
+A planned placement experiment could issue a work note, a dimensioned drawing
+or an extract from a building information model (BIM) to a controller. Start
+with a small, fixed set of documents. Identify the element, revision, source,
+units, datum and coordinate frame. Specify which revision governs the task and
+how to resolve a conflict. Design dimensions describe the intended assembly.
+Observing the installed fixture requires a separately declared measurement.
+
+Give the controller only the issued material and authorised tool results.
+Record the content or an immutable reference and hash, the query and tool
+version, the result or failure, and when it was requested, available and used.
+Apply the same timing rules as for sensors. Keep pending replies and decision
+state through restoration and clear them on reset. Keep simulator state,
+unreleased revisions, future trajectories and scoring records outside that
+interface. [Paired tests](validation.md#testing-access-to-task-information)
+can verify the difference. This experiment needs no general BIM importer.
+
 ## Reset and reproducibility
 
 A reset must clear more than body poses. It must reset relevant actuator and
@@ -288,21 +306,23 @@ checkpoint support. The suspension now has a bounded [solver-specific in-memory
 checkpoint](examples/suspension-checkpoints.md), owned by its internal scene lifecycle.
 Capture preserves native integration state, Newton inputs, clocks/counter and the
 cached observation. Restore preserves the original family and episode budget.
-Free fall retains its restricted height/vertical-speed reconstruction. Only finite
-comparison arithmetic and existing record helpers are shared; model construction,
-native state, stepping and backend provenance remain with each scene.
+Free fall retains its restricted height/vertical-speed reconstruction. The scenes
+share validation, comparison and recording helpers. Each scene remains responsible
+for its native state and backend provenance.
+
 The separate [actuation scene](examples/suspension-actuation.md) owns a native
 world-Z slide/velocity servo, bounded step-index command schedule and its extended
 checkpoint. Its mutable direct controls, schedule cursor and cached command/effort
 observations are captured alongside native integration state. It has one control
 mode, no position-target integration, callback or controller framework. Its finite
 support mass and Euler integration have separate force/momentum references.
+
 The [wind scene](examples/suspension-wind.md) composes the original servo
 configuration with a bounded baseline and one stateless integer-step gust. At
 each physics step it selects the gust alongside the servo request and applies
 the load after force clearing, before the solver step. Models, body mapping,
-native force observations and checkpoint
-transfer remain scene-owned. There is no general disturbance framework or second
+native force observations and checkpoint transfer remain scene-owned.
+There is no general disturbance framework or second
 step authority. Its plain sample contains the unchanged servo sample plus requested,
 applied, Newton and native wind inputs and force-stage COM coordinates. The native
 wrench is an applied input; interval momentum independently checks its dynamic effect.

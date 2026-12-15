@@ -79,6 +79,12 @@ container launchers remain in the repository. Use a checkout at the recorded com
 for the complete verification workflow. Private plans, generated results, experiments,
 environments and caches belong in neither artifact.
 
+The Isaac Compose service mounts the checkout read-only and the output directory
+read-write. Files excluded from the package and image can still be visible there.
+Use a separate, restricted workspace for a future robot that reads documents or
+tool outputs. Expose only the issued inputs for that trial. Keep local assets,
+plans and evaluation records outside its view.
+
 The [uv build backend](https://docs.astral.sh/uv/concepts/build-backend/) selects these
 inputs. Tests inspect the actual archives and reject files outside the current
 code-only boundary. When a supported scene needs packaged assets, explicitly extend
@@ -113,6 +119,10 @@ engine-free CLI and rebuilds when contributor dependencies change.
 CI runs Ruff, application type checks, host tests, strict documentation builds,
 archive checks, base and CPU wheel installations, and the development container.
 GPU and pinned Isaac-container checks remain explicit workstation workflows.
+Independent installed type checks and source-archive rebuild comparisons are
+also separate verification steps. Record the selected build backend version.
+For a byte comparison use the same version on both builds and check runtime
+files and metadata independently.
 `BRICS_DIST_DIR` and `BRICS_EXPECT_INSTALLED` enable different checks; ordinary host
 runs skip them with reasons. The wheel launcher clears the archive-check flag so
 its isolated tests cannot accidentally inspect a build directory in the checkout.
