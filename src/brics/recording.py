@@ -883,22 +883,20 @@ def _write_safety_trajectory(
     }
 
 
-def _safety_assessment(sample: SafetySample, execution_status: str) -> dict[str, Any]:
-    hazards = [asdict(a) for a in sample.assessments]
-    if execution_status != "completed":
-        for hazard in hazards:
-            hazard["complete"] = False
-            if not hazard["violated"]:
-                hazard["outcome"] = None
+def _safety_assessment(
+    sample: SafetySample, failure_status: str | None = None
+) -> dict[str, Any]:
+    # Only the evaluator knows which hazards are complete, including at step zero.
+    completed = sample.execution_status == "completed"
     return {
-        "execution_status": execution_status,
+        "execution_status": "completed" if completed else failure_status or "failed",
         "last_valid_step": sample.contact.wind.actuation.step_index,
         "last_valid_time_s": sample.contact.wind.actuation.time_s,
         "task_outcome": sample.contact.outcome,
-        "hazards": hazards,
+        "hazards": [asdict(a) for a in sample.assessments],
         "events": [asdict(e) for e in sample.events],
         "landings": [asdict(e) for e in sample.landings],
-        "unobserved_remainder": execution_status != "completed",
+        "unobserved_remainder": not completed,
     }
 
 
@@ -928,18 +926,22 @@ def record_safety(config: SafetyConfig, output_dir: Path) -> None:
             config.contact.wind.actuation.device
         )
         samples = scene.advance_safety(config.contact.wind.actuation.steps)
+        record["assessment"] = _safety_assessment(samples[-1])
         record["trajectory"] = _write_safety_trajectory(
             output_dir, "trajectory", samples
         )
-        record["assessment"] = _safety_assessment(samples[-1], "completed")
         record["status"] = "completed"
         record["finished_at_utc"] = _timestamp()
         _write_record(path, record)
     except Exception as error:
-        if scene is not None:
-            record["assessment"] = _safety_assessment(
-                scene.history[-1], scene.failure_status or "failed"
-            )
+        if "trajectory" in record:
+            # The complete pair was written and hashed before the manifest failed.
+            record["partial_trajectory"] = record.pop("trajectory")
+        elif scene is not None:
+            if "assessment" not in record:
+                record["assessment"] = _safety_assessment(
+                    scene.history[-1], scene.failure_status
+                )
             try:
                 record["partial_trajectory"] = _write_safety_trajectory(
                     output_dir, "partial", scene.history

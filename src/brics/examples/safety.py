@@ -178,6 +178,9 @@ class _SafetyScene(_ContactScene):
                 self.previous_native_time,
                 self.safety_sample,
             )
+            # Once evaluated this boundary belongs to the transcript, even if
+            # control never returns to the caller of advance().
+            self.history.append(self.safety_sample)
         return sample
 
     def advance_safety(self, steps: int) -> list[SafetySample]:
@@ -189,7 +192,6 @@ class _SafetyScene(_ContactScene):
             for _ in range(steps):
                 self.advance(1)
                 result.append(self.safety_sample)
-                self.history.append(self.safety_sample)
         except Exception as error:
             self._usable = False
             self.failure_status = (
