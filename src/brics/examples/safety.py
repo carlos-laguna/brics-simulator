@@ -392,7 +392,13 @@ def continue_safety(
 
 def _probe_trajectories(
     config: SafetyConfig, snapshot_step: int, destination: str
-) -> tuple[list[SafetySample], list[SafetySample], list[SafetySample], dict[str, Any]]:
+) -> tuple[
+    list[SafetySample],
+    list[SafetySample],
+    list[SafetySample],
+    dict[str, Any],
+    tuple[SafetySample, ...],
+]:
     """Scene-owned verification; history interventions are private to this probe."""
     source = _SafetyScene(config)
     reference = source.advance_safety(snapshot_step)
@@ -403,6 +409,7 @@ def _probe_trajectories(
     replay = simulate_safety(config)
     target = _SafetyScene(config)
     history = None
+    rows = [target.safety_sample]
     if destination == "divergent":
         count = min(
             servo.steps,
@@ -424,11 +431,15 @@ def _probe_trajectories(
             "steps": count,
             "commands": tuple(asdict(c) for c in commands),
             "baseline_force_x_world_n": force,
-            "endpoint": asdict(rows[-1]),
+            "gust": None,
+            "endpoint": asdict(target.safety_sample),
             "ever_loaded": bool(rows[-1].contact.events),
             "ever_violated": any(a.violated for a in rows[-1].assessments),
         }
         target.config, target.wind_config = servo, config.contact.wind
+    prior = tuple(rows)
+    if prior[-1] != target.safety_sample:
+        raise ValueError("Destination history does not end at the live safety boundary")
     target.restore_safety(snapshot)
     restored = target.advance_safety(remaining)
     provenance = {
@@ -446,4 +457,4 @@ def _probe_trajectories(
         "boundary": "completed validated/assessed sample before next input selection; captured boundary counted once without reprocessing",
         "construction": source.native_description(),
     }
-    return reference, replay, restored, provenance
+    return reference, replay, restored, provenance, prior

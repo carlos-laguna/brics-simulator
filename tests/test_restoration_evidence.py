@@ -129,3 +129,98 @@ def test_later_unavailable_or_invalid_data_cannot_hide_behind_a_difference() -> 
         )
     with pytest.raises(ValueError, match="absolute"):
         _measure_restoration([initial, loaded], loaded, [initial, initial])
+
+
+def test_zone_events_and_bounds_are_measured_independently_of_current_motion(
+    simulation_device: str,
+) -> None:
+    from brics.examples.safety import safety_reference
+    from brics.safety import BoxGeometry, ExclusionZone
+    from brics.safety_probe import SafetyProbeConfig, run_safety_probe
+
+    base = safety_reference("zone", device=simulation_device, steps=5)
+    edge = ExclusionZone(
+        "edge", BoxGeometry((0.06000000074505806, 0, -1), (0.01, 0.1, 0.1))
+    )
+    config = replace(base, zones=(edge,))
+    report = run_safety_probe(SafetyProbeConfig(config, 2, "divergent"))
+    assert report.passed and report.restored_samples == report.reference_samples[2:]
+    assert not report.checkpoint["divergent_history"]["endpoint"]["events"]
+    evidence = report.restoration_evidence
+    assert evidence is not None and evidence.physical_divergence == "observed"
+    assert evidence.matched is not None and evidence.matched.sample_count == 6
+    q = evidence.matched.quantities
+    assert q["zone:edge.violated"].first_difference.reference_step == 1
+    assert q["zone:edge.open_events"].first_difference.destination == ()
+    assert (
+        q["zone:edge.events"].first_difference.reference
+        == report.reference_samples[1].events
+    )
+    minimum = q["zone:edge.minimum"].first_difference
+    assert minimum.reference.value < 0 < minimum.destination.value
+    assert minimum.reference.geometry is not None
+    assert q["zone:edge.exposure"].first_difference.reference_step == 2
+    assert q["landing-normal.minimum"].compared_rows == 0
+    assert q["landing-normal.exposure"].compared_rows == 0
+    before = evidence.before_restore.quantities
+    exposure = before["zone:edge.exposure"].first_difference
+    assert (exposure.reference_step, exposure.destination_step) == (2, 5)
+    assert exposure.reference.sampled_s == 0.002
+    assert exposure.destination.sampled_s == 0
+    assert exposure.reference.unresolved_duration_s == 0.004
+    assert exposure.destination.unresolved_duration_s == 0.010
+    assert before["zone:edge.complete"].first_difference is None
+
+
+def test_fresh_and_final_safety_captures_do_not_imply_future_dynamics(
+    simulation_device: str,
+) -> None:
+    from brics.examples.safety import safety_reference
+    from brics.safety_probe import SafetyProbeConfig, run_safety_probe
+
+    empty = run_safety_probe(
+        SafetyProbeConfig(safety_reference(device=simulation_device, steps=0), 0)
+    )
+    assert empty.passed and empty.checkpoint["divergent_history"] is None
+    fresh = empty.restoration_evidence
+    assert fresh is not None and fresh.physical_divergence == "not-requested"
+    assert fresh.matched is None
+    assert fresh.before_restore.quantities["contacts"].compared_rows == 0
+
+    one = safety_reference(device=simulation_device, time_step_s=0.001, steps=1)
+    report = run_safety_probe(SafetyProbeConfig(one, 1, "divergent"))
+    assert report.passed and report.restore.sample_count == 1
+    assert report.restored_samples == (report.reference_samples[1],)
+    assert report.restoration_evidence.physical_divergence == "observed"
+    assert (
+        report.restoration_evidence.before_restore.quantities[
+            "loaded_surfaces"
+        ].first_difference
+        is None
+    )
+
+
+def test_constructed_evaluator_memory_can_differ_with_identical_current_flags() -> None:
+    from brics.restoration import _measure_restoration
+    from tests.test_safety_probe import samples
+
+    initial, last = samples()
+    zone = next(a for a in last.assessments if a.hazard_id == "zone:side")
+    stale = replace(
+        zone,
+        violated=True,
+        minimum=replace(zone.minimum, value=-0.01),
+        exposure=replace(zone.exposure, sampled_s=0.002),
+    )
+    changed = replace(
+        last, assessments=tuple(stale if a == zone else a for a in last.assessments)
+    )
+    result = _measure_restoration([initial, last], last, [initial, changed])
+    assert result.physical_divergence == "unexercised"
+    for comparison in (result.matched, result.before_restore):
+        q = comparison.quantities
+        assert q["zone:side.violated"].first_difference.destination is True
+        assert q["zone:side.minimum"].first_difference.destination.value == -0.01
+        assert q["zone:side.exposure"].first_difference.destination.sampled_s == 0.002
+        assert q["zone:side.open_events"].first_difference is None
+        assert q["seat_permission"].first_difference is None

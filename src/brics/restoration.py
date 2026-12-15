@@ -5,6 +5,9 @@ from dataclasses import asdict, dataclass
 from typing import Literal
 
 from brics.examples.contact import ContactSample, _check_finite
+from brics.safety import SafetySample
+
+_Sample = ContactSample | SafetySample
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +83,7 @@ _NATIVE = ("native_input_m_s", "actuator_effort_n", "tension_n", "joint_limit_fo
 _PHYSICAL = (*_MOTION, *_NATIVE, "native_wind_force_world_n", "normal_loads_n")
 
 
-def _observations(contact: ContactSample) -> dict[str, object]:
+def _contact_observations(contact: ContactSample) -> dict[str, object]:
     wind = contact.wind
     servo = wind.actuation
     points = contact.contacts
@@ -119,8 +122,38 @@ def _observations(contact: ContactSample) -> dict[str, object]:
     }
 
 
+def _step(row: _Sample) -> int:
+    contact = row.contact if isinstance(row, SafetySample) else row
+    return contact.wind.actuation.step_index
+
+
+def _observations(row: _Sample) -> dict[str, object]:
+    if isinstance(row, ContactSample):
+        return _contact_observations(row)
+    values = _contact_observations(row.contact)
+    values.update(
+        phase=row.phase, seat_permission=row.seat_permission, landings=row.landings
+    )
+    for assessment in row.assessments:
+        hazard = assessment.hazard_id
+        events = tuple(e for e in row.events if e.hazard_id == hazard)
+        values[f"{hazard}.open_events"] = tuple(
+            (e.channel_id, e.event_index, e.onset_bracket_s)
+            for e in events
+            if e.is_open
+        )
+        values[f"{hazard}.events"] = events
+        values[f"{hazard}.violated"] = assessment.violated
+        values[f"{hazard}.applicable"] = assessment.applicable
+        values[f"{hazard}.complete"] = assessment.complete
+        values[f"{hazard}.minimum"] = assessment.minimum
+        values[f"{hazard}.maximum_penetration_m"] = assessment.maximum_penetration_m
+        values[f"{hazard}.exposure"] = assessment.exposure
+    return values
+
+
 def _compare(
-    reference: Sequence[ContactSample], destination: Sequence[ContactSample]
+    reference: Sequence[_Sample], destination: Sequence[_Sample]
 ) -> RestorationComparison:
     counts: dict[str, int] = {}
     differences: dict[str, RestorationWitness] = {}
@@ -136,14 +169,14 @@ def _compare(
             witnesses = differences if paired else availability
             if key not in witnesses and x != y:
                 witnesses[key] = RestorationWitness(
-                    left.wind.actuation.step_index,
-                    right.wind.actuation.step_index,
+                    _step(left),
+                    _step(right),
                     x,
                     y,
                 )
     return RestorationComparison(
-        reference[0].wind.actuation.step_index,
-        destination[0].wind.actuation.step_index,
+        _step(reference[0]),
+        _step(destination[0]),
         len(reference),
         identical,
         {
@@ -154,18 +187,15 @@ def _compare(
 
 
 def _measure_restoration(
-    reference: Sequence[ContactSample],
-    captured: ContactSample,
-    destination: Sequence[ContactSample],
+    reference: Sequence[_Sample],
+    captured: _Sample,
+    destination: Sequence[_Sample],
     *,
     driven: bool = True,
 ) -> RestorationEvidence:
     """Measure copied observations without stepping, refreshing or re-evaluating."""
     for i, row in enumerate(destination):
-        if (
-            row.wind.actuation.step_index != i
-            or reference[i].wind.actuation.step_index != i
-        ):
+        if _step(row) != i or _step(reference[i]) != i:
             raise ValueError(
                 "Expected consecutive absolute restoration steps from zero"
             )
