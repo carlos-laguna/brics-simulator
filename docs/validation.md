@@ -327,15 +327,33 @@ a known violation and unresolved zone coverage. Stop during the last interval
 and immediately after assessment to verify which boundary survives. Inject a
 second reporting error and check the original exception and diagnostics.
 
+The [restoration probe](examples/suspension-contact.md#reading-restoration-evidence)
+now measures the destination history before replacement. On CPU and GPU,
+repeat 401 intervals at 2 ms with fixture X offset 0.110 m, gap 0.030 m,
+zero initial angle, −0.02 m/s from step zero and capture at 400. The earlier
+contact drive repeated a +0.05 N baseline exactly through all 401 matched
+rows. The earlier safety drive repeated a +0.2 N full-episode gust with only
+the phase label changed. Both passed replay and restoration. Keep these
+as negative controls and use zero wind as a positive control. The revised
+drive changed native force and motion on the first interval in all four
+cases. Each replay matched 402 rows and each restoration matched the capture
+and one future row. None exercised loading.
+
+Check [evaluator history](examples/suspension-safety.md#evaluator-history-before-restore)
+separately. Exercise positive load and open events in both directions,
+different destination ages, closed hazards, command and gust transitions and
+re-contact. Compare the complete original future even when the drive changes
+nothing. Deliberately omit evaluator history and verify a completed mismatch
+with unchanged physical rows.
+
 The following observations remain open before widening the placement task.
 
 | Observation | Required check |
 | --- | --- |
-| A requested divergent destination can reproduce the same physical history. | Verify what actually changed before restore and compare the entire suffix separately. |
 | The excursion guard uses only X and Z. A private native test missed excessive Y motion. | Check full polar excursion in both horizontal axes and mixed directions. |
 | A constructed switch from geometric to native evidence shortened the longest reported exposure. | Reconstruct consecutive active intervals from the union of the two stages, including across a checkpoint. |
 
-The last two tests establish local failures. Reproduction through an ordinary
+These two tests establish local failures. Reproduction through an ordinary
 public command profile remains open. Neither passing the reference matrix nor
 matching a replay establishes correctness for every permitted input.
 

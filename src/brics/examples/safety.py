@@ -392,7 +392,13 @@ def continue_safety(
 
 def _probe_trajectories(
     config: SafetyConfig, snapshot_step: int, destination: str
-) -> tuple[list[SafetySample], list[SafetySample], list[SafetySample], dict[str, Any]]:
+) -> tuple[
+    list[SafetySample],
+    list[SafetySample],
+    list[SafetySample],
+    dict[str, Any],
+    tuple[SafetySample, ...],
+]:
     """Scene-owned verification; history interventions are private to this probe."""
     source = _SafetyScene(config)
     reference = source.advance_safety(snapshot_step)
@@ -403,32 +409,27 @@ def _probe_trajectories(
     replay = simulate_safety(config)
     target = _SafetyScene(config)
     history = None
+    rows = [target.safety_sample]
     if destination == "divergent":
-        count = min(
-            servo.steps,
-            round(
-                (0.8 if abs(config.contact.fixture_offset_x_m) > 0.09 else 1.5)
-                / servo.time_step_s
-            ),
-        )
-        active = bool(snapshot.sample.contact.contacts)
-        commands = () if active else (VelocityCommand(0, -0.02),)
-        force = -0.2 if config.contact.wind.baseline_force_x_world_n > 0 else 0.2
-        target.config = replace(servo, commands=commands)
-        target.wind_config = replace(
-            config.contact.wind, baseline_force_x_world_n=force, gust=None
-        )
-        rows = target.advance_safety(count)
-        history = {
-            "kind": "engine-driven contact/safety/command/wind history",
-            "steps": count,
-            "commands": tuple(asdict(c) for c in commands),
-            "baseline_force_x_world_n": force,
-            "endpoint": asdict(rows[-1]),
-            "ever_loaded": bool(rows[-1].contact.events),
-            "ever_violated": any(a.violated for a in rows[-1].assessments),
-        }
-        target.config, target.wind_config = servo, config.contact.wind
+        with target._diagnostic_drive(
+            snapshot.sample.contact, (row.contact for row in reference), 0.2
+        ) as count:
+            rows = target.advance_safety(count)
+            history = {
+                "kind": "engine-driven contact/safety/command/wind history",
+                "steps": count,
+                "commands": tuple(asdict(c) for c in target.config.commands),
+                "baseline_force_x_world_n": target.wind_config.baseline_force_x_world_n,
+                "gust": None,
+                "endpoint": asdict(target.safety_sample),
+                "ever_loaded": bool(target.contact_sample.events),
+                "ever_violated": any(
+                    a.violated for a in target.safety_sample.assessments
+                ),
+            }
+    prior = tuple(rows)
+    if prior[-1] != target.safety_sample:
+        raise ValueError("Destination history does not end at the live safety boundary")
     target.restore_safety(snapshot)
     restored = target.advance_safety(remaining)
     provenance = {
@@ -446,4 +447,4 @@ def _probe_trajectories(
         "boundary": "completed validated/assessed sample before next input selection; captured boundary counted once without reprocessing",
         "construction": source.native_description(),
     }
-    return reference, replay, restored, provenance
+    return reference, replay, restored, provenance, prior

@@ -6,7 +6,10 @@ contact regularisation is assumed, not material calibration. See the contact gui
 
 import hashlib
 import json
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
+from itertools import islice
 from math import acos, isfinite, sin, sqrt
 from typing import Any, Literal
 
@@ -641,6 +644,29 @@ class _ContactScene(_WindScene):
             outcome,
         )
 
+    @contextmanager
+    def _diagnostic_drive(
+        self,
+        captured: ContactSample,
+        reference: Iterable[ContactSample],
+        magnitude_n: float,
+    ) -> Iterator[int]:
+        """Temporarily select a bounded drive, restoring profiles before validation."""
+        original = self.contact_config.wind
+        servo = original.actuation
+        duration_s = 0.8 if abs(self.contact_config.fixture_offset_x_m) > 0.09 else 1.5
+        count = min(servo.steps, round(duration_s / servo.time_step_s))
+        # Hold above a captured candidate, otherwise try a descent. Neither
+        # choice establishes positive loading or a difference in actual motion.
+        commands = () if captured.contacts else (VelocityCommand(0, -0.02),)
+        force = _diagnostic_force(islice(reference, 1, count + 1), magnitude_n)
+        profile = WindConfig(replace(servo, commands=commands), force)
+        self.config, self.wind_config = profile.actuation, profile
+        try:
+            yield count
+        finally:
+            self.config, self.wind_config = servo, original
+
     def advance_contact(self, steps: int) -> list[ContactSample]:
         """Observe each completed ordinary step once, within the original budget."""
         self._require_usable()
@@ -870,10 +896,27 @@ def continue_contact(
     return scene.advance_contact(count)
 
 
+def _diagnostic_force(rows: Iterable[ContactSample], magnitude_n: float) -> float:
+    """Oppose the first non-zero native wind in the matched intervals.
+
+    This includes gusts and transfer rounding. If wind starts at zero, either
+    sign already differs on interval zero. Later intervals can still coincide.
+    """
+    for row in rows:
+        force = row.wind.native_wind_force_world_n
+        if force is not None and force[0] != 0:
+            return -magnitude_n if force[0] > 0 else magnitude_n
+    return magnitude_n
+
+
 def _probe_trajectories(
     config: ContactConfig, snapshot_step: int, destination: str
 ) -> tuple[
-    list[ContactSample], list[ContactSample], list[ContactSample], dict[str, Any]
+    list[ContactSample],
+    list[ContactSample],
+    list[ContactSample],
+    dict[str, Any],
+    tuple[ContactSample, ...],
 ]:
     """Scene-owned probe; divergent interventions never enter the public API."""
     source = _ContactScene(config)
@@ -884,30 +927,24 @@ def _probe_trajectories(
     replay = simulate_contact(config)
     target = _ContactScene(config)
     history = None
+    rows = [target.contact_sample]
     if destination == "divergent":
-        active = bool(snapshot.sample.contacts)
-        count = min(
-            config.wind.actuation.steps,
-            int(
-                (0.8 if abs(config.fixture_offset_x_m) > 0.09 else 1.5)
-                / config.wind.actuation.time_step_s
-            ),
+        with target._diagnostic_drive(snapshot.sample, reference, 0.05) as count:
+            rows = target.advance_contact(count)
+            history = {
+                "kind": "engine-driven contact/command/wind history",
+                "steps": count,
+                "commands": tuple(asdict(c) for c in target.config.commands),
+                "baseline_force_x_world_n": target.wind_config.baseline_force_x_world_n,
+                "gust": None,
+                "endpoint": asdict(target.contact_sample),
+                "ever_loaded": bool(target.contact_sample.events),
+            }
+    prior = tuple(rows)
+    if prior[-1] != target.contact_sample:
+        raise ValueError(
+            "Destination history does not end at the live contact boundary"
         )
-        commands = () if active else (VelocityCommand(0, -0.02),)
-        target.config = replace(config.wind.actuation, commands=commands)
-        target.wind_config = replace(
-            config.wind, baseline_force_x_world_n=0.05, gust=None
-        )
-        rows = target.advance_contact(count)
-        history = {
-            "kind": "engine-driven contact/command/wind history",
-            "steps": count,
-            "commands": tuple(asdict(c) for c in commands),
-            "baseline_force_x_world_n": 0.05,
-            "endpoint": asdict(rows[-1]),
-            "ever_loaded": bool(rows[-1].events),
-        }
-        target.config, target.wind_config = config.wind.actuation, config.wind
     target.restore_contact(snapshot)
     restored = target.advance_contact(remaining)
     provenance = {
@@ -927,7 +964,7 @@ def _probe_trajectories(
         "boundary": "completed validated sample before next input selection; cached force/event interval counted once",
         "construction": source.native_description(),
     }
-    return reference, replay, restored, provenance
+    return reference, replay, restored, provenance, prior
 
 
 def _recorded_contact(

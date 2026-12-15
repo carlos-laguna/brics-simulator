@@ -9,6 +9,7 @@ from brics.contact_probe import _leaves, compare_contact_trajectories
 from brics.examples.contact import _check_finite
 from brics.examples.pendulum import _validate_steps
 from brics.examples.safety import _probe_trajectories, safety_reference
+from brics.restoration import RestorationEvidence, _measure_restoration
 from brics.safety import SafetyConfig, SafetySample
 
 
@@ -19,7 +20,7 @@ class SafetyProbeConfig:
     Attributes:
         scene: Original immutable configuration and total budget.
         snapshot_step: Completed boundary, including zero and the final boundary.
-        destination: Fresh or genuinely engine-driven divergent verification history.
+        destination: Fresh or a request for a private diagnostic drive.
             Divergence requires an original budget of at least one physics step.
     """
 
@@ -120,6 +121,10 @@ class SafetyProbeReport:
     A completed mismatch has passed=False. Invalid data or execution raises; it
     cannot become a passing comparison. Checkpoint metadata is not a serialised
     native snapshot and cannot be used for persistent restoration.
+
+    passed concerns only equality. New probes populate restoration_evidence
+    independently, including for an unexercised drive. None on a manually
+    constructed older report means unknown coverage.
     """
 
     replay: SafetyComparison
@@ -129,13 +134,14 @@ class SafetyProbeReport:
     replay_samples: tuple[SafetySample, ...]
     restored_samples: tuple[SafetySample, ...]
     checkpoint: dict[str, Any]
+    restoration_evidence: RestorationEvidence | None = None
 
 
 def run_safety_probe(config: SafetyProbeConfig) -> SafetyProbeReport:
     """Run independent replay and full original-future restoration for config."""
     if not isinstance(config, SafetyProbeConfig):
         raise TypeError("config must be a SafetyProbeConfig")
-    reference, replayed, restored, provenance = _probe_trajectories(
+    reference, replayed, restored, provenance, prior = _probe_trajectories(
         config.scene, config.snapshot_step, config.destination
     )
     replay = compare_safety_trajectories(reference, replayed)
@@ -148,4 +154,10 @@ def run_safety_probe(config: SafetyProbeConfig) -> SafetyProbeReport:
         tuple(replayed),
         tuple(restored),
         provenance,
+        _measure_restoration(
+            reference,
+            reference[config.snapshot_step],
+            prior,
+            driven=config.destination == "divergent",
+        ),
     )

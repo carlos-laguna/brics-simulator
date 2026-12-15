@@ -13,8 +13,10 @@ regulatory compliance, a safety controller or a certified risk bound.
 
 The [placement review](../validation.md#placement-review) identified limits on
 motion checks, exposure and the interpretation of divergent restore probes.
-See the corrections for [near contact](#reading-a-near-contact-result) and
-[recording failures](#when-recording-fails) when interpreting earlier results.
+See [near contact](#reading-a-near-contact-result),
+[recording failures](#when-recording-fails) and
+[evaluator history before restore](#evaluator-history-before-restore) when
+interpreting earlier results.
 
 ## Physical and application boundary
 
@@ -605,6 +607,40 @@ Every nested value is compared exactly, including later non-finite values,
 unmatched variable records and subtraction overflow. Tolerances for geometry or
 physical momentum are not restoration tolerances.
 
+### Evaluator history before restore
+
+Use the [shared restoration evidence](suspension-contact.md#reading-restoration-evidence)
+to distinguish physical changes at matching steps from the state about to be
+replaced. For safety, both `matched` and `before_restore` also compare phase,
+seat permission, landings and quantities keyed by hazard ID.
+
+- `swing-angle.margins`, for example, lists the current available, applicable
+  channels with values, units and violation decisions. A missing observation
+  can mean that no channel applies. Check applicability and the paired count.
+- `swing-angle.minimum` retains the running minimum with its witness. The
+  current margin can change without setting a new minimum. Maximum penetration,
+  completion, applicability and cumulative violation have their own entries.
+- `open_events` for each hazard identifies channel, event index and onset
+  bracket. The full `events` history includes closed events. Compare
+  `exposure` for the recorded durations and bounds, including unresolved time
+  where available. These are comparisons of cached evaluator outputs. They
+  do not independently establish the accuracy of the exposure calculation.
+
+On CPU and GPU, a 401-interval descent with a +0.2 N gust throughout and a
+constant +0.2 N diagnostic drive differed only in the phase label. Both
+histories violated the swing angle and rate limits. The current selector
+uses −0.2 N in this case. Native force, position and velocity differ at step 1,
+yet the swing margins, minima, events and exposure still match through step
+400. Only the physical change was demonstrated for those channels.
+
+In a separate five-interval zone test, the source accumulated 8 ms of sampled
+exposure and 10 ms of unresolved time for each of two zones. The destination
+had neither violation. Restoration at step 2 matched all four rows through
+step 5. A release test restored step 1100 over a destination at 750 and
+matched 901 rows, including renewed loading reported at step 1208. Check the
+specific hazard and contact witnesses before claiming coverage of a given
+history. A fresh zero-interval run has only an initial row.
+
 ### Recording verification
 
 On CPU and GPU the two-interval seat example above retained the same three
@@ -736,7 +772,7 @@ used to erase a crossing or to make restoration pass.
 ### Replay and continuation matrix
 
 The complete matrix independently reconstructs each original episode, then restores
-every selected snapshot into fresh, genuinely divergent and reused destinations.
+every selected snapshot into fresh, deliberately driven and reused destinations.
 Each destination runs the entire original remaining budget. Captures include zero,
 early and final interior boundaries, the final episode boundary, and both sides of
 every phase, margin-violation or native contact-count change, plus original servo
@@ -756,11 +792,12 @@ short removal, opposite open-zone histories at boundaries 500 and 900, and
 zero-budget fresh replay/restoration. Snapshots are reused after their source and
 previous destinations have advanced. Repeated capture/observation has no effect.
 
-Private divergent histories change valid commands/wind before restoration; public
+The matrix uses private command and wind profiles before restoration. Public
 compatibility and the restored future remain original. Zone histories use +0.18 N
 or -0.2 N to obtain different prior extrema, exposure and open/closed events.
 Other histories use 0.05 N with held or descending commands, including differing
-contact history. The probe records its actual destination parameters and boundary.
+contact history. For the separate public probe, see the
+[drive selection and measured coverage](suspension-contact.md#what-counts-as-physical-divergence).
 Recorded CLI probes separately exercise zone capture 500 and
 release capture 1100, with replay and restore reports kept separate on each device.
 

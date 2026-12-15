@@ -61,6 +61,7 @@ The current implementation has a small set of working boundaries:
 | `cli` | Argument parsing, configuration construction and process exit behaviour |
 | `recording` | New output directories, trajectory files and explicit run outcomes |
 | `determinism`, `pendulum_probe`, `actuation_probe`, `wind_probe`, `contact_probe`, `safety_probe` | Scene-specific replay and continuation comparisons and plain reports |
+| `restoration` | Compare copied contact and safety observations at matching steps and immediately before restore |
 | `_comparison` | Finite scalar subtraction shared by the scene probes |
 | `_validation` | Internal real-scalar conversion shared by the supported configurations |
 
