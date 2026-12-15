@@ -128,6 +128,10 @@ fixed-orientation translation depth. Intended seat top contact receives a causal
 phase/region allowance; rims, floor sides/underside and independent zones remain
 active. The [timing and exposure contract](examples/suspension-safety.md#timing-events-and-exposure)
 distinguishes endpoint state from preceding native force-stage observations.
+Each hazard counts a completed interval once if any of its applicable channels
+violated at the left endpoint or at the corresponding native force stage.
+The [current sampled run](examples/suspension-safety.md#reconstructing-sampled-runs)
+can remain positive at an exit, even with every channel event closed.
 
 For zones, full instantaneous geometry is supplemented by conservative per-interval
 motion bounds. Possible between-sample passage/grazing is reported as unresolved,
