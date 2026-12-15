@@ -175,3 +175,31 @@ def test_invalid_capsule_coordinates_and_radius_are_rejected(bad: float) -> None
         capsule_distance((0, 0, 0), (bad, 0, 0), 0, BoxGeometry())
     with pytest.raises((ValueError, TypeError)):
         capsule_distance((0, 0, 0), (0, 0, 0), bad, BoxGeometry())
+
+
+@pytest.mark.parametrize("z", [nextafter(2.0, -inf), 2.0, nextafter(2.0, inf)])
+def test_crossing_interior_edges_resolve_vertical_gap_and_translation(z: float) -> None:
+    # Two 3:4:5 rotations, about X and Y. The respective supporting edges
+    # run along X at (y,z)=(-1/2,1) and Y at (x,z)=(-1/2,z-1).
+    a = BoxGeometry((0, 0, 0), (2, 0.5, 1), (0.89443, 0.447215, 0, 0))
+    b = BoxGeometry((0, 0, z), (0.5, 2, 1), (0.89443, 0, 0.447215, 0))
+    ab, ba = box_distance(a, b), box_distance(b, a)
+    assert ab.signed_distance_m == ba.signed_distance_m == z - 2
+    assert ab.normal_b_to_a_world == (0, 0, -1)
+    assert ba.normal_b_to_a_world == (0, 0, 1)
+    if z > 2:
+        assert ab.point_a_world_m == ba.point_b_world_m == (-0.5, -0.5, 1)
+        assert ab.point_b_world_m == ba.point_a_world_m == (-0.5, -0.5, z - 1)
+    else:
+        assert ab.point_a_world_m is ab.point_b_world_m is None
+
+
+def test_nonzero_overlap_below_binary64_resolution_is_not_reported_as_touch() -> None:
+    # At X=1/8, a yaw of roughly twice the smallest subnormal adds less
+    # than half a subnormal to the half span. No binary64 depth can express it.
+    a = BoxGeometry(
+        half_extents_m=(0.125,) * 3, rotation_world_wxyz=(1, 0, 0, ulp(0.0))
+    )
+    b = BoxGeometry((0.25, 0, 0), (0.125,) * 3)
+    with pytest.raises(ValueError, match="binary64"):
+        box_distance(a, b)
