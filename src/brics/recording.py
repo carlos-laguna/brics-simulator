@@ -865,6 +865,8 @@ def record_contact_probe(
     _write_record(path, record)
     try:
         report = run_contact_probe(config)
+        if report.restoration_evidence is not None:
+            record["restoration_evidence"] = asdict(report.restoration_evidence)
         record["environment"]["device"] = _device_details(
             config.scene.wind.actuation.device
         )
@@ -1029,6 +1031,8 @@ def record_safety_probe(
     _write_record(path, record)
     try:
         report = run_safety_probe(config)
+        if report.restoration_evidence is not None:
+            record["restoration_evidence"] = asdict(report.restoration_evidence)
         record["environment"]["device"] = _device_details(
             config.scene.contact.wind.actuation.device
         )

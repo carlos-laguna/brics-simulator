@@ -344,3 +344,64 @@ def test_drive_uses_effective_interval_inputs_and_restores_command_edges(
     assert q["native_wind_force_world_n"].first_difference.reference == (0, 0, 0)
     assert q["native_wind_force_world_n"].first_difference.destination[0] < 0
     assert evidence.before_restore.quantities["native_input_m_s"].compared_rows == 0
+
+
+@pytest.mark.parametrize(
+    "source_loaded", [False, True], ids=["stale-seat", "loaded-seat"]
+)
+def test_positive_pair_and_open_event_are_distinct_from_an_unloaded_history(
+    simulation_device: str,
+    source_loaded: bool,
+) -> None:
+    from brics.examples.actuation import VelocityCommand
+
+    base = contact_reference(device=simulation_device, steps=760)
+    servo = replace(
+        base.wind.actuation,
+        commands=(
+            *((VelocityCommand(0, -0.02),) if source_loaded else ()),
+            VelocityCommand(755, 0.01),
+        ),
+    )
+    config = replace(
+        base,
+        wind=replace(base.wind, actuation=servo, gust=RectangularGust(755, 3, 0.04)),
+    )
+    report = run_contact_probe(ContactProbeConfig(config, 755, "divergent"))
+    assert report.passed and report.restored_samples == report.reference_samples[755:]
+    assert report.restored_samples[1].wind.actuation.request_step_index == 755
+    assert [r.wind.wind_phase for r in report.restored_samples] == [
+        "before-gust",
+        "gust",
+        "gust",
+        "gust",
+        "after-gust",
+        "after-gust",
+    ]
+    evidence = report.restoration_evidence
+    assert evidence.matched.sample_count == 751
+    for comparison in (evidence.matched, evidence.before_restore):
+        q = comparison.quantities
+        load = q["normal_loads_n"].first_difference
+        events = q["open_contact_events"].first_difference
+        assert load is not None and events is not None
+        positive, empty = (
+            (load.reference, load.destination)
+            if source_loaded
+            else (load.destination, load.reference)
+        )
+        assert positive["seat"] > 0 and empty == {}
+        assert (
+            bool(events.reference) == source_loaded
+            and bool(events.destination) != source_loaded
+        )
+        # Positive load is checked from native points, not inferred from event presence.
+        points = q["contacts"].first_difference
+        assert any(
+            p.surface == "seat" and p.constraint_active and p.normal_force_n > 0
+            for p in (points.reference if source_loaded else points.destination)
+        )
+    at_restore = evidence.before_restore.quantities
+    events = at_restore["open_contact_events"].first_difference
+    assert (events.reference_step, events.destination_step) == (755, 750)
+    assert (events.reference or events.destination)[0][:2] == ("seat", 0)

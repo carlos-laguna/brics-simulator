@@ -142,6 +142,10 @@ class ContactProbeReport:
 
     A completed mismatch has passed=False; invalid data or execution raises. The
     checkpoint dictionary contains provenance/history, never a persistent snapshot.
+
+    passed concerns only equality. New probes populate restoration_evidence
+    independently, including for an unexercised drive. None on a manually
+    constructed older report means unknown coverage.
     """
 
     replay: ContactComparison

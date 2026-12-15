@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from brics.actuation_probe import ActuationProbeConfig
-from brics.contact_probe import ContactProbeConfig
+from brics.contact_probe import ContactProbeConfig, ContactProbeReport
 from brics.determinism import DeterminismProbeConfig
 from brics.examples.actuation import ActuationConfig, VelocityCommand
 from brics.examples.contact import contact_reference
@@ -29,7 +29,7 @@ from brics.recording import (
     record_wind,
     record_wind_probe,
 )
-from brics.safety_probe import SafetyProbeConfig
+from brics.safety_probe import SafetyProbeConfig, SafetyProbeReport
 from brics.wind_probe import WindProbeConfig
 
 
@@ -574,6 +574,18 @@ def _run_wind(
     return 0
 
 
+def _print_placement_comparisons(
+    report: ContactProbeReport | SafetyProbeReport,
+) -> None:
+    evidence = report.restoration_evidence
+    coverage = evidence.physical_divergence.replace("-", " ") if evidence else "unknown"
+    print(f"Physical divergence at matched steps was {coverage}.")
+    replay = "matched" if report.replay.identical else "differed"
+    restore = "matched" if report.restore.identical else "differed"
+    suffix = " (cached boundary only)" if report.restore.sample_count == 1 else ""
+    print(f"Replay {replay}. Restored continuation {restore}{suffix}.")
+
+
 def _run_contact(
     parser: argparse.ArgumentParser, args: argparse.Namespace, *, probe: bool
 ) -> int:
@@ -634,6 +646,7 @@ def _run_contact(
     try:
         if probe:
             report = record_contact_probe(config, args.output_dir)
+            _print_placement_comparisons(report)
             if not report.passed:
                 print(
                     f"brics: contact probe differed. See {args.output_dir / 'probe.json'}.",
@@ -697,6 +710,7 @@ def _run_safety(
     try:
         if probe:
             report = record_safety_probe(config, args.output_dir)
+            _print_placement_comparisons(report)
             if not report.passed:
                 print(
                     f"brics: safety probe differed. See {args.output_dir / 'probe.json'}.",

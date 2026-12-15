@@ -121,6 +121,10 @@ class SafetyProbeReport:
     A completed mismatch has passed=False. Invalid data or execution raises; it
     cannot become a passing comparison. Checkpoint metadata is not a serialised
     native snapshot and cannot be used for persistent restoration.
+
+    passed concerns only equality. New probes populate restoration_evidence
+    independently, including for an unexercised drive. None on a manually
+    constructed older report means unknown coverage.
     """
 
     replay: SafetyComparison
