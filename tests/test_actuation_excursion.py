@@ -1,11 +1,12 @@
 """Realised suspension angles from private Newton initial states, without settling."""
 
-from math import acos, cos, dist, hypot, sin
+from math import acos, atan2, cos, dist, hypot, nextafter, pi, sin, tan, ulp
 
 import pytest
 
-from brics.examples.actuation import ActuationConfig, _ActuationScene
+from brics.examples.actuation import ActuationConfig, ActuationSample, _ActuationScene
 from brics.examples.free_fall import SimulationError
+from brics.examples.safety import _SafetyScene, safety_reference
 
 _Vector = tuple[float, float, float]
 
@@ -49,19 +50,19 @@ def _inclination(scene: _ActuationScene) -> float:
 
 
 @pytest.mark.parametrize(
-    "dx,dy",
-    [(1, 0), (0, -1), (0.6, 0.8), (-0.8, 0.6)],
-    ids=["x", "negative-y", "oblique", "swapped"],
+    "dx,dy,angle",
+    [(1, 0, 0.11), (0, -1, 0.11), (0.6, 0.8, 0.11), (-0.8, 0.6, 0.11), (0, 0, pi)],
+    ids=["x", "negative-y", "oblique", "swapped", "upward"],
 )
 def test_excessive_initial_inclination_is_rejected_in_every_direction(
-    simulation_device: str, dx: float, dy: float
+    simulation_device: str, dx: float, dy: float, angle: float
 ) -> None:
     scene = _ActuationScene(ActuationConfig(device=simulation_device, steps=0))
-    horizontal = 1.0004 * sin(0.11)
+    horizontal = 1.0004 * sin(angle)
     # For the oblique cases both individual planar angles are below 0.1 rad.
-    _initialise(scene, (dx * horizontal, dy * horizontal, -1.0004 * cos(0.11)))
+    _initialise(scene, (dx * horizontal, dy * horizontal, -1.0004 * cos(angle)))
     assert _inclination(scene) > 0.1
-    with pytest.raises(SimulationError, match="at 0.0 s") as caught:
+    with pytest.raises(SimulationError, match=r"at 0\.0 s") as caught:
         scene._sample(0)
     assert caught.value.unsupported_excursion
 
@@ -89,7 +90,7 @@ def test_only_an_out_of_bounds_endpoint_invalidates_the_scene(
     assert initial.tension_n is None
     assert _inclination(scene) < 0.1
     if speed > 0 and dt == 0.002:
-        with pytest.raises(SimulationError, match="at 0.002 s") as caught:
+        with pytest.raises(SimulationError, match=r"at 0\.002 s") as caught:
             scene.advance(1)
         assert caught.value.unsupported_excursion
         assert _inclination(scene) > 0.1
@@ -149,3 +150,58 @@ def test_radial_motion_uses_the_moving_support_as_origin(
         start, end = scene.advance(1)
         assert end.anchor_position_world_m[2] > start.anchor_position_world_m[2]
         assert _inclination(scene) < 0.1
+
+
+def test_compared_angle_accepts_equality_but_not_the_next_float(
+    simulation_device: str,
+) -> None:
+    scene = _ActuationScene(ActuationConfig(device=simulation_device, steps=0))
+    # A nominal angle alone cannot select equality after float32 transfer.
+    # Hold the represented payload fixed and solve for the small slide offset
+    # on the cone. One ulp of payload Z either way changes the compared angle.
+    _initialise(scene, (0, 1.0004 * sin(0.1), -1.0004 * cos(0.1)))
+    _, y, z = map(float, scene.current.body_q.numpy()[scene.payload, :3])
+    centre = z + y / tan(0.1)
+    for shift, expected in (
+        (ulp(z), nextafter(0.1, 0)),
+        (0, 0.1),
+        (-ulp(z), nextafter(0.1, 1)),
+    ):
+        _initialise(scene, (0, y, z), support_z_m=centre + shift)
+        support_z = float(scene.current.body_q.numpy()[scene.anchor, 2])
+        # In this positive Y plane the signed angle is the inclination.
+        assert atan2(y, support_z - z) == expected
+        if expected <= 0.1:
+            assert scene._sample(0).step_index == 0
+        else:
+            with pytest.raises(SimulationError) as caught:
+                scene._sample(0)
+            assert f"polar_angle_rad={expected}" in str(caught.value)
+
+
+def test_rejected_line_angle_never_enters_placement_history(
+    simulation_device: str,
+) -> None:
+    class CrossingScene(_SafetyScene):
+        def _sample(self, step_index: int) -> ActuationSample:
+            if step_index == 0:
+                # Initialise before the wind, contact and assessment caches exist.
+                s, c = sin(0.0999), cos(0.0999)
+                _initialise(self, (0, 1.0004 * s, -1.0004 * c), (0, 0.1 * c, 0.1 * s))
+            return super()._sample(step_index)
+
+    scene = CrossingScene(safety_reference("hold", device=simulation_device, steps=1))
+    initial = scene.safety_sample
+    assert 0.025 < initial.swing.polar_angle_rad < 0.1
+    assert any(a.hazard_id == "swing-angle" and a.violated for a in initial.assessments)
+    with pytest.raises(SimulationError, match="polar_angle_rad=") as caught:
+        scene.advance_safety(1)
+    assert caught.value.unsupported_excursion
+    assert _inclination(scene) > 0.1
+    assert scene.failure_status == "unsupported excursion"
+    assert scene.sample == initial.contact.wind.actuation
+    assert scene.wind_sample == initial.contact.wind
+    assert scene.contact_sample == initial.contact
+    assert scene.history == [initial]
+    with pytest.raises(SimulationError, match="unusable"):
+        scene.capture_safety()

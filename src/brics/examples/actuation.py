@@ -336,6 +336,7 @@ _SOLREF = (0.02, 1.0)
 _SOLIMP = (0.9, 0.95, 0.001, 0.5, 2.0)
 _SPEED_LIMIT_M_S = 0.05
 _TRAVEL_M = 0.1
+_MAX_POLAR_ANGLE_RAD = 0.1
 
 
 def backend_description(config: ActuationConfig) -> dict[str, Any]:
@@ -874,10 +875,19 @@ class _ActuationScene:
             or abs(q) > 0.102
             or abs(qd) > 0.2
             or sqrt(sum(x * x for x in v[:3])) > 0.3
-            or atan2(hypot(p[0] - a[0], p[1] - a[1]), a[2] - p[2]) > 0.1
         ):
             raise SimulationError(
                 f"Actuation left supported taut/travel envelope at {time} s: line_length_m={length}, joint_position_m={q}, joint_velocity_m_s={qd}",
+                unsupported_excursion=True,
+            )
+        # Both attachments are at the body centres of mass. World +Z is up.
+        horizontal = hypot(p[0] - a[0], p[1] - a[1])
+        polar_angle = atan2(horizontal, a[2] - p[2])
+        if polar_angle > _MAX_POLAR_ANGLE_RAD:
+            raise SimulationError(
+                f"Actuation left supported taut/travel envelope at {time} s: "
+                f"line_length_m={length}, joint_position_m={q}, joint_velocity_m_s={qd}, "
+                f"polar_angle_rad={polar_angle} exceeds {_MAX_POLAR_ANGLE_RAD} rad",
                 unsupported_excursion=True,
             )
         return ActuationSample(
