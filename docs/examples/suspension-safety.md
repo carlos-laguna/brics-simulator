@@ -11,10 +11,10 @@ Passing these checks establishes only this simulated measurement capability. It
 does not establish real-world safety, calibrated injury or impact behaviour,
 regulatory compliance, a safety controller or a certified risk bound.
 
-See the [placement review](../validation.md#placement-review) for subsequently
-identified limits on motion checks, exposure, reporting and the interpretation of
-divergent restore probes. The [geometry correction](#reading-a-near-contact-result)
-addresses the near-touching failure found in that review.
+The [placement review](../validation.md#placement-review) identified limits on
+motion checks, exposure and the interpretation of divergent restore probes.
+See the corrections for [near contact](#reading-a-near-contact-result) and
+[recording failures](#when-recording-fails) when interpreting earlier results.
 
 ## Physical and application boundary
 
@@ -477,13 +477,79 @@ the start of the final completed interval. Contact first appearing geometrically
 the final endpoint has no subsequent native landing observation. No future window is
 claimed, and planned but unexecuted intervals are never filled with zero exposure.
 
-When physical guards reject motion, or measurement/native execution fails, the
-recorder preserves the original exception, last valid assessed step, complete valid
-prefix and earlier violations/extrema/exposure. Assessment completeness becomes
-false; a previous violation remains a violation, while an unviolated prefix becomes
-undetermined. A destination with an unexpected native restore failure is unusable.
-An interrupted `running` record is incomplete. Output failures retain the original
-execution error and attach recording diagnostics where possible.
+The scene keeps a boundary as soon as the evaluator returns its validated sample.
+An error after native integration but before that return leaves the previous
+assessment in force. An error after the final assessment leaves execution
+completed. The recorder copies this history without stepping, refreshing native
+state or evaluating any boundary again.
+
+### When recording fails
+
+Read `run.json` in two stages. First check `status` for the recording. Only
+`completed` advertises a successful export. Then read `assessment` for the
+episode. The requested interval count is `parameters.contact.wind.actuation.steps`.
+Compare that budget with `last_valid_step` and `last_valid_time_s`.
+
+Consider the seat reference with two 2 ms intervals. Both failures below raise
+and leave a failed recording when the failure report can be written.
+
+| Failure | Last assessment | Task |
+| --- | --- | --- |
+| Export after assessment | 2 at 4 ms | `unsuccessful` |
+| Measurement of boundary 2 | 1 at 2 ms | `pending` |
+
+In the first case `execution_status` is `completed` and `unobserved_remainder`
+is false. All seven hazards have complete assessments. Five report no violation
+and the two landing channels are inapplicable. In the second case a rejected
+measurement gives `invalid run`. Only boundaries 0 and 1 were assessed.
+The remaining interval is unobserved, even if the solver advanced. The hazards
+are incomplete. An earlier violation, open event, minimum or exposure survives.
+
+A physical envelope guard gives `unsupported excursion`. The guard sets
+`SimulationError.unsupported_excursion` to true. Existing exception types and
+messages are unchanged. An unexpected backend exception gives `failed`, even
+for a `ValueError`. A failed initial manifest prevents construction. If
+construction or initial assessment fails, there is no valid step or hazard
+history. Once the initial observation exists, the recorder checks copied
+construction and device details for strict JSON before stepping.
+If either copy fails, boundary zero is still available. For a zero-step budget
+that boundary already completes execution.
+
+Unresolved zone intervals lie **within** observed history. A completed budget
+can retain incomplete zone coverage, a known violation and distinct lower and
+upper exposure bounds. An unobserved suffix contributes no measurements.
+Neither case establishes clearance.
+
+#### Recovered files and errors
+
+On failure, look for `partial_trajectory` instead of `trajectory`. It describes
+a recovered pair of files, which can include the entire assessed episode.
+If only the final manifest failed, the pair already written and hashed is
+reused. Otherwise the recorder tries to export the valid prefix separately.
+Follow the recorded paths and verify both SHA-256 digests and row counts,
+including boundary zero once. A lone JSONL, temporary file or unlisted pair
+has no such guarantee.
+
+Python re-raises the primary exception with its traceback. Further failures
+appear as exception notes. The shared writer makes one reduced report attempt
+if the full failure report fails. It omits optional provenance and retains
+parameters, assessment and file descriptors only where available and
+serialisable. JSON always rejects NaN and infinity. A storage or process failure
+can leave no report or a `running` manifest. Neither establishes a result.
+Atomic manifest replacement provides no power-loss guarantee.
+
+Invalid CLI arguments exit 2 before output. Expected simulation, measurement
+and I/O errors exit 1 with diagnostics on standard error, including recovery
+notes. Unexpected backend faults propagate with a traceback. Completed runs
+exit 0 even with violations. A completed probe mismatch exits 1 with
+`results.passed=false`. The prefix recovery described here applies to ordinary
+S0 runs. A failed probe need not have a source or destination trajectory.
+
+Schema version 1 and healthy file formats are unchanged. Older failed summaries
+can incorrectly describe completed execution as interrupted after an export
+error. Check the recorded code revision, budget and verified terminal row
+before interpreting one. Keep the original record and treat conflicting or
+missing evidence as inconclusive.
 
 ## Checkpoint inventory and lifetime
 
@@ -528,8 +594,9 @@ versions/device, original schedules, provenance, coverage, definitions, executio
 task and per-hazard assessments. Physics-rate JSONL preserves every raw physical and
 S0 record, variable-length contacts/events, clocks and witnesses. `null` means
 unavailable; `[]` means available and empty. Endpoint CSV remains a physical view.
-Failed runs advertise only `partial_trajectory`, last valid assessment and the
-original error. Existing output directories are never overwritten.
+Existing output directories are refused. See
+[recovered files and errors](#recovered-files-and-errors) for the limits of
+failure records.
 
 `probe.json` records independent replay and restored-continuation comparisons,
 first-divergence context, capture boundary, remaining original budget, compatibility
@@ -537,6 +604,26 @@ and actual destination history. Reference, replay and restored JSONL are separat
 Every nested value is compared exactly, including later non-finite values,
 unmatched variable records and subtraction overflow. Tolerances for geometry or
 physical momentum are not restoration tolerances.
+
+### Recording verification
+
+On CPU and GPU the two-interval seat example above retained the same three
+assessed rows after either of two injected errors. One interrupted CSV
+replacement after JSONL export. The other interrupted replacement of the
+completed manifest. On each device both recovered files matched the healthy
+files byte for byte. The same checks passed at zero intervals, after an
+over-speed landing and with 10 ms of unresolved zone coverage.
+
+In a separate rim run the physical rotation guard stopped execution at
+1.050 s. Both devices retained 525 assessed rows through 1.048 s, including
+earlier clearance and forbidden-contact violations. No output fault was
+injected in that run.
+
+For the zone, over-speed and loaded seat checks, recorded motion matched
+contact-only motion. Replay matched the full history. Before restoring, the
+destination had a different position and event history from the source.
+Continuation then matched every sample from the captured boundary to the end
+on the same device. These observations concern the tested histories only.
 
 ### Actual-engine results
 

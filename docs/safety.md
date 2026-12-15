@@ -136,9 +136,13 @@ crossing time and exposure are not established. This qualification is part of th
 bounded S0 contract, not a claim of continuous exclusion-zone protection.
 
 Execution, task outcome, assessment completeness and per-hazard violations are
-separate. Known violations survive incomplete execution. No combined risk score or
-real-world safety claim follows from a no-violation record. Replay/restoration binds
-the immutable declarations and preserves phase, events, extrema and exposure.
+separate. Known violations survive incomplete execution. A
+[recording failure](examples/suspension-safety.md#when-recording-fails)
+can occur after the final assessment. In that case the episode remains
+complete and each hazard retains its measured coverage. No combined risk
+score or real-world safety claim follows from a no-violation record.
+Replay/restoration binds the immutable declarations and preserves phase,
+events, extrema and exposure.
 The [completion evidence](examples/suspension-safety.md#completion-boundary-and-follow-on)
 meets S0's documented criteria for this family on CPU and GPU, including inspected
 successful/failing episodes, metric sensitivity and exact evaluator continuation.

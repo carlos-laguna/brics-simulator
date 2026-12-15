@@ -318,11 +318,19 @@ non-zero buffers through the actual evaluator. Compare the applicable margin
 before rounding the raw value. Keep the compiled geometry qualification separate
 from the simulated boundary rule.
 
+The [recording correction](examples/suspension-safety.md#when-recording-fails)
+separates export errors from incomplete execution. On CPU and GPU compare each
+recording with its own unrecorded history. Interrupt CSV publication and final
+manifest replacement separately. Check every recovered row, file digest, task,
+event, landing and assessment against a healthy control. Include zero intervals,
+a known violation and unresolved zone coverage. Stop during the last interval
+and immediately after assessment to verify which boundary survives. Inject a
+second reporting error and check the original exception and diagnostics.
+
 The following observations remain open before widening the placement task.
 
 | Observation | Required check |
 | --- | --- |
-| A late export error can mark completed assessments incomplete. | Preserve the execution, task and assessment results independently of file status. Compare with a genuine mid-run failure. |
 | A requested divergent destination can reproduce the same physical history. | Verify what actually changed before restore and compare the entire suffix separately. |
 | The excursion guard uses only X and Z. A private native test missed excessive Y motion. | Check full polar excursion in both horizontal axes and mixed directions. |
 | A constructed switch from geometric to native evidence shortened the longest reported exposure. | Reconstruct consecutive active intervals from the union of the two stages, including across a checkpoint. |
