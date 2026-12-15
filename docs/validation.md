@@ -346,16 +346,55 @@ re-contact. Compare the complete original future even when the drive changes
 nothing. Deliberately omit evaluator history and verify a completed mismatch
 with unchanged physical rows.
 
-The following observations remain open before widening the placement task.
+One exposure finding remains open. A constructed switch from geometric to
+native evidence shortened the longest reported exposure. Reconstruct consecutive
+active intervals from the union of the two stages, including across a checkpoint.
+Reproduction through a public command profile remains open.
 
-| Observation | Required check |
-| --- | --- |
-| The excursion guard uses only X and Z. A private native test missed excessive Y motion. | Check full polar excursion in both horizontal axes and mixed directions. |
-| A constructed switch from geometric to native evidence shortened the longest reported exposure. | Reconstruct consecutive active intervals from the union of the two stages, including across a checkpoint. |
+### Suspension line angle
 
-These two tests establish local failures. Reproduction through an ordinary
-public command profile remains open. Neither passing the reference matrix nor
-matching a replay establishes correctness for every permitted input.
+The earlier guard projected the line onto X–Z. Check older results from both
+recorded attachment positions using the [full inclination](examples/suspension-actuation.md#suspension-line-angle).
+An accepted run or an exact replay alone cannot establish this bound.
+
+**Private initial states.** On CPU and GPU, set the payload free joint at a
+radius of 1.0004 m and run Newton forward kinematics. Use both signs of X and Y and
+oblique directions such as (0.6, 0.8) and (−0.8, 0.6). The two devices agree
+to the precision shown. The independent check uses the
+angle to the downward unit vector. For rejected steps, read the advanced body
+buffer without refreshing dynamics.
+
+| Initial state | Time | Angle (rad) | Result |
+| --- | --- | ---: | --- |
+| 0.11 rad at rest | 0 ms | 0.110000 | Reject |
+| 0.0999 rad, 0.1 m/s tangentially outwards | One 1 ms step | 0.099999 | Admit |
+| Same outward start | One 2 ms step | 0.100096 | Reject |
+| Same start, velocity reversed | One 2 ms step | 0.099696 | Admit |
+
+The earlier check missed both rejections along Y and the oblique directions.
+All inward controls passed. These releases exceed the public initial bounds.
+With a nominal 0.1 rad tilt along Y, float32 transfer gave 0.100000000024 rad.
+The adjacent Y coordinate towards vertical gave 0.099999992614 rad. Separately,
+small changes in support Z produced the three consecutive compared angles
+`0.09999999999999999`, `0.1` and `0.10000000000000002` rad. Only the last
+failed. The angle comparison uses no tolerance.
+
+**Public inputs.** A 3,000-interval, 2 ms wind episode crossed the limit
+along X. Start at −0.01 rad with 25 N effort, +0.2 N baseline and −0.2 N
+gust increment on `[500, 1000)`. Request −0.05 m/s at step 0, +0.05 m/s at
+125 and reverse every 250 intervals thereafter. Both versions first rejected
+step 2484 at 4.968 s, with 0.10006573 rad on CPU and 0.10006592 rad on GPU.
+With a centred tray and 0.03 m floor gap, ordinary safety recording retained
+the 2,484 assessed rows through step 2483. The earlier angle and rate
+violations survived with incomplete coverage and a pending task.
+
+The search used public inputs for five wind schedules and six tray offsets
+in addition to the reference episodes. It found no missed public rejection.
+The search is finite. It cannot establish that a missed direction was
+unreachable, or that the line stays within bounds between samples.
+On each device the signed swings, opposing wind, moving gust, seat, rim and
+placement safety histories retained identical trajectory files across the
+change. Code hashes and recording times distinguish the runs.
 
 ## Bounded safety measurement references (PR 7)
 

@@ -376,6 +376,14 @@ cancels. Zero length and non-finite data are invalid. Analytic tests cover all t
 cases and body rotation without line rotation; engine references supply realised
 moving attachment positions and velocities.
 
+The [physical line check](suspension-actuation.md#suspension-line-angle)
+runs before assessment. A line angle above the default 0.025 rad swing
+threshold can still be physically valid through 0.1 rad. For example, a
+held support with +0.125 N for 1.1 s at 2 ms reached about 0.02548 rad.
+The angle hazard was violated, the direction rate stayed below 0.04 rad/s
+and the episode completed with task outcome `unsuccessful`. The separate
+0.5 rad contact limit concerns rotation of the payload body.
+
 ## Timing, events and exposure
 
 The original scene remains the only stepping authority:
@@ -384,8 +392,8 @@ The original scene remains the only stepping authority:
 2. Clear force buffers and apply the prescribed native/transfer wrench.
 3. Perform the sole native solver step and contact resolution.
 4. Transfer/FK endpoint state and swap buffers.
-5. Copy native force-stage contacts, point velocities, reactions and clocks.
-6. Validate the endpoint and original physical operating envelope.
+5. Validate servo and tendon observations, endpoint motion and line angle.
+6. Check wind transfer, copy force-stage contacts and validate the contact state.
 7. Evaluate S0 using the prior phase, update history exactly once, choose next phase.
 8. Record the completed boundary; permit checkpoint capture.
 
@@ -508,9 +516,10 @@ The remaining interval is unobserved, even if the solver advanced. The hazards
 are incomplete. An earlier violation, open event, minimum or exposure survives.
 
 A physical envelope guard gives `unsupported excursion`. The guard sets
-`SimulationError.unsupported_excursion` to true. Existing exception types and
-messages are unchanged. An unexpected backend exception gives `failed`, even
-for a `ValueError`. A failed initial manifest prevents construction. If
+`SimulationError.unsupported_excursion` to true. An excessive line angle is
+reported at the rejected endpoint with its measured value and limit. The last
+assessed row still precedes that endpoint. An unexpected backend exception gives
+`failed`, even for a `ValueError`. A failed initial manifest prevents construction. If
 construction or initial assessment fails, there is no valid step or hazard
 history. Once the initial observation exists, the recorder checks copied
 construction and device details for strict JSON before stepping.

@@ -43,6 +43,53 @@ geometry, wind, drag, actuator activation, artificial delay, noise or sensor
 schedule exists. There is no batching. Optional imports and configuration validation
 remain usable without an engine; missing enabled dependencies/devices fail.
 
+### Suspension line angle
+
+Actuation, wind, contact and placement safety use the same physical check.
+Take the two attachment positions **at the same endpoint**. Both sites are at
+their respective centres of mass. In the right-handed world frame, +Z is up.
+For a valid line length, subtract the support position from the payload position
+in metres and measure the unsigned angle from downward vertical.
+
+```python
+from math import atan2, hypot
+
+px, py, pz = sample.position_world_m
+ax, ay, az = sample.anchor_position_world_m
+horizontal_m = hypot(px - ax, py - ay)
+polar_angle_rad = atan2(horizontal_m, az - pz)
+```
+
+The support moves along Z. Using the world origin would change the angle.
+The horizontal norm includes every azimuth. For example, a 0.11 rad tilt
+towards (0.6, 0.8) projects to only 0.06617 rad in X–Z and 0.08813 rad in
+Y–Z. It fails just as a 0.11 rad tilt towards either axis does. Downward
+vertical gives zero even with lateral motion. A signed X–Z angle remains
+useful for tracking the direction of a planar swing.
+
+The guard admits a computed angle **at or below 0.1 rad**. It compares Python
+floats from the copied Newton float32 poses, with no tolerance or rounding
+band. A nominal 0.1 rad pose can transfer to either side of the boundary.
+The public release limits remain ±0.05 rad for actuation and zero wind,
+and ±0.01 rad for non-zero wind or a tray, with release from rest.
+The [boundary checks](../validation.md#suspension-line-angle) distinguish
+private initial states from a crossing reached with public commands.
+
+Boundary zero precedes the first input, even for a zero-step run. At boundary
+`i > 0`, the solver has advanced once from `i - 1`. Tension describes that
+preceding interval's force stage. The angle uses the newly transferred positions
+at `i * time_step_s`. No continuous crossing time is inferred.
+
+On excessive inclination, `SimulationError.unsupported_excursion` is true.
+The diagnostic includes the attempted endpoint time, line length, slide
+position and velocity, measured `polar_angle_rad` and limit. A failure at
+boundary zero leaves no valid sample. After a step, the native state remains
+advanced and the previous validated sample stays cached. The failed scene
+cannot advance, capture or restore. A rejected endpoint never reaches
+contact observation or [placement assessment](suspension-safety.md#swing).
+Ordinary safety recording can [recover the assessed prefix](suspension-safety.md#recovered-files-and-errors).
+Other runs and failed probes have no such guarantee.
+
 ### One command mode
 
 `VelocityCommand(step_index, velocity_z_world_m_s)` requests support world-Z velocity
