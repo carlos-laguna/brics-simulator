@@ -405,3 +405,71 @@ def test_positive_pair_and_open_event_are_distinct_from_an_unloaded_history(
     events = at_restore["open_contact_events"].first_difference
     assert (events.reference_step, events.destination_step) == (755, 750)
     assert (events.reference or events.destination)[0][:2] == ("seat", 0)
+
+
+def test_current_measurement_can_change_without_changing_a_historical_minimum() -> None:
+    # Constructed evaluator-only difference. A prior minimum and the violation
+    # flags cannot establish equality of the measurements at restore.
+    from brics.restoration import _measure_restoration
+    from tests.test_safety_probe import samples
+
+    initial, last = samples()
+    margins = tuple(
+        replace(m, raw_quantity=0.001, value=0.024)
+        if m.hazard_id == "swing-angle"
+        else m
+        for m in last.margins
+    )
+    changed = replace(last, margins=margins)
+    result = _measure_restoration([initial, last], last, [initial, changed])
+    assert result.physical_divergence == "unexercised"
+    q = result.before_restore.quantities
+    assert q["swing-angle.minimum"].first_difference is None
+    assert q["swing-angle.violated"].first_difference is None
+    assert q["swing-angle.margins"].first_difference.destination == (
+        ("polar", 0.024, "rad", False),
+    )
+    assert q["landing-normal.margins"].compared_rows == 0
+
+
+def test_requested_speed_and_input_rounding_do_not_prove_a_native_change() -> None:
+    from brics.restoration import _measure_restoration
+    from tests.test_contact_probe import samples
+
+    first, row = samples()
+    # Constructed different request above the same clamp and different wind
+    # request within one float32 rounding bin. Keep observed native values.
+    servo = replace(row.wind.actuation, requested_velocity_z_world_m_s=-0.1)
+    other = (0.2 - 1e-12, 0.0, 0.0)
+    changed = replace(
+        row,
+        wind=replace(
+            row.wind,
+            actuation=servo,
+            requested_wind_force_world_n=other,
+            applied_wind_force_world_n=other,
+        ),
+    )
+    evidence = _measure_restoration([first, row], row, [first, changed])
+    assert evidence.physical_divergence == "unexercised"
+    q = evidence.matched.quantities
+    assert q["requested_velocity_z_world_m_s"].first_difference is not None
+    assert q["applied_velocity_z_world_m_s"].first_difference is None
+    assert q["applied_wind_force_world_n"].first_difference is not None
+    assert q["newton_wind_force_world_n"].first_difference is None
+    assert q["native_wind_force_world_n"].first_difference is None
+
+
+def test_opposite_quaternion_sign_counts_as_a_record_difference_only() -> None:
+    from brics.restoration import _measure_restoration
+    from tests.test_contact_probe import samples
+
+    initial, row = samples()
+    servo = replace(row.wind.actuation, rotation_world_wxyz=(-1.0, 0.0, 0.0, 0.0))
+    changed = replace(row, wind=replace(row.wind, actuation=servo))
+    evidence = _measure_restoration([initial, row], row, [initial, changed])
+    assert evidence.matched.identical_rows == 1
+    assert (
+        evidence.matched.quantities["rotation_world_wxyz"].first_difference is not None
+    )
+    assert evidence.physical_divergence == "unexercised"

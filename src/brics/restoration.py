@@ -71,7 +71,6 @@ class RestorationEvidence:
 # Only paired measurements from these channels establish physical divergence.
 _MOTION = (
     "position_world_m",
-    "rotation_world_wxyz",
     "velocity_world_m_s",
     "angular_velocity_world_rad_s",
     "anchor_position_world_m",
@@ -80,12 +79,19 @@ _MOTION = (
     "joint_velocity_m_s",
 )
 _NATIVE = ("native_input_m_s", "actuator_effort_n", "tension_n", "joint_limit_force_n")
-_PHYSICAL = (*_MOTION, *_NATIVE, "native_wind_force_world_n", "normal_loads_n")
+_PHYSICAL = (
+    *_MOTION,
+    *_NATIVE,
+    "canonical_rotation_world_wxyz",
+    "native_wind_force_world_n",
+    "normal_loads_n",
+)
 
 
 def _contact_observations(contact: ContactSample) -> dict[str, object]:
     wind = contact.wind
     servo = wind.actuation
+    rotation = servo.rotation_world_wxyz
     points = contact.contacts
     loads: dict[str, float] = {}
     if points is not None:
@@ -96,6 +102,10 @@ def _contact_observations(contact: ContactSample) -> dict[str, object]:
                 )
     return {
         **{key: getattr(servo, key) for key in (*_MOTION, *_NATIVE)},
+        # Keep the sign-sensitive record. Only the common representative of
+        # q and -q can witness a change of orientation independently of sign.
+        "rotation_world_wxyz": rotation,
+        "canonical_rotation_world_wxyz": max(rotation, tuple(-x for x in rotation)),
         "requested_velocity_z_world_m_s": servo.requested_velocity_z_world_m_s,
         "applied_velocity_z_world_m_s": servo.applied_velocity_z_world_m_s,
         "request_step_index": servo.request_step_index,
@@ -103,6 +113,7 @@ def _contact_observations(contact: ContactSample) -> dict[str, object]:
         "wind_phase": wind.wind_phase,
         "requested_wind_force_world_n": wind.requested_wind_force_world_n,
         "applied_wind_force_world_n": wind.applied_wind_force_world_n,
+        "newton_wind_force_world_n": wind.newton_wind_force_world_n,
         "native_wind_force_world_n": wind.native_wind_force_world_n,
         "contacts": points,
         "active_surfaces": None
@@ -137,6 +148,19 @@ def _observations(row: _Sample) -> dict[str, object]:
     for assessment in row.assessments:
         hazard = assessment.hazard_id
         events = tuple(e for e in row.events if e.hazard_id == hazard)
+        # Current applicable channels can change without a new minimum or
+        # event. Keep units and decisions, excluding clocks from this view.
+        values[f"{hazard}.margins"] = (
+            tuple(
+                (m.channel_id, m.value, m.units, m.violating)
+                for m in row.margins
+                if m.hazard_id == hazard
+                and m.available
+                and m.applicable
+                and m.value is not None
+            )
+            or None
+        )
         values[f"{hazard}.open_events"] = tuple(
             (e.channel_id, e.event_index, e.onset_bracket_s)
             for e in events
