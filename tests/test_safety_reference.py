@@ -1,14 +1,16 @@
 """Actual-engine S0 supply, non-interference and independent physical references."""
 
 from dataclasses import replace
+from fractions import Fraction
 from itertools import pairwise
-from math import sqrt
+from math import inf, nextafter, sqrt
 
 import pytest
 
 from brics.examples.contact import simulate_contact
 from brics.examples.safety import _SafetyScene, safety_reference, simulate_safety
 from brics.safety import BoxGeometry, ExclusionZone
+from brics.safety_probe import SafetyProbeConfig, run_safety_probe
 from tests.test_contact_reference import check_contact_momentum
 
 
@@ -339,3 +341,113 @@ def test_actual_rigging_zone_occupancy_matches_independent_line_rectangle_refere
     assert assessment.exposure.sampled_s == pytest.approx(
         sum(occupied[:-1]) * 0.002, abs=1e-12
     )
+
+
+def test_initial_compiled_zone_assessment_retains_both_sides_of_contact(
+    simulation_device: str,
+) -> None:
+    h = 0.05000000074505806
+    x = 0.06000000074505806
+    base = safety_reference("seat", device=simulation_device, steps=0)
+    zones = tuple(
+        ExclusionZone(name, BoxGeometry((centre, 0, -1), (half, 0.1, 0.1)))
+        for name, centre, half in (
+            ("below", nextafter(x, -inf), 0.01),
+            ("reported", x, 0.01),
+            ("above", nextafter(x, inf), 0.01),
+            ("touch", h + 1 / 64, 1 / 64),
+        )
+    )
+    (initial,) = simulate_safety(replace(base, zones=zones))
+    assert initial.execution_status == "completed" and initial.contact.contacts is None
+    assert initial.payload_geometry.half_extents_m[0] == h
+    for zone in zones:
+        name = "zone:" + zone.name
+        expected = float(
+            Fraction(zone.geometry.centre_world_m[0])
+            - Fraction(h)
+            - Fraction(zone.geometry.half_extents_m[0])
+        )
+        margin = next(
+            m
+            for m in initial.margins
+            if m.hazard_id == name and m.channel_id == "payload"
+        )
+        assert margin.value == margin.raw_quantity == expected
+        assert margin.numerical_uncertainty == 2e-7
+        assert margin.violating == (expected <= 0)
+        assessment = next(a for a in initial.assessments if a.hazard_id == name)
+        assert assessment.complete and assessment.violated == margin.violating
+        assert assessment.exposure is not None and assessment.exposure.sampled_s == 0
+        assert [e.onset_bracket_s for e in initial.events if e.hazard_id == name] == (
+            [(None, 0)] if expected <= 0 else []
+        )
+
+
+def test_wind_crosses_resolved_zone_margins_without_changing_physics(
+    simulation_device: str,
+) -> None:
+    base = safety_reference("zone", device=simulation_device, steps=5)
+    zones = (
+        ExclusionZone(
+            "near", BoxGeometry((0.06000000074505806, 0, -1), (0.01, 0.1, 0.1))
+        ),
+        ExclusionZone(
+            "buffer", BoxGeometry((0.1, 0, -1), (0.01, 0.1, 0.1)), 0.039999999254941944
+        ),
+    )
+    config = replace(base, zones=zones)
+    report = run_safety_probe(SafetyProbeConfig(config, 2, "divergent"))
+    rows = report.reference_samples
+    assert [s.contact for s in rows] == simulate_contact(config.contact)
+    dt = config.contact.wind.actuation.time_step_s
+    for zone in zones:
+        name = "zone:" + zone.name
+        for k, sample in enumerate(rows):
+            body = sample.payload_geometry
+            # The zone face spans the full YZ projection throughout this short
+            # flight. Project world X into the actual body frame (GPU rotation
+            # is tiny but non-zero) and take the support of the local cube.
+            w, x, y, z = map(Fraction, body.rotation_world_wxyz)
+            local_x = (
+                w * w + x * x - y * y - z * z,
+                2 * (x * y - w * z),
+                2 * (x * z + w * y),
+            )
+            support = (
+                Fraction(body.half_extents_m[0])
+                * sum(map(abs, local_x))
+                / (w * w + x * x + y * y + z * z)
+            )
+            raw = (
+                Fraction(zone.geometry.centre_world_m[0])
+                - Fraction(zone.geometry.half_extents_m[0])
+                - Fraction(body.centre_world_m[0])
+                - support
+            )
+            margin = next(
+                m
+                for m in sample.margins
+                if m.hazard_id == name and m.channel_id == "payload"
+            )
+            assert margin.raw_quantity == float(raw)
+            assert margin.value == float(raw - Fraction(zone.clearance_m))
+            assert margin.violating == (k > 0)
+        (event,) = (e for e in rows[-1].events if e.hazard_id == name)
+        assert event.onset_bracket_s == (0, dt) and event.is_open
+        assessment = next(a for a in rows[-1].assessments if a.hazard_id == name)
+        assert assessment.violated and not assessment.complete
+        assert assessment.exposure is not None
+        assert assessment.exposure.sampled_s == event.exposure_s == 4 * dt
+        assert assessment.exposure.unresolved_duration_s == 5 * dt
+    # Prove the pre-restore history diverged for this particular configuration.
+    stale = report.checkpoint["divergent_history"]["endpoint"]
+    assert stale["contact"]["wind"]["actuation"]["step_index"] == 5
+    assert (
+        stale["payload_geometry"]["centre_world_m"][0]
+        < 0
+        < rows[-1].payload_geometry.centre_world_m[0]
+    )
+    assert not stale["events"] and rows[-1].events
+    assert report.replay.identical and report.replay_samples == rows
+    assert report.restore.identical and report.restored_samples == rows[2:]

@@ -1,7 +1,8 @@
 """Analytic evaluator boundaries; these do not replace native scene references."""
 
 from dataclasses import replace
-from math import sqrt
+from fractions import Fraction
+from math import inf, nextafter, sqrt
 
 import pytest
 
@@ -442,3 +443,38 @@ def test_landing_thresholds_and_point_witnesses_are_independent(
         final,
     )
     assert continued.landings == final.landings
+
+
+@pytest.mark.parametrize(
+    "channel,x,z,half,extent",
+    [
+        ("payload", 0.1, -1, 0.01, 0.05000000074505806),
+        ("rigging", 0.05, -0.5, 0.001, 0.002),
+    ],
+)
+def test_zone_margin_applies_buffer_before_rounding_distance(
+    channel: str, x: float, z: float, half: float, extent: float
+) -> None:
+    # Both exact distances are just above their nearest binary64 value.
+    raw = Fraction(x) - Fraction(half) - Fraction(extent)
+    assert raw > float(raw)
+    actual = replace(geometry(), payload_half_extents_m=(0.05000000074505806,) * 3)
+    for buffer in (float(raw), nextafter(float(raw), inf)):
+        zone = ExclusionZone("strip", BoxGeometry((x, 0, z), (half, 0.1, 0.1)), buffer)
+        sample = evaluate_boundary(config(0, (zone,)), actual, row(0), 0)
+        margin = next(
+            m
+            for m in sample.margins
+            if m.hazard_id == "zone:strip" and m.channel_id == channel
+        )
+        assert margin.geometry is not None
+        assert margin.raw_quantity == margin.geometry.signed_distance_m == float(raw)
+        assert margin.value == float(raw - Fraction(buffer))
+        assert margin.violating == (raw <= buffer)
+        assert (
+            any(
+                e.hazard_id == "zone:strip" and e.channel_id == channel
+                for e in sample.events
+            )
+            == margin.violating
+        )

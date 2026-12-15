@@ -233,6 +233,10 @@ class _Projection:
     point_b: Vector | None
     normal: Vector
 
+    def margin(self, threshold_m: float, allowance_m: float) -> float:
+        """Apply the policy offset before the final binary64 rounding."""
+        return _metres(self.distance - Fraction(threshold_m) + Fraction(allowance_m))
+
     def query(self) -> GeometryQuery:
         return GeometryQuery(
             _metres(self.distance), self.point_a, self.point_b, self.normal
@@ -355,17 +359,21 @@ def box_distance(a: BoxGeometry, b: BoxGeometry) -> GeometryQuery:
     Feature tests use the represented centres, half extents and quaternion
     ratios exactly. A non-zero distance rounding to zero raises ValueError.
     """
+    return _box_projection(a, b).query()
+
+
+def _box_projection(a: BoxGeometry, b: BoxGeometry) -> _Projection:
     first, second = _box(a), _box(b)
     # Canonical order also swaps the same witnesses for non-unique closest pairs.
     if a.centre_world_m > b.centre_world_m:
-        reverse = _distance(second, first).query()
-        return GeometryQuery(
-            reverse.signed_distance_m,
-            reverse.point_b_world_m,
-            reverse.point_a_world_m,
-            _scale(reverse.normal_b_to_a_world, -1),
+        reverse = _distance(second, first)
+        return _Projection(
+            reverse.distance,
+            reverse.point_b,
+            reverse.point_a,
+            _scale(reverse.normal, -1),
         )
-    return _distance(first, second).query()
+    return _distance(first, second)
 
 
 def capsule_distance(
@@ -384,6 +392,12 @@ def capsule_distance(
     including for a point segment or a centreline inside the box. Non-zero
     distances rounding to zero raise ValueError.
     """
+    return _capsule_projection(start, end, radius_m, box).query()
+
+
+def _capsule_projection(
+    start: Vector, end: Vector, radius_m: float, box: BoxGeometry
+) -> _Projection:
     p = _tuple(start, 3, "start")
     q = _tuple(end, 3, "end")
     radius_m = _real_float(radius_m, "radius_m")
@@ -398,8 +412,8 @@ def capsule_distance(
     signed = centreline.distance - Fraction(radius_m)
     normal = centreline.normal
     if signed <= 0:
-        return GeometryQuery(_metres(signed), None, None, normal)
+        return _Projection(signed, None, None, normal)
     if centreline.point_a is None or centreline.point_b is None:
         raise ValueError("Missing centreline witnesses for separated capsule")
     surface = _sub(centreline.point_a, _scale(normal, radius_m))
-    return GeometryQuery(_metres(signed), surface, centreline.point_b, normal)
+    return _Projection(signed, surface, centreline.point_b, normal)

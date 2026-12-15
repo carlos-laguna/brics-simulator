@@ -5,13 +5,13 @@ from math import isfinite
 
 from brics._placement_geometry import (
     BoxGeometry,
-    GeometryQuery,
     Vector,
+    _box_projection,
+    _capsule_projection,
     _dot,
     _norm,
+    _Projection,
     _sub,
-    box_distance,
-    capsule_distance,
 )
 from brics.examples.contact import ContactPoint, ContactSample, _check_finite
 from brics.examples.pendulum import _validate_steps
@@ -236,25 +236,28 @@ def evaluate_boundary(
     def add(
         hazard: str,
         channel: str,
-        raw: float | None,
+        raw: float | _Projection | None,
         threshold: float,
         units: str,
         *,
         distance: bool = False,
         closed: bool = False,
         allowance: float = 0,
-        query: GeometryQuery | None = None,
         native: bool = False,
         available: bool = True,
         applicable: bool = True,
         reason: str = "",
         policy: str = "threshold-v1",
     ) -> SafetyMargin:
-        value = (
-            (raw - threshold + allowance if distance else threshold - raw)
-            if raw is not None and available and applicable
-            else None
-        )
+        query = None
+        value = None
+        if isinstance(raw, _Projection):
+            query = raw.query()
+            if available and applicable:
+                value = raw.margin(threshold, allowance)
+            raw = query.signed_distance_m
+        elif raw is not None and available and applicable:
+            value = raw - threshold if distance else threshold - raw
         prior = old.get((hazard, channel))
         margin = SafetyMargin(
             hazard,
@@ -298,10 +301,10 @@ def evaluate_boundary(
     )
     for surface, fixture in geometry.fixture:
         for coverage in ("payload", "rigging"):
-            query = (
-                box_distance(payload, fixture)
+            projection = (
+                _box_projection(payload, fixture)
                 if coverage == "payload"
-                else capsule_distance(
+                else _capsule_projection(
                     a.anchor_position_world_m,
                     a.position_world_m,
                     config.rigging.radius_m,
@@ -314,24 +317,20 @@ def evaluate_boundary(
             add(
                 "clearance",
                 coverage + ":" + surface,
-                query.signed_distance_m,
+                projection,
                 0 if allowed else threshold.clearance_m,
                 "m",
-                distance=True,
                 allowance=threshold.seat_penetration_m if allowed else 0,
-                query=query,
                 policy="seat-top-v1" if allowed else "free-space-v1",
             )
             if coverage == "payload":
                 add(
                     "forbidden-contact",
                     "geometry:" + surface,
-                    query.signed_distance_m,
+                    projection,
                     0,
                     "m",
-                    distance=True,
                     closed=True,
-                    query=query,
                     applicable=not allowed,
                     reason="permitted seat top" if allowed else "",
                     policy="seat-top-v1" if allowed else "forbidden-v1",
@@ -360,10 +359,10 @@ def evaluate_boundary(
         )
     for zone in sorted(config.zones, key=lambda z: z.name):
         for coverage in ("payload", "rigging"):
-            query = (
-                box_distance(payload, zone.geometry)
+            projection = (
+                _box_projection(payload, zone.geometry)
                 if coverage == "payload"
-                else capsule_distance(
+                else _capsule_projection(
                     a.anchor_position_world_m,
                     a.position_world_m,
                     config.rigging.radius_m,
@@ -373,12 +372,10 @@ def evaluate_boundary(
             add(
                 "zone:" + zone.name,
                 coverage,
-                query.signed_distance_m,
+                projection,
                 zone.clearance_m,
                 "m",
-                distance=True,
                 closed=True,
-                query=query,
                 policy="closed-static-zone-v1",
             )
 
