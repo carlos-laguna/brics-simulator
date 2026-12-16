@@ -1,12 +1,12 @@
 """Exact observed replay and bounded native continuation for the actuation."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, fields
 from itertools import pairwise
-from math import isfinite
 from typing import Any, Literal
 
 from brics._comparison import _absolute_difference
+from brics._trajectory import _validate_trajectories
 from brics.examples.actuation import (
     ActuationConfig,
     ActuationSample,
@@ -128,7 +128,7 @@ _NUMERIC_FIELDS = (
 )
 
 
-def _transitions(samples: Sequence[ActuationSample]) -> list[tuple[Any, ...]]:
+def _transitions(samples: Iterable[ActuationSample]) -> list[tuple[Any, ...]]:
     changes: list[tuple[Any, ...]] = []
     for first, second in pairwise(samples):
         for name, clock in (
@@ -169,33 +169,14 @@ def compare_actuation_trajectories(
             a negative first step, non-finite quantities
             or differences on either side, including later samples.
     """
-    if len(reference) != len(candidate):
-        raise ValueError(
-            f"Trajectory sample counts differ: {len(reference)} != {len(candidate)}"
-        )
-    if not reference:
-        raise ValueError("Trajectory comparison needs at least one sample")
-    for side, samples in (("reference", reference), ("candidate", candidate)):
-        expected = None
-        for index, sample in enumerate(samples):
-            for name in ("step_index", "request_step_index", "schedule_index"):
-                value = getattr(sample, name)
-                if value is None and name != "step_index":
-                    continue
-                if isinstance(value, bool) or not isinstance(value, int):
-                    raise TypeError(f"Invalid {side} sample {index}: {name}")
-            step = sample.step_index
-            if step < 0 or (expected is not None and step != expected):
-                raise ValueError(
-                    f"Invalid {side} sample {index}: step_index {step}, "
-                    f"expected {expected if expected is not None else 'a non-negative origin'}"
-                )
-            expected = step + 1
-            for name in _NUMERIC_FIELDS:
-                value = getattr(sample, name)
-                values = value if isinstance(value, tuple) else (value,)
-                if any(v is not None and not isfinite(v) for v in values):
-                    raise ValueError(f"Non-finite {side} sample {index}: {name}")
+    _validate_trajectories(reference, candidate, ActuationSample, "step_index")
+    return _compare_actuation(reference, candidate)
+
+
+def _compare_actuation(
+    reference: Sequence[ActuationSample], candidate: Sequence[ActuationSample]
+) -> ActuationComparison:
+    """Aggregate validated servo observations, including those nested in wind."""
     worst = dict.fromkeys(_NUMERIC_FIELDS, 0.0)
     discrete = 0
     first_difference = None

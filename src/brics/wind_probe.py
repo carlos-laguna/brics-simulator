@@ -1,13 +1,13 @@
 """Finite exact replay and full native continuation comparisons for prescribed wind."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, fields
 from itertools import pairwise
-from math import isfinite
 from typing import Any, Literal
 
 from brics._comparison import _absolute_difference
-from brics.actuation_probe import compare_actuation_trajectories
+from brics._trajectory import _validate_trajectories
+from brics.actuation_probe import _compare_actuation
 from brics.examples.wind import WindConfig, WindSample, _probe_trajectories
 
 
@@ -90,7 +90,7 @@ _WIND_NUMERIC = tuple(
 )
 
 
-def _wind_transitions(samples: Sequence[WindSample]) -> list[tuple[Any, ...]]:
+def _wind_transitions(samples: Iterable[WindSample]) -> list[tuple[Any, ...]]:
     return [
         (a.wind_time_s, b.wind_time_s, a.wind_phase, b.wind_phase)
         for a, b in pairwise(samples)
@@ -114,16 +114,10 @@ def compare_wind_trajectories(
         ValueError: For empty/unequal rows or non-finite values/differences on either
             side, including later rows and overflow from finite operands.
     """
-    servo = compare_actuation_trajectories(
+    _validate_trajectories(reference, candidate, WindSample, "actuation.step_index")
+    servo = _compare_actuation(
         [s.actuation for s in reference], [s.actuation for s in candidate]
     )
-    for side, rows in (("reference", reference), ("candidate", candidate)):
-        for index, sample in enumerate(rows):
-            for name in _WIND_NUMERIC:
-                value = getattr(sample, name)
-                values = value if isinstance(value, tuple) else (value,)
-                if any(v is not None and not isfinite(v) for v in values):
-                    raise ValueError(f"Non-finite {side} sample {index}: {name}")
     maxima = {**servo.max_abs_differences, **dict.fromkeys(_WIND_NUMERIC, 0.0)}
     discrete = servo.discrete_difference_count
     first = None

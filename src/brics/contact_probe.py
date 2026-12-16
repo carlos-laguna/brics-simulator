@@ -1,20 +1,20 @@
 """Exact, finite comparisons of complete receiving-fixture continuations."""
 
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from brics._comparison import _absolute_difference
+from brics._trajectory import _compare_nested
+from brics.actuation_probe import _transitions
 from brics.examples.contact import (
     ContactConfig,
     ContactSample,
-    _check_finite,
     _probe_trajectories,
     contact_reference,
 )
 from brics.examples.pendulum import _validate_steps
 from brics.restoration import RestorationEvidence, _measure_restoration
-from brics.wind_probe import compare_wind_trajectories
+from brics.wind_probe import _wind_transitions
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,20 +69,6 @@ class ContactComparison:
         return self.first_divergence is None
 
 
-def _leaves(value: Any, path: str = "") -> dict[str, Any]:
-    if isinstance(value, dict):
-        result = {}
-        for name, item in value.items():
-            result.update(_leaves(item, f"{path}.{name}" if path else name))
-        return result
-    if isinstance(value, (tuple, list)):
-        result = {f"{path}.count": len(value)}
-        for i, item in enumerate(value):
-            result.update(_leaves(item, f"{path}[{i}]"))
-        return result
-    return {path: value}
-
-
 def compare_contact_trajectories(
     reference: Sequence[ContactSample], candidate: Sequence[ContactSample]
 ) -> ContactComparison:
@@ -97,43 +83,28 @@ def compare_contact_trajectories(
             including unmatched raw contacts, or subtraction overflow in later rows.
         TypeError: For malformed absolute step indices.
     """
-    if not reference or len(reference) != len(candidate):
-        raise ValueError("Contact trajectories must be non-empty and equal length")
-    wind = compare_wind_trajectories(
-        [s.wind for s in reference], [s.wind for s in candidate]
+    maxima, discrete, difference = _compare_nested(
+        reference, candidate, ContactSample, "wind.actuation.step_index"
     )
-    for side, rows in (("reference", reference), ("candidate", candidate)):
-        for i, row in enumerate(rows):
-            _check_finite(asdict(row), f"{side}[{i}]")
-    maxima: dict[str, float] = {}
-    discrete = 0
-    first = None
-    brackets_match = wind.transition_brackets_match
-    missing = object()
-    for a, b in zip(reference, candidate, strict=True):
-        left, right = _leaves(asdict(a)), _leaves(asdict(b))
-        for name in dict.fromkeys((*left, *right)):
-            x, y = left.get(name, missing), right.get(name, missing)
-            if (
-                isinstance(x, (int, float))
-                and not isinstance(x, bool)
-                and isinstance(y, (int, float))
-                and not isinstance(y, bool)
-                and (isinstance(x, float) or isinstance(y, float))
-            ):
-                maxima[name] = max(maxima.get(name, 0.0), _absolute_difference(x, y))
-            elif x != y:
-                discrete += 1
-            if x != y and first is None:
-                first = ContactDivergence(name, a, b)
-        brackets_match &= [
-            (e.surface, e.onset_bracket_s, e.removal_bracket_s, e.is_open)
-            for e in a.events
-        ] == [
-            (e.surface, e.onset_bracket_s, e.removal_bracket_s, e.is_open)
-            for e in b.events
-        ]
+    first = ContactDivergence(*difference) if difference else None
+    brackets_match = (
+        _transitions(s.wind.actuation for s in reference)
+        == _transitions(s.wind.actuation for s in candidate)
+        and _wind_transitions(s.wind for s in reference)
+        == _wind_transitions(s.wind for s in candidate)
+        and all(
+            _event_brackets(a) == _event_brackets(b)
+            for a, b in zip(reference, candidate, strict=True)
+        )
+    )
     return ContactComparison(len(reference), maxima, discrete, brackets_match, first)
+
+
+def _event_brackets(row: ContactSample) -> list[tuple[Any, ...]]:
+    return [
+        (e.surface, e.onset_bracket_s, e.removal_bracket_s, e.is_open)
+        for e in row.events
+    ]
 
 
 @dataclass(frozen=True, slots=True)
