@@ -64,6 +64,9 @@ def test_every_observed_quantity_is_compared_with_first_divergence(field: str) -
         else value + 0.01
     )
     candidate = [reference[0], replace(reference[-1], **{field: changed})]
+    if field == "step_index":
+        # Compare two absolute singleton suffixes. A gap within either is invalid.
+        reference, candidate = reference[1:], candidate[1:]
     comparison = compare_actuation_trajectories(reference, candidate)
     assert not comparison.identical
     assert comparison.first_divergence.field == field

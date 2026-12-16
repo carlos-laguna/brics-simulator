@@ -156,7 +156,8 @@ def compare_actuation_trajectories(
     Args:
         reference: Uninterrupted full trajectory or absolute-index continuation.
         candidate: Equally sized sequence aligned by list position. Clock/index
-            errors are reported as differences; clocks are never rebased.
+            differences retain both original values. Each history must have
+            consecutive absolute steps from its own non-negative origin.
 
     Returns:
         Caller-owned diagnostic data. Numerical equality includes signed-zero
@@ -164,7 +165,8 @@ def compare_actuation_trajectories(
 
     Raises:
         TypeError: For a malformed sample step index.
-        ValueError: For empty/differently sized inputs or non-finite quantities
+        ValueError: For empty/differently sized inputs, invalid step order,
+            a negative first step, non-finite quantities
             or differences on either side, including later samples.
     """
     if len(reference) != len(candidate):
@@ -174,6 +176,7 @@ def compare_actuation_trajectories(
     if not reference:
         raise ValueError("Trajectory comparison needs at least one sample")
     for side, samples in (("reference", reference), ("candidate", candidate)):
+        expected = None
         for index, sample in enumerate(samples):
             for name in ("step_index", "request_step_index", "schedule_index"):
                 value = getattr(sample, name)
@@ -181,6 +184,13 @@ def compare_actuation_trajectories(
                     continue
                 if isinstance(value, bool) or not isinstance(value, int):
                     raise TypeError(f"Invalid {side} sample {index}: {name}")
+            step = sample.step_index
+            if step < 0 or (expected is not None and step != expected):
+                raise ValueError(
+                    f"Invalid {side} sample {index}: step_index {step}, "
+                    f"expected {expected if expected is not None else 'a non-negative origin'}"
+                )
+            expected = step + 1
             for name in _NUMERIC_FIELDS:
                 value = getattr(sample, name)
                 values = value if isinstance(value, tuple) else (value,)
