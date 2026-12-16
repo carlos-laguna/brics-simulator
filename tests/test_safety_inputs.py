@@ -5,6 +5,7 @@ from math import atan2, sqrt
 
 import pytest
 
+from brics.examples.safety import backend_description
 from brics.safety import (
     BoxGeometry,
     ExclusionZone,
@@ -35,6 +36,17 @@ def test_defaults_declare_assumptions_and_distinct_hazards() -> None:
         "exclusion-zone",
     }
     assert all(h.version == "placement-s0-v1" and h.provenance for h in hazards)
+
+
+def test_sweep_description_defines_the_duration_and_both_motion_bounds() -> None:
+    sweep = backend_description(SafetyConfig())["safety"]["sweep"]
+    assert isinstance(sweep, str)
+    assert (
+        "h = max(declared time_step_s, copied native_time_step_s) in seconds" in sweep
+    )
+    assert "R = norm(payload_geometry.half_extents_m) in metres" in sweep
+    assert "payload (0.3 m/s + 5 rad/s * R) * h + 1e-6 m" in sweep
+    assert "rigging 0.3 m/s * h + 1e-6 m" in sweep
 
 
 @pytest.mark.parametrize(

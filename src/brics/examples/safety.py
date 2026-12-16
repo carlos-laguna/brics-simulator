@@ -101,7 +101,12 @@ def safety_reference(
 
 
 def backend_description(config: SafetyConfig) -> dict[str, Any]:
-    """Return physical provenance and explicit measurement/coverage definitions."""
+    """Describe the configured physics and measurements before construction.
+
+    The zone sweep rule combines the declared timestep in config with the
+    native integration step copied for each completed interval. Actual steps
+    and compiled payload dimensions are available in the full observations.
+    """
     if not isinstance(config, SafetyConfig):
         raise TypeError("config must be a SafetyConfig")
     return {
@@ -119,7 +124,14 @@ def backend_description(config: SafetyConfig) -> dict[str, Any]:
             "phase_policy": "causal-seat-top-v1; previous boundary arms full interior footprint from above; top-only native normal/region check; all rims and sides remain forbidden",
             "landing": "first active positive-load interval per pair; both bodies actual point velocities; max approaching normal and tangent with separate witnesses; no duration exposure",
             "exposure": "endpoint-left-hold/native-interval-union-v1; per hazard, never a combined risk score",
-            "sweep": "conservative bounded Euler motion tube, (0.3+5*corner_radius)*native_dt+1um for payload and 0.3*native_dt+1um for rigging; unresolved possible crossings prevent no-violation claims",
+            "sweep": (
+                "Conservative bounded Euler motion tube per zone interval. "
+                "Use h = max(declared time_step_s, copied native_time_step_s) "
+                "in seconds and R = norm(payload_geometry.half_extents_m) in metres. "
+                "Motion bounds are payload (0.3 m/s + 5 rad/s * R) * h + 1e-6 m "
+                "and rigging 0.3 m/s * h + 1e-6 m. "
+                "Unresolved possible crossings prevent no-violation claims."
+            ),
             "coverage": "full compiled payload box, straight taut measurement capsule and five fixture boxes; support, physical cable contact, attachments beyond the capsule, ground, people and undeclared geometry uncovered",
             "authority": "measurement only, after completed physical validation; no forces, controls, native forward call or termination on violation",
             "lifetime": "same-process explicit-device in-memory continuation only",

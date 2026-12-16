@@ -9,7 +9,7 @@ import pytest
 
 from brics import cli, recording
 from brics.examples.free_fall import SimulationError
-from brics.examples.safety import safety_reference
+from brics.examples.safety import backend_description, safety_reference
 from brics.safety_probe import (
     SafetyProbeConfig,
     SafetyProbeReport,
@@ -41,7 +41,8 @@ def test_complete_record_preserves_raw_records_and_separate_outcomes(
     tmp_path: Path, fake_scene: None
 ) -> None:
     output = tmp_path / "run"
-    recording.record_safety(safety_reference(steps=1), output)
+    scene = safety_reference(steps=1)
+    recording.record_safety(scene, output)
     record = json.loads((output / "run.json").read_text())
     rows = [
         json.loads(s) for s in (output / "trajectory.jsonl").read_text().splitlines()
@@ -54,6 +55,10 @@ def test_complete_record_preserves_raw_records_and_separate_outcomes(
     assert rows[1]["contact"]["contacts"] == []
     assert record["backend"]["safety"]["thresholds"]["normal_speed_m_s"] == 0.03
     assert record["backend"]["safety"]["geometry_revision"] == 2
+    assert (
+        record["backend"]["safety"]["sweep"]
+        == backend_description(scene)["safety"]["sweep"]
+    )
     with pytest.raises(FileExistsError):
         recording.record_safety(safety_reference(steps=1), output)
 
@@ -98,11 +103,14 @@ def test_invalid_config_precedes_output_and_failed_probe_is_completed(
     )
     monkeypatch.setattr(recording, "run_safety_probe", lambda _: report)
     output = tmp_path / "probe"
-    assert not recording.record_safety_probe(
-        SafetyProbeConfig(safety_reference(steps=1), 0), output
-    ).passed
+    scene = safety_reference(steps=1)
+    assert not recording.record_safety_probe(SafetyProbeConfig(scene, 0), output).passed
     record = json.loads((output / "probe.json").read_text())
     assert record["status"] == "completed" and not record["results"]["passed"]
+    assert (
+        record["backend"]["safety"]["sweep"]
+        == backend_description(scene)["safety"]["sweep"]
+    )
     assert record["results"]["replay"]["identical"]
     assert not record["results"]["restore"]["identical"]
 

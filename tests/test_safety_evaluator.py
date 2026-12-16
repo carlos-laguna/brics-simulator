@@ -312,6 +312,40 @@ def test_invalid_or_inconsistent_boundaries_fail(fault: str) -> None:
         evaluate_boundary(c, geometry(), current, 0.002, first)
 
 
+@pytest.mark.parametrize(
+    "declared_s,native_s,duration_s",
+    [
+        (0.002, 0.0019999999, 0.002),
+        (0.002, 0.002, 0.002),
+        (0.002, 0.0020000001, 0.0020000001),
+        (0.001, 0.0009999999, 0.001),
+        (0.001, 0.001, 0.001),
+        (0.001, 0.0010000001, 0.0010000001),
+    ],
+)
+def test_zone_motion_uses_the_longer_step_but_exposure_uses_the_declared_step(
+    declared_s: float, native_s: float, duration_s: float
+) -> None:
+    # Constructed observations isolate the duration rule from native precision.
+    scene = SafetyConfig(contact_reference(steps=1, time_step_s=declared_s))
+    boxes = geometry()
+    first = evaluate_boundary(scene, boxes, row(0, time_step_s=declared_s), 0)
+    assert not first.sweeps
+    contact = replace(row(1, time_step_s=declared_s), native_time_step_s=native_s)
+    last = evaluate_boundary(scene, boxes, contact, native_s, first)
+
+    # The difference between the two readings can be only 3e-11 m.
+    radius = sqrt(sum(x * x for x in boxes.payload_half_extents_m))
+    assert {(s.hazard_id, s.channel_id): s.motion_bound_m for s in last.sweeps} == {
+        ("zone:side", "payload"): (0.3 + 5 * radius) * duration_s + 1e-6,
+        ("zone:side", "rigging"): 0.3 * duration_s + 1e-6,
+    }
+    assert all(s.interval_s == (0, declared_s) for s in last.sweeps)
+    zone = next(a for a in last.assessments if a.hazard_id == "zone:side")
+    assert zone.exposure is not None
+    assert zone.exposure.observed_duration_s == declared_s
+
+
 def test_motion_tube_rejects_inconsistent_endpoint_jumps_and_native_clocks() -> None:
     c = SafetyConfig(contact_reference(steps=1))
     first = evaluate_boundary(c, geometry(), row(0), 0)
