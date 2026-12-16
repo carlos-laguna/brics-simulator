@@ -493,41 +493,86 @@ digest, a final or recovered summary and the first difference reported in
 
 ### Between-sample coverage
 
-Instantaneous full geometry is not a temporal swept volume. Native contact CCD is
-not supplied by this model. S0 adds a conservative **bounded Euler motion tube** to
-each zone interval, rather than claiming endpoint samples cannot miss a crossing.
-For `Δ = max(declared_dt, native_dt)` and actual payload corner radius `R`:
+Two clear endpoints can hide a crossing. For each declared zone, S0 bounds
+the motion of the payload and rigging over each completed Euler interval.
+The string `backend.safety.sweep` in both `run.json` and `probe.json` describes
+the rule before the scene exists. To check a particular interval, use the
+original configuration and the full observations.
+
+1. Read the declared timestep `d` in seconds from
+   `contact.wind.actuation.time_step_s` under `parameters` in a run or
+   `parameters.scene` in a probe.
+2. For absolute step `i > 0`, take rows `i - 1` and `i` from `trajectory.jsonl`
+   or the probe's `reference.jsonl`. Read the native integration step `n` in
+   seconds from `contact.native_time_step_s` in row `i`, **ending** the interval.
+3. Take the compiled payload half extents `(hx, hy, hz)` in metres from
+   `payload_geometry.half_extents_m` in that row. The manifest also records
+   `payload_half_extents_m` under `construction.measurement_geometry` after
+   construction.
+4. Match `margins[].value` by `hazard_id` and `channel_id` to obtain the left
+   and right margins `L` and `U`, including the zone buffer. Compare the results
+   with the same pair in row `i` under `sweeps`.
+
+Calculate each channel's `motion_bound_m` (`B`). Lengths are in metres, speeds in
+m/s and angular speed in rad/s.
 
 ```text
-payload bound = (0.3 + 5*R)*Δ + 1e-6 m
-rigging bound = 0.3*Δ + 1e-6 m
-lower margin bound = max(left_margin, right_margin) - motion_bound
-upper margin bound = min(left_margin, right_margin) + motion_bound
+h = max(d, n)
+R = sqrt(hx*hx + hy*hy + hz*hz)
+payload B = (0.3 + 5*R)*h + 1e-6
+rigging B = 0.3*h + 1e-6
+lower_margin_bound_m = max(L, U) - B
+upper_margin_bound_m = min(L, U) + B
 ```
 
-The translation/angular speed guards and native Euler drift bound every payload
-point's displacement; the capsule uses the maximum of its two endpoints' bounds
-(the support's 0.2 m/s bound is smaller). The added micrometre covers the declared
-native transfer/quaternion qualification. Copied endpoint and vertex displacements
-are checked against these bounds before classification. The guarantee concerns
-this bounded numerical drift, not unknown real motion or continuous contact forces.
+The evaluator checks the displacement of the support and payload centres
+against the translation bound `0.3*h + 1e-6`. The payload speed limit covers
+the support's smaller 0.2 m/s limit. Each point on the straight centreline
+moves by a weighted average of the endpoint displacements. The fixed capsule
+radius affects distance queries only. Corresponding payload vertices also
+have a rotational contribution from the 5 rad/s body speed limit and corner
+radius `R`. The evaluator rejects excessive displacement before classification.
+Each bound includes one micrometre for transfer and quaternion normalisation,
+separate from the geometry qualification and zone clearance.
+
+For example, take **constructed** observations with `d = 0.002 s` and three
+0.05 m half extents. Then `R = sqrt(3 × 0.05²) m`. With `n = 0.0019999999 s`,
+use `h = 0.002 s`. The payload bound is about 0.001467025404 m and the rigging
+bound is 0.000601 m. With `n = 0.0020000001 s`, use that longer native step.
+The bounds become about 0.001467025477 m and 0.00060100003 m respectively.
+
+In both cases `interval_s` remains `[(i-1)*d, i*d]`. Exposure counts `d` once
+per qualifying interval. The larger step protects the displacement estimate
+without extending the measurement window. Subtracting accumulated native
+clocks or rounded nominal endpoints can give a different number from either
+input. See the [record checks and earlier wording](../validation.md#zone-motion-bounds).
 
 A positive lower bound certifies the whole interval clear. A negative upper bound
 certifies occupied. Otherwise `possible-crossing` records unresolved passage or
-grazing, including a known sampled transition; it does not assert an intersection.
-Per-zone continuous exposure bounds add `dt` to the lower bound if any coverage
+grazing, including a known sampled transition. It does not establish that a
+crossing occurred. A zero lower or upper margin bound remains
+unresolved even though an endpoint margin of zero violates the closed zone.
+Per-zone continuous exposure bounds add `d` to the lower bound if any coverage
 channel is certified occupied, and to the upper bound unless all channels are
-certified clear. Unresolved duration remains explicit. Sampled minimum margin and
-maximum geometric penetration retain their witnesses; buffer entry without overlap
-has zero geometric penetration.
+certified clear. Only an interval counted towards the upper bound alone adds
+unresolved time. An observed violation survives later uncertainty.
+Sampled minimum margin and maximum geometric penetration retain their witnesses.
+Buffer entry without overlap has zero geometric penetration.
 
 An analytic capsule example moves its payload endpoint 0.6 mm in 2 ms, with both
 endpoints clear but a known between-sample grazing intersection. It is classified
 possible-crossing, with zero sampled exposure and continuous bounds [0,2 ms].
-Unresolved intervals prevent a complete “no violation” assessment. This is an honest
-bounded interpretation of the S0 swept-geometry requirement: it measures full
-payload/rigging geometry and flags possible crossings, but does not promise exact
-continuous entry times or exposure. It is not continuous exclusion-zone protection.
+Unresolved intervals prevent a complete “no violation” assessment. The bound
+applies only to the admitted Euler motion. It supplies neither continuous
+collision detection nor exact entry times, exposure or real-world protection.
+
+Boundary zero has geometry but no preceding sweep or integration step. With
+no zones there are no sweeps. A non-zero capture in `restored.jsonl` retains
+the sweep ending there. Use the preceding reference row to check it and
+count the capture once. Neither the endpoint CSV nor an assessment summary
+supplies the two margins and integration step. For a
+[recovered prefix](#recovered-files-and-errors), check only available pairs.
+A reduced failure record can lack the backend definition or construction.
 
 ## Outcomes and incomplete observations
 
