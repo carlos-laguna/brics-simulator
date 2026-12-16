@@ -30,10 +30,17 @@ def geometry() -> PlacementGeometry:
     )
 
 
-def row(k: int, x: float = 0, z: float = -1.0004, vz: float = 0) -> ContactSample:
+def row(
+    k: int,
+    x: float = 0,
+    z: float = -1.0004,
+    vz: float = 0,
+    *,
+    time_step_s: float = 0.002,
+) -> ContactSample:
     a = ActuationSample(
         k,
-        k * 0.002,
+        k * time_step_s,
         (x, 0, z),
         (1, 0, 0, 0),
         (0, 0, vz),
@@ -49,9 +56,9 @@ def row(k: int, x: float = 0, z: float = -1.0004, vz: float = 0) -> ContactSampl
         WindSample(a),
         (),
         None if k == 0 else (),
-        None if k == 0 else (k - 1) * 0.002,
-        None if k == 0 else (k - 1) * 0.002,
-        None if k == 0 else 0.002,
+        None if k == 0 else (k - 1) * time_step_s,
+        None if k == 0 else (k - 1) * time_step_s,
+        None if k == 0 else time_step_s,
     )
 
 
@@ -120,6 +127,13 @@ def test_zone_entry_exit_reentry_exposure_initial_and_final_open_events() -> Non
     exposure = next(
         a.exposure for a in final.assessments if a.hazard_id == "zone:strip"
     )
+    at_exit = next(
+        a.exposure for a in history[3].assessments if a.hazard_id == "zone:strip"
+    )
+    assert at_exit is not None and at_exit.continuous_s == 0.004
+    assert exposure is not None
+    assert exposure.continuous_s == 0  # Re-entry follows a clear interval.
+    assert exposure.maximum_continuous_s == 0.004
     assert exposure.sampled_s == 0.004  # left-held intervals [2,4), [4,6) ms
     assert next(
         a for a in final.assessments if a.hazard_id == "zone:strip"

@@ -2,16 +2,41 @@
 
 from dataclasses import replace
 from fractions import Fraction
-from itertools import pairwise
+from itertools import groupby, pairwise
 from math import inf, nextafter, sqrt
 
 import pytest
 
 from brics.examples.contact import simulate_contact
 from brics.examples.safety import _SafetyScene, safety_reference, simulate_safety
-from brics.safety import BoxGeometry, ExclusionZone
+from brics.safety import BoxGeometry, ExclusionZone, SafetySample
 from brics.safety_probe import SafetyProbeConfig, run_safety_probe
 from tests.test_contact_reference import check_contact_momentum
+
+
+def _check_zone_runs(
+    samples: list[SafetySample], hazard: str, occupied: list[bool], dt: float
+) -> None:
+    """Group independently measured left endpoints, including the exit interval."""
+    total = longest = 0
+    intervals = zip(occupied[:-1], samples[1:], strict=True)
+    for inside, group in groupby(intervals, key=lambda pair: pair[0]):
+        for length, (_, sample) in enumerate(group, 1):
+            current = length if inside else 0
+            total += inside
+            longest = max(longest, current)
+            exposure = next(
+                a.exposure for a in sample.assessments if a.hazard_id == hazard
+            )
+            assert exposure is not None
+            # At most 1,000 binary64 additions of 2 ms, below 1 ps cumulative error.
+            assert (
+                exposure.sampled_s,
+                exposure.continuous_s,
+                exposure.maximum_continuous_s,
+            ) == pytest.approx(
+                (total * dt, current * dt, longest * dt), rel=0, abs=1e-12
+            )
 
 
 @pytest.mark.parametrize("reference", ["seat", "rim", "zone", "overspeed"])
@@ -59,6 +84,12 @@ def test_s0_reference_is_physically_identical_and_measures_expected_hazards(
                 and abs(centre[2] + 1) <= half[2] + 0.1
             )
             occupied.append(inside)
+        _check_zone_runs(
+            samples,
+            "zone:payload-lane",
+            occupied,
+            config.contact.wind.actuation.time_step_s,
+        )
         expected = sum(occupied[:-1]) * config.contact.wind.actuation.time_step_s
         assert assessments["zone:payload-lane"].exposure.sampled_s == pytest.approx(
             expected, abs=1e-12
@@ -335,6 +366,9 @@ def test_actual_rigging_zone_occupancy_matches_independent_line_rectangle_refere
     ]
     assert events[0].onset_bracket_s == crossings[0]
     assert events[0].removal_bracket_s == crossings[1]
+    _check_zone_runs(
+        rows, "zone:rigging-lane", occupied, config.contact.wind.actuation.time_step_s
+    )
     assessment = next(
         a for a in rows[-1].assessments if a.hazard_id == "zone:rigging-lane"
     )

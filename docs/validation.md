@@ -346,10 +346,62 @@ re-contact. Compare the complete original future even when the drive changes
 nothing. Deliberately omit evaluator history and verify a completed mismatch
 with unchanged physical rows.
 
-One exposure finding remains open. A constructed switch from geometric to
-native evidence shortened the longest reported exposure. Reconstruct consecutive
-active intervals from the union of the two stages, including across a checkpoint.
-Reproduction through a public command profile remains open.
+### Sampled exposure
+
+The [interval reconstruction](examples/suspension-safety.md#reconstructing-sampled-runs)
+corrects a premature reset of the current run. With constructed forbidden
+rim observations at 2 ms, geometry alone covered interval 0 and a zero-load
+native candidate alone covered interval 1. The earlier evaluator retained
+4 ms total but only 2 ms for the longest run. The corrected evaluator gives
+4 ms for total, current and longest. At the intervening checkpoint all
+forbidden channels were clear and the current run was 2 ms.
+
+An independent check grouped active interval indices for every endpoint and
+native indicator sequence through three intervals at both 1 and 2 ms.
+All 1,252 prefix observations agreed after correction. Separate checks covered
+longer runs, overlapping channels, different rims, gaps and final boundaries.
+On CPU and GPU, controlled tests substituted a copied rim position and contact
+candidates around a real held scene. Each restored suffix matched both the
+uninterrupted history and the interval counts. These inputs establish evaluator
+behaviour only.
+
+**Ordinary episodes.** On each device, the 1,000-step, 2 ms `zone` reference
+changed only `continuous_s` in the following assessments. The earlier value
+was zero in every case. The next interval was inactive for that hazard.
+
+| Report step | Hazard | Corrected current run (s) |
+| ---: | --- | ---: |
+| 394 | Swing rate | 0.570 |
+| 457 | Rigging lane | 0.390 |
+| 716 | Swing angle and payload lane, separately | 0.858 |
+| 741 | Rigging lane | 0.390 |
+| 896 | Swing rate | 0.572 |
+
+Independent full-box and capsule checks reproduced both zone histories.
+Sampled totals, longest runs and [occupancy bounds](examples/suspension-safety.md#actual-engine-results)
+were unchanged. Restoration at 457 matched all 544 rows. The cached exit
+retained 0.390 s and the next row showed zero. The first matched differences in the
+diagnostic drive's swing rate and angle exposure moved from steps 391 and
+643 to 392 and 644 respectively. The corrected durations still agreed at
+the earlier exits. Physical rows and replay stayed exact on each device.
+
+Across 28 public configurations per device, including stopped prefixes,
+the search found no shortened longest run. It included the six references,
+tray offsets near the rim, wind in both directions, lifting and re-contact.
+With a 20 mm tray X offset, 11 mm initial floor gap and descent at 0.02 m/s,
+the GPU showed both stages active on intervals 31–56 and native evidence
+alone on 57–68 at 2 ms. The native observation reported at 57 still
+covered interval 56, so the earlier implementation kept the run. CPU did
+not show the same native-only intervals. Public reachability of the
+constructed failure remains open.
+
+For these comparisons, the earlier `code_sha256` was
+`fab02efbb4744d379aeb3e66e43e333b82d49de58fd128998540473d4034ec18`
+and the corrected value was
+`eb95df01ab7beea397abf9662183477ef0924bd83075b4da742718bed6183c69`.
+Other builds can have different hashes. Use the
+[record guidance](examples/suspension-safety.md#reading-earlier-exposure-records)
+when checking an older history.
 
 ### Suspension line angle
 

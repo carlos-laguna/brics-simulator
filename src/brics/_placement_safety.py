@@ -629,6 +629,8 @@ def evaluate_boundary(
             if exposure is None:
                 raise ValueError("Missing continuous hazard exposure history")
             if previous:
+                # Only the completed interval can extend or break the run.
+                # A new endpoint can close an event while that interval was active.
                 active = any(
                     (
                         m
@@ -638,14 +640,13 @@ def evaluate_boundary(
                     for m in channels
                 )
                 duration = exposure.continuous_s + dt if active else 0.0
-                ongoing = duration if any(m.violating for m in channels) else 0.0
                 zs = [s for s in sweeps if s.hazard_id == name]
                 lower = any(s.classification == "occupied" for s in zs)
                 upper = any(s.classification != "clear" for s in zs)
                 exposure = replace(
                     exposure,
                     sampled_s=exposure.sampled_s + (dt if active else 0),
-                    continuous_s=ongoing,
+                    continuous_s=duration,
                     maximum_continuous_s=max(exposure.maximum_continuous_s, duration),
                     observed_duration_s=exposure.observed_duration_s + dt,
                     continuous_lower_s=(exposure.continuous_lower_s or 0)

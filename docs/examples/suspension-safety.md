@@ -14,6 +14,7 @@ regulatory compliance, a safety controller or a certified risk bound.
 The [placement review](../validation.md#placement-review) identified limits on
 motion checks, exposure and the interpretation of divergent restore probes.
 See [near contact](#reading-a-near-contact-result),
+[sampled runs](#reconstructing-sampled-runs),
 [recording failures](#when-recording-fails) and
 [evaluator history before restore](#evaluator-history-before-restore) when
 interpreting earlier results.
@@ -422,13 +423,73 @@ one pair can both create records, so this count is not a count of physical impac
 The original PR 6 positively loaded pair events remain separate. Final open events
 stay open; no synthetic exit is added.
 
-For continuous channels, per-hazard sampled exposure is the interval union, not the
-sum of channel durations. Endpoint indicators are left-held on `[t_k,t_(k+1))`;
-current native-force collision indicators cover their reported preceding interval.
-Initial occupancy contributes the first interval; a final endpoint contributes no
-extra duration. Threshold equality follows each channel's boundary rule. Current
-and maximum continuous sampled exposure are separate from cumulative exposure.
-Overlapping zones are reported separately, without an episode risk total.
+### Reconstructing sampled runs
+
+Read the complete `SafetySample` rows in order, starting at zero. Work separately
+for each hazard, including each named zone. Landing speeds have no exposure.
+At report `i`, only intervals `0` through `i - 1` have been assessed. For each
+interval `k`, check the available, applicable margins with `violating=true`.
+
+- Hold the `endpoint` margin from row `k` over `[t_k, t_(k+1))`.
+- A `native-force` margin in row `k + 1` describes that same interval. Its
+  measurement time is `t_k`.
+
+Mark the interval active **once** if either stage supplies a violation.
+Group consecutive active indices. Multiply the counts below by the declared
+step in seconds. The evaluator adds one step at a time, so a count multiplied
+by the step can differ in the last few digits. Use the original accumulation
+order for exact replay.
+
+| Field on `SafetyExposure` | Count at report `i` |
+| --- | --- |
+| `sampled_s` | All distinct active intervals |
+| `continuous_s` | Length of the group ending at `i - 1`, zero if none |
+| `maximum_continuous_s` | Longest group so far, zero if none |
+| `observed_duration_s` | All `i` assessed intervals |
+
+Consider these **constructed** observations of one forbidden rim at 2 ms.
+A closed native candidate with zero load suffices for forbidden contact
+and produces no landing. Durations are in milliseconds.
+
+| Report | Geometry now | Native observation reported now | Active interval | Total / current / longest |
+| --- | --- | --- | --- | --- |
+| 0 ms | Overlap | Unavailable | None yet | 0 / 0 / 0 |
+| 2 ms | Clear | Empty at 0 ms | [0, 2) from geometry | 2 / 2 / 2 |
+| 4 ms | Clear | Closed at 2 ms | [2, 4) from native contact | 4 / 4 / 4 |
+| 6 ms, if continued | Clear | Empty at 4 ms | None on [4, 6) | 4 / 0 / 4 |
+
+At 2 ms the geometric event has closed and no forbidden event is open.
+The completed interval was active. A checkpoint here carries that 2 ms run
+in its cached assessment. On restoration the next native observation extends
+it to 4 ms, even though the two events have different IDs. Only the assessed
+inactive interval in the last row breaks the run. If assessment stops at
+4 ms, keep that row's durations. A missing required observation cannot supply
+the extra clear interval.
+
+Boundary zero can open an event with zero duration. The final endpoint can
+also open or close an event, but contributes no extra interval. The final
+native observation still counts. Sampled runs describe these observations
+only. See [between-sample coverage](#between-sample-coverage) for the separate
+zone bounds.
+
+### Reading earlier exposure records
+
+Earlier code reset `continuous_s` when the newest report had no violating
+channel. In the example it gave 2 / 0 / 2 at 2 ms and 4 / 2 / 2 at 4 ms.
+This could shorten `maximum_continuous_s` across stages. Even an endpoint-only
+exit could show zero current duration one interval early. Cumulative exposure,
+channel events, zone bounds and physical observations are unchanged by this
+correction.
+
+The definitions `placement-s0-v1` and `endpoint-left-hold/native-interval-union-v1`,
+schema version 1 and checkpoint representation still apply. Check the
+recorded `code_sha256` against the tested source. The
+[validation example](../validation.md#sampled-exposure) identifies the builds.
+Keep older files intact and audit their full JSONL histories using the rule
+above. An endpoint CSV, terminal summary or exact replay of the older build
+alone cannot establish a correct run. A changed assessment can affect a JSONL
+digest, a final or recovered summary and the first difference reported in
+[restoration evidence](#evaluator-history-before-restore).
 
 ### Between-sample coverage
 
