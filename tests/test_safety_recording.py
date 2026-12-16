@@ -620,3 +620,27 @@ def test_interruption_leaves_running_manifest(
     with pytest.raises(KeyboardInterrupt):
         recording.record_safety(safety_reference(steps=1), output)
     assert json.loads((output / "run.json").read_bytes())["status"] == "running"
+
+
+def test_invalid_replay_data_cannot_publish_a_completed_probe(
+    tmp_path: Path, fake_scene: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from brics import safety_probe
+
+    rows = samples()
+    # Inject a malformed observation after the scene has produced its rows.
+    malformed = replace(rows[-1], seat_permission=1)  # type: ignore[arg-type]
+    monkeypatch.setattr(
+        safety_probe,
+        "_probe_trajectories",
+        lambda *_: (rows, [rows[0], malformed], rows, {"construction": {}}, (rows[0],)),
+    )
+    output = tmp_path / "invalid-replay"
+    config = SafetyProbeConfig(safety_reference(steps=1), 0)
+    with pytest.raises(TypeError, match="seat_permission") as error:
+        recording.record_safety_probe(config, output)
+    record = json.loads((output / "probe.json").read_text())
+    assert record["status"] == "failed"
+    assert record["error"] == {"type": "TypeError", "message": str(error.value)}
+    assert "results" not in record and "restoration_evidence" not in record
+    assert "trajectories" not in record

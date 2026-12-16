@@ -124,3 +124,51 @@ def test_full_partial_and_shifted_sequences_preserve_absolute_steps(
     else:
         assert difference.reference_sample == rows[7]
         assert difference.candidate_sample == rows[8]
+
+
+def test_separate_first_witness_later_maxima_and_late_overflow() -> None:
+    from math import nextafter
+
+    command = actuation_samples()[-1]
+    rows = [_at_step(command, step) for step in (7, 8, 9)]
+    adjacent = nextafter(rows[0].line_length_m, 2.0)
+    candidate = [
+        replace(rows[0], line_length_m=adjacent),
+        replace(rows[1], speed_limited=False, rotation_world_wxyz=(-1, 0, 0, 0)),
+        replace(rows[2], line_length_m=1.5, velocity_world_m_s=(0, -2, 1)),
+    ]
+    for left, right in ((rows, candidate), (candidate, rows)):
+        report = compare_actuation_trajectories(left, right)
+        first = report.first_divergence
+        assert first is not None and first.field == "line_length_m"
+        assert first.reference_step_index == first.candidate_step_index == 7
+        assert first.reference == left[0].line_length_m
+        assert first.candidate == right[0].line_length_m
+        assert (
+            report.max_abs_differences["line_length_m"] == 1.5 - command.line_length_m
+        )
+        assert report.max_abs_differences["velocity_world_m_s"] == 2
+        assert report.max_abs_differences["rotation_world_wxyz"] == 2
+        assert report.discrete_difference_count == 1
+        assert not report.transition_brackets_match
+        with pytest.raises(ValueError, match="difference"):
+            compare_actuation_trajectories(
+                [*left[:-1], replace(left[-1], tension_n=1e308)],
+                [*right[:-1], replace(right[-1], tension_n=-1e308)],
+            )
+
+
+@pytest.mark.parametrize("time", [0.012, 0.014, 0.018])
+def test_changed_finite_stage_clocks_remain_diagnostic(time: float) -> None:
+    held = wind_samples()[-1]
+    first = _at_step(held, 8)
+    last = replace(_at_step(held, 9), wind_phase="after-gust")
+    result = compare_wind_trajectories(
+        [first, last], [first, replace(last, wind_time_s=time)]
+    )
+    difference = result.first_divergence
+    assert difference is not None and difference.field == "wind_time_s"
+    assert difference.reference_sample.wind_time_s == 0.016
+    assert difference.candidate_sample.wind_time_s == time
+    assert not result.transition_brackets_match
+    assert result.discrete_difference_count == 0
