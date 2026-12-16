@@ -3,7 +3,7 @@
 from collections.abc import Iterator, Sequence
 from dataclasses import fields
 from functools import cache
-from math import isfinite
+from sys import float_info
 from types import UnionType
 from typing import Any, get_args, get_origin, get_type_hints
 
@@ -11,6 +11,19 @@ from brics._comparison import _absolute_difference
 
 # A float declaration denotes a measurement even when both values are integers.
 type _Leaves = dict[str, tuple[Any, bool]]
+
+
+def _measurement_difference(a: float, b: float) -> float:
+    """Subtract validated components without rounding a large integer first."""
+    try:
+        if type(a) is not type(b):
+            integer, real = (a, b) if type(a) is int else (b, a)
+            if abs(integer) > 2**float_info.mant_dig:
+                numerator, denominator = real.as_integer_ratio()
+                return abs(integer * denominator - numerator) / denominator
+        return _absolute_difference(a, b)
+    except OverflowError as error:
+        raise ValueError("Non-finite trajectory difference") from error
 
 
 @cache
@@ -38,7 +51,7 @@ def _read(
     if value is None and optional:
         leaves[path] = (None, False)
     elif kind is float and type(value) in (int, float):
-        if not isfinite(value):
+        if not -float_info.max <= value <= float_info.max:
             raise ValueError(f"Non-finite {location}.{path}")
         leaves[path] = (value, True)
     elif type(value) is not kind:
@@ -116,7 +129,7 @@ def _compare_nested[T](
             x, x_measured = left.get(name, missing)
             y, y_measured = right.get(name, missing)
             if x_measured and y_measured:
-                maxima[name] = max(maxima.get(name, 0.0), _absolute_difference(x, y))
+                maxima[name] = max(maxima.get(name, 0.0), _measurement_difference(x, y))
             elif x != y:
                 discrete += 1
             if x != y and first is None:

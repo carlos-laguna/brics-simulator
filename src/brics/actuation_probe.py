@@ -5,8 +5,7 @@ from dataclasses import dataclass, field, fields
 from itertools import pairwise
 from typing import Any, Literal
 
-from brics._comparison import _absolute_difference
-from brics._trajectory import _validate_trajectories
+from brics._trajectory import _measurement_difference, _validate_trajectories
 from brics.examples.actuation import (
     ActuationConfig,
     ActuationSample,
@@ -191,7 +190,7 @@ def _compare_actuation(
                     else [(first, second)]
                 )
                 for a, b in pairs:
-                    worst[name] = max(worst[name], _absolute_difference(a, b))
+                    worst[name] = max(worst[name], _measurement_difference(a, b))
             elif first != second:
                 discrete += 1
             if first != second and first_difference is None:

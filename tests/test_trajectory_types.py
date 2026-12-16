@@ -212,3 +212,25 @@ def test_integer_measurements_and_point_ids_have_different_diagnostics(
     assert result.max_abs_differences[prefix + "normal_force_n"] == 5
     assert prefix + "native_index" not in result.max_abs_differences
     assert result.discrete_difference_count == 1
+
+
+def test_mixed_subtraction_cannot_round_away_an_integer_difference() -> None:
+    row = actuation_samples()[-1]
+    left = replace(row, joint_position_m=2**53 + 1)
+    for value in (2.0**53, 2.0**53 + 2):
+        right = replace(row, joint_position_m=value)
+        for a, b in ((left, right), (right, left)):
+            report = compare_actuation_trajectories([a], [b])
+            assert report.first_divergence.field == "joint_position_m"
+            assert report.max_abs_differences["joint_position_m"] == 1
+
+
+def test_out_of_range_integer_measurement_and_difference_are_value_errors() -> None:
+    row = actuation_samples()[-1]
+    huge = replace(row, tension_n=10**400)
+    with pytest.raises(ValueError, match="tension_n"):
+        compare_actuation_trajectories([huge], [huge])
+    with pytest.raises(ValueError, match="difference"):
+        compare_actuation_trajectories(
+            [replace(row, tension_n=10**308)], [replace(row, tension_n=-(10**308))]
+        )

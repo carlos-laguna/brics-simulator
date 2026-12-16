@@ -5,8 +5,7 @@ from dataclasses import dataclass, field, fields
 from itertools import pairwise
 from typing import Any, Literal
 
-from brics._comparison import _absolute_difference
-from brics._trajectory import _validate_trajectories
+from brics._trajectory import _measurement_difference, _validate_trajectories
 from brics.actuation_probe import _compare_actuation
 from brics.examples.wind import WindConfig, WindSample, _probe_trajectories
 
@@ -136,7 +135,7 @@ def compare_wind_trajectories(
             if name in _WIND_NUMERIC and a is not None and b is not None:
                 pairs = zip(a, b, strict=True) if isinstance(a, tuple) else [(a, b)]
                 for x, y in pairs:
-                    maxima[name] = max(maxima[name], _absolute_difference(x, y))
+                    maxima[name] = max(maxima[name], _measurement_difference(x, y))
             elif a != b:
                 discrete += 1
             if first is None and a != b:
