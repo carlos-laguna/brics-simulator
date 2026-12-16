@@ -518,6 +518,16 @@ are recorded. Existing output directories are refused. Running/completed/failed
 records, original exceptions and CLI exit codes retain their existing meanings.
 Ordinary imports, validation and help require no optional engine.
 
+`compare_contact_trajectories` takes two equally long, non-empty sequences of
+`ContactSample`. Each `wind.actuation.step_index` must advance by one from
+any non-negative integer. Check the [comparison rules](../validation.md#trajectory-comparisons)
+before building rows by hand. A point needs an actual Boolean
+`constraint_active` and integer IDs, even when only one row contains that
+point. An unavailable contact stage (`None`), an empty stage (`()`) and a
+point carrying zero normal force are three different observations. A valid
+change in point count produces a mismatch. The report keeps tuple indices
+and can count several discrete differences for one missing point.
+
 ## Reading restoration evidence
 
 For both contact and [placement safety measurements](suspension-safety.md#evaluator-history-before-restore),

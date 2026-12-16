@@ -673,9 +673,19 @@ failure records.
 `probe.json` records independent replay and restored-continuation comparisons,
 first-divergence context, capture boundary, remaining original budget, compatibility
 and actual destination history. Reference, replay and restored JSONL are separate.
-Every nested value is compared exactly, including later non-finite values,
-unmatched variable records and subtraction overflow. Tolerances for geometry or
-physical momentum are not restoration tolerances.
+
+`compare_safety_trajectories` accepts equally long, non-empty sequences of
+`SafetySample`. Each `contact.wind.actuation.step_index` advances by one from
+a non-negative integer. Compare a restored suffix starting with the cached
+capture once. Events, minima and exposure may retain earlier observations.
+The comparison reads that history without evaluating the capture again.
+
+The [comparison rules](../validation.md#trajectory-comparisons) apply through
+every nested witness. For example, `seat_permission` requires a Boolean
+and an assessment's `event_count` requires an integer. A missing event can
+give a completed mismatch. A malformed event, a later non-finite value or
+subtraction overflow raises an exception even after an earlier difference.
+Physical reference tolerances do not enter the comparison.
 
 ### Evaluator history before restore
 
