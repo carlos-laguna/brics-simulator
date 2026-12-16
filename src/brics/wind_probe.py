@@ -104,14 +104,25 @@ def compare_wind_trajectories(
 ) -> WindComparison:
     """Compare complete disturbed trajectories without physical-error tolerances.
 
+    The first differing field retains both full rows, including the preceding
+    application-point, wind and actuator stages. Phase changes use wind time.
+
+    Each sequence starts at any non-negative integer step and advances by one.
+    Different starts and finite clock changes are reported without rebasing.
+    This checks neither the original timestep nor the intended episode budget.
+    Compare finite int or float measurements exactly, including signed-zero
+    equality. Flags require bool, indices require int and only optional fields
+    accept None.
+
     Args:
-        reference: Full episode or original absolute-index suffix, non-empty.
-        candidate: Equally sized rows aligned by list position, without rebasing.
+        reference: Non-empty WindSample sequence, including a capture once.
+        candidate: Equally long sequence of the same sample type in row order.
 
     Raises:
-        TypeError: For malformed absolute servo indices.
-        ValueError: For empty/unequal rows or non-finite values/differences on either
-            side, including later rows and overflow from finite operands.
+        TypeError: For a wrong record, field type or fixed tuple shape.
+        ValueError: For empty or unequal lengths, invalid absolute step order,
+            or measurements or differences outside the finite float range,
+            including later rows and unmatched records.
     """
     _validate_trajectories(reference, candidate, WindSample, "actuation.step_index")
     servo = _compare_actuation(
@@ -185,7 +196,7 @@ def run_wind_probe(config: WindProbeConfig) -> WindProbeReport:
         comparisons and execution failures raise instead of publishing success.
 
     Raises:
-        TypeError: For an incorrect config before engine work.
+        TypeError: For an incorrect configuration or malformed observation type.
         ValueError: For incompatible snapshots or invalid comparison data.
         SimulationError: For missing runtime/device or failed physics/continuation.
     """

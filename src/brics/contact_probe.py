@@ -74,14 +74,26 @@ def compare_contact_trajectories(
 ) -> ContactComparison:
     """Compare every recorded quantity without using physical contact tolerances.
 
+    Unavailable and empty contact stages differ. Ordered points and event
+    witnesses keep their tuple indices, including earlier loading history.
+    Integer-valued measurements contribute to maxima. IDs and counts are discrete.
+
+    Each sequence starts at any non-negative integer step and advances by one.
+    Different starts and finite clock changes are reported without rebasing.
+    This checks neither the original timestep nor the intended episode budget.
+    Compare finite int or float measurements exactly, including signed-zero
+    equality. Flags require bool, indices require int and only optional fields
+    accept None.
+
     Args:
-        reference: Non-empty complete episode or absolute suffix.
-        candidate: Equal-length corresponding rows; no rebasing or resampling.
+        reference: Non-empty ContactSample sequence, including a capture once.
+        candidate: Equally long sequence of the same sample type in row order.
 
     Raises:
-        ValueError: For empty/unequal trajectories, non-finite leaves on either side,
-            including unmatched raw contacts, or subtraction overflow in later rows.
-        TypeError: For malformed absolute step indices.
+        TypeError: For a wrong record, field type or fixed tuple shape.
+        ValueError: For empty or unequal lengths, invalid absolute step order,
+            or measurements or differences outside the finite float range,
+            including later rows and unmatched records.
     """
     maxima, discrete, difference = _compare_nested(
         reference, candidate, ContactSample, "wind.actuation.step_index"

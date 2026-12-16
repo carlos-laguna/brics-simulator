@@ -152,21 +152,26 @@ def compare_actuation_trajectories(
 ) -> ActuationComparison:
     """Compare every public quantity, availability, clock, index and label.
 
-    Args:
-        reference: Uninterrupted full trajectory or absolute-index continuation.
-        candidate: Equally sized sequence aligned by list position. Clock/index
-            differences retain both original values. Each history must have
-            consecutive absolute steps from its own non-negative origin.
+    The first differing field retains both endpoint and force-stage clocks.
+    A held request can predate the first row. Its selection index and the
+    schedule cursor (including -1 for implicit hold) need not advance.
 
-    Returns:
-        Caller-owned diagnostic data. Numerical equality includes signed-zero
-        equality; this does not inspect binary representations or hidden state.
+    Each sequence starts at any non-negative integer step and advances by one.
+    Different starts and finite clock changes are reported without rebasing.
+    This checks neither the original timestep nor the intended episode budget.
+    Compare finite int or float measurements exactly, including signed-zero
+    equality. Flags require bool, indices require int and only optional fields
+    accept None.
+
+    Args:
+        reference: Non-empty ActuationSample sequence, including a capture once.
+        candidate: Equally long sequence of the same sample type in row order.
 
     Raises:
-        TypeError: For a malformed sample step index.
-        ValueError: For empty/differently sized inputs, invalid step order,
-            a negative first step, non-finite quantities
-            or differences on either side, including later samples.
+        TypeError: For a wrong record, field type or fixed tuple shape.
+        ValueError: For empty or unequal lengths, invalid absolute step order,
+            or measurements or differences outside the finite float range,
+            including later rows and unmatched records.
     """
     _validate_trajectories(reference, candidate, ActuationSample, "step_index")
     return _compare_actuation(reference, candidate)
@@ -253,7 +258,7 @@ def run_actuation_probe(config: ActuationProbeConfig) -> ActuationProbeReport:
         passed=False; non-finite state and execution failures raise instead.
 
     Raises:
-        TypeError: If config is not a ActuationProbeConfig.
+        TypeError: For an incorrect configuration or malformed observation type.
         ValueError: For incompatible checkpoints or invalid comparison data.
         SimulationError: For dependency/device, capture or physical failures.
     """

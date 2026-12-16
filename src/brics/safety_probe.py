@@ -73,13 +73,26 @@ def compare_safety_trajectories(
 ) -> SafetyComparison:
     """Compare entire observations, including prefix-derived events and exposure.
 
-    Args:
-        reference: Non-empty full episode or absolute suffix, captured row once.
-        candidate: Equal-length corresponding observations, with no rebasing.
+    This reads the saved margins, assessments and earlier witnesses without
+    stepping a world or reprocessing a boundary. Integer-valued measurements
+    contribute to maxima. IDs and counts are discrete.
 
-    Non-finite values anywhere on either side, unmatched variable records and
-    subtraction overflow are rejected. All rows are checked despite earlier
-    differences. This function neither steps a world nor reprocesses a boundary.
+    Each sequence starts at any non-negative integer step and advances by one.
+    Different starts and finite clock changes are reported without rebasing.
+    This checks neither the original timestep nor the intended episode budget.
+    Compare finite int or float measurements exactly, including signed-zero
+    equality. Flags require bool, indices require int and only optional fields
+    accept None.
+
+    Args:
+        reference: Non-empty SafetySample sequence, including a capture once.
+        candidate: Equally long sequence of the same sample type in row order.
+
+    Raises:
+        TypeError: For a wrong record, field type or fixed tuple shape.
+        ValueError: For empty or unequal lengths, invalid absolute step order,
+            or measurements or differences outside the finite float range,
+            including later rows and unmatched records.
     """
     maxima, discrete, difference = _compare_nested(
         reference, candidate, SafetySample, "contact.wind.actuation.step_index"
