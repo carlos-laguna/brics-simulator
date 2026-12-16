@@ -346,6 +346,54 @@ re-contact. Compare the complete original future even when the drive changes
 nothing. Deliberately omit evaluator history and verify a completed mismatch
 with unchanged physical rows.
 
+### Zone motion bounds
+
+At `91efd06`, the recorded `backend.safety.sweep` described the native step
+alone. Both the endpoint displacement check and the reported sweep already
+used the larger of the declared and native steps. At `4899baa` the field
+names both inputs, the maximum, the payload corner radius and both
+[motion bounds](examples/suspension-safety.md#between-sample-coverage).
+The tested builds have `code_sha256` prefixes `ed1e4e647aa6` and
+`be15d4ba74a3` respectively. Keep earlier files intact and check each
+sweep against the full observations.
+
+Constructed 1 and 2 ms intervals covered shorter, equal and longer native
+steps. For a stationary vertical capsule at 2 ms, two rigging margins of
+0.000600999985 m and a copied step of 0.0019999999 s give a lower margin
+bound of about −1.5 × 10⁻¹¹ m. The evaluator reported `possible-crossing`.
+The earlier wording predicts a positive lower bound and would incorrectly
+suggest `clear`. This tests the formula at represented coordinates. It does
+not establish physical accuracy at that scale or a missed native collision.
+
+On both builds the full two-zone runs gave 4,000 sweeps at 2 ms and 8,000
+at 1 ms per device. All matched reconstruction from the copied dimensions,
+steps and endpoint margins. With Newton 1.6.1, Warp 1.17.0 and MuJoCo C or
+MuJoCo Warp 3.12.0, the observed integration steps were as follows.
+
+| Declared step (s) | CPU (s) | GPU (s) |
+| ---: | ---: | ---: |
+| 0.001 | 0.001 | 0.0010000000474974513 |
+| 0.002 | 0.002 | 0.0020000000949949026 |
+
+For example, at GPU step 457 on the 2 ms grid the native clocks advanced
+from 0.9119953513145447 to 0.9139953255653381 s. Their difference,
+0.001999974250793457 s, is shorter than the declared step. The integration
+step in the table is longer. It gives a rigging bound of about
+0.0006010000285 m over the nominal interval [0.912, 0.914] s.
+
+The zone, release, short hold, zero-step and undeclared-zone controls
+retained byte-identical JSONL and CSV files across these builds on each
+device. Replay and the complete restored suffix matched, including 544 rows
+from zone exit 457 and 901 from release capture 1100. These results apply
+to the checked inputs on each device separately.
+
+The description contributes to `checkpoint.compatibility_sha256` in a safety
+probe, even without a completed interval or a declared zone. Changing only
+that string in the compatibility inputs reproduced the new digest. The
+physical contribution was unchanged. The record schema, metric, geometry,
+exposure, checkpoint and restoration evidence versions still apply. Their
+identifiers do not confer [checkpoint portability](examples/suspension-safety.md#checkpoint-inventory-and-lifetime).
+
 ### Trajectory comparisons
 
 The public `compare_*_trajectories` functions for

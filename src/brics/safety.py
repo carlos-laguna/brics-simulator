@@ -442,6 +442,10 @@ class HazardAssessment:
 class ZoneSweep:
     """A conservative per-interval geometric tube, not temporal contact CCD.
 
+    interval_s gives consecutive endpoints on the original declared grid.
+    motion_bound_m uses the longer of the declared timestep and the copied
+    native integration step for this interval. Exposure counts the declared step.
+
     Clear/occupied certify the whole interval under the declared motion bound;
     possible-crossing includes unresolved grazing and known sampled transitions.
     It does not assert a continuous intersection or an interpolated crossing time.
