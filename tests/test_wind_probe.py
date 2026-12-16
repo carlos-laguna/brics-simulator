@@ -88,10 +88,24 @@ def test_servo_quantities_overflow_and_phase_brackets_cannot_disappear() -> None
             [replace(rows[-1], native_wind_force_world_n=(1e308, 0, 0))],
             [replace(rows[-1], native_wind_force_world_n=(-1e308, 0, 0))],
         )
-    baseline = [rows[-1], replace(rows[-1], wind_phase="after-gust", wind_time_s=0.002)]
-    assert not compare_wind_trajectories(
-        baseline, [rows[-1], rows[-1]]
-    ).transition_brackets_match
+    next_row = replace(
+        rows[-1],
+        actuation=replace(
+            rows[-1].actuation,
+            step_index=2,
+            time_s=0.004,
+            command_time_s=0.002,
+            actuator_time_s=0.002,
+            tension_time_s=0.002,
+        ),
+        wind_time_s=0.002,
+        native_wind_time_s=0.002,
+        application_point_time_s=0.002,
+    )
+    baseline = [rows[-1], replace(next_row, wind_phase="after-gust")]
+    comparison = compare_wind_trajectories(baseline, [rows[-1], next_row])
+    assert comparison.first_divergence.field == "wind_phase"
+    assert not comparison.transition_brackets_match
 
 
 def test_probe_requires_original_valid_config_and_remaining_budget() -> None:

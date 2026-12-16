@@ -122,3 +122,30 @@ def test_probe_validation_keeps_original_budget_and_exact_destination() -> None:
         ContactProbeConfig(c, True)
     with pytest.raises(ValueError):
         ContactProbeConfig(c, 5, "bad")  # type: ignore[arg-type]
+
+
+def test_missing_contacts_keep_declaration_order_and_all_unpaired_leaves() -> None:
+    loaded = samples()[-1]
+    empty = replace(loaded, contacts=())
+    missing = replace(loaded, contacts=None)
+    forward = compare_contact_trajectories([missing], [empty])
+    backward = compare_contact_trajectories([empty], [missing])
+    assert forward.first_divergence.field == "contacts"
+    assert backward.first_divergence.field == "contacts.count"
+    assert forward.discrete_difference_count == backward.discrete_difference_count == 2
+    # One count plus 23 point fields (scalars or counts), four pairs, one
+    # constraint row, nine frame components and ten three-vectors.
+    for a, b in ((loaded, empty), (empty, loaded)):
+        result = compare_contact_trajectories([a], [b])
+        assert result.discrete_difference_count == 72
+        assert "contacts[0].normal_force_n" not in result.max_abs_differences
+    assert loaded.contacts
+    original = loaded.contacts[0]
+    second = replace(original, normal_force_n=0, native_index=1)
+    a = replace(loaded, contacts=(original, second))
+    b = replace(loaded, contacts=(second, original))
+    report = compare_contact_trajectories([a], [b])
+    assert report.first_divergence.field == "contacts[0].native_index"
+    assert report.discrete_difference_count == 2
+    for i in range(2):
+        assert report.max_abs_differences[f"contacts[{i}].normal_force_n"] == 2

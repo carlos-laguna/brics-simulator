@@ -311,11 +311,17 @@ tension while body state rounds identically in the inspected captures; exact for
 comparison still detects it. GPU also exposes changed continuation. This observation
 does not justify omitting warm starts or applying a physical tracking tolerance.
 
-Every public numeric quantity has a unit-labelled maximum discrepancy; indices,
-availability, labels and booleans are also compared. Event brackets retain their
-own endpoint or input-stage clocks. First-divergence diagnostics include both
-command, actuator, tendon and endpoint times. Non-finite operands or differences,
-including later rows and overflow, fail execution rather than passing aggregation.
+`compare_actuation_trajectories` accepts two equally long, non-empty sequences
+of `ActuationSample`. Each `step_index` advances by one from a non-negative
+integer. A held `request_step_index` may predate the capture, and
+`schedule_index` can stay at −1 during implicit hold. Use actual booleans
+for available `speed_limited` and `effort_saturated` flags. Passing `1` for
+`True` raises `TypeError`. Changing `True` to `False` gives a discrete difference.
+
+The [comparison rules](../validation.md#trajectory-comparisons) cover invalid
+inputs and numerical limits. Maxima group vector components by field. The
+first difference retains both field values, absolute steps and endpoint,
+command, actuator and tendon times. Event brackets use the clock of each stage.
 
 ## Python, CLI and records
 

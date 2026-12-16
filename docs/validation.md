@@ -346,6 +346,86 @@ re-contact. Compare the complete original future even when the drive changes
 nothing. Deliberately omit evaluator history and verify a completed mismatch
 with unchanged physical rows.
 
+### Trajectory comparisons
+
+The public `compare_*_trajectories` functions for
+[actuation](examples/suspension-actuation.md#checkpoint-inventory-and-continuation),
+[wind](examples/suspension-wind.md#checkpoint-inventory),
+[contact](examples/suspension-contact.md#reading-restoration-evidence) and
+[safety](examples/suspension-safety.md#checkpoint-inventory-and-lifetime)
+compare rows in the order supplied. Each side needs at least one sample and
+both lengths must agree. Read the absolute `step_index` from the actuation
+sample, however deeply nested. Check each sequence independently.
+
+| Reference steps | Candidate steps | Result when all other values agree |
+| --- | --- | --- |
+| 457, 458, 459 | 457, 458, 459 | Identical, including the capture at 457 |
+| 457 | 457 | Identical at this boundary only |
+| 457, 458 | 458, 459 | Different at the first absolute step |
+| 457, 457 | 457, 457 | Invalid on both sides, raises `ValueError` |
+
+A negative start, gap or reversal also raises `ValueError`. There is no sorting,
+alignment or renumbering. A probe with budget `M` checks `M + 1` rows from
+zero and `M - k + 1` rows from capture `k`. Two supplied sequences alone
+cannot establish that budget, the preceding history or the origin of a row.
+Held commands, contact IDs and saved witness steps can repeat. Finite endpoint,
+input, force and native times are observations. A changed clock produces
+a mismatch. Even identical clocks cannot establish correct timing without
+the schedule, timestep and native clock convention.
+
+Use the exact declared sample and nested record classes. Use built-in types
+for their fields, including `tuple` with the declared shape, `str` for labels,
+`bool` for flags and `int` for steps, indices, IDs and counts. Only optional
+fields accept `None`. Although Python
+evaluates `True == 1` as true, substituting one for the other raises
+`TypeError`, even in two copies of the same record. The same applies to
+other wrong types and fixed tuple lengths. These checks cover records present
+on only one side. They do not establish whether a label, ID, event, force
+or phase is physically possible.
+
+Measurements accept built-in `int` or `float` values in the finite float range,
+excluding booleans. Compare exactly, with equal signed zeros and no tolerance.
+Non-finite operands or an overflowing difference raise `ValueError`, including
+after an earlier mismatch. Maxima use absolute differences over paired values.
+For example, `9007199254740993` and `9007199254740992.0` differ by one.
+Actuation and wind report the largest component difference per field, with
+zero-initialised maxima. Contact and safety use indexed paths for paired
+measurements. Discrete counts include changes in availability, flags, labels,
+indices, tuple lengths and missing leaves. For nested records the first
+difference follows reference declaration and tuple order, then extra candidate
+paths. Check the first differing values and clocks as well as the maxima.
+Actuation, wind and contact also report transition bracket agreement.
+
+An identical pair or a valid mismatch returns a comparison. A probe that
+completes with a mismatch records `passed: false`. Invalid data raises and
+prevents a completed comparison. Execution and recording can also fail.
+Check for a completed manifest before interpreting results. A CLI mismatch
+and an execution or output error both exit 1. Invalid arguments exit 2.
+
+#### Verification on 16 December 2026
+
+At `0cb8c8f`, a shared duplicate or a numeric substitute for a Boolean
+could pass all four comparisons. At `c5f8e4c`, 832 constructed cases gave
+80 identical pairs, 132 mismatches, 414 type errors and 206 value errors.
+Cases included both operand orders, late errors, earlier witnesses and
+valid Boolean changes. Treat older reports as evidence for their tested
+build and inputs. A prior pass alone cannot certify these input checks.
+
+With Newton 1.6.1, Warp 1.17.0 and MuJoCo C (CPU) or MuJoCo Warp (GPU)
+3.12.0, eleven run and probe pairs per device retained byte-identical
+trajectory files across the two builds on that device. At 2 ms, zone replay
+covered 1,001 rows and restoration covered 544 from step 457. The cached
+exit retained 0.390 s of current exposure and the next row reset it. Release
+replay covered 2,001 rows and restoration covered 901 from step 1,100,
+including renewed load. These checks make no cross-device equality claim.
+
+The record schema is unchanged. Contact and safety maxima now include paths
+where both measurements were integers, such as a zero joint-limit force.
+An unequal pair there contributes a numerical difference instead of a
+discrete count. Safety maxima can serialise zero as `0.0` where the earlier
+report used `0`. The zone replay had 1,060 maxima, up from 944, all zero.
+These report changes leave the recorded measurements intact.
+
 ### Sampled exposure
 
 The [interval reconstruction](examples/suspension-safety.md#reconstructing-sampled-runs)
@@ -472,8 +552,9 @@ Replay and restore compare every physical/evaluator field, including prefix-deri
 phase, open events, extrema and exposure, at zero tolerance. The capture boundary
 is counted once. Fresh, genuinely divergent and reused destinations continue the
 entire original future. Deliberate missing evaluator history must change later
-assessment even when body motion agrees. Non-finite data on either side and later
-unmatched records fail comparison. Stale overwritten solver work is tested through
+assessment even when body motion agrees. A valid unmatched record gives a
+mismatch. Non-finite data on either side raises an error, including in an
+unmatched record. Stale overwritten solver work is tested through
 actual continuation. The guide's final verification ledger distinguishes earlier
 loaded tests, corrected runs and final source/wheel/container evidence. PR 0–6
 results are preserved with their original claims.

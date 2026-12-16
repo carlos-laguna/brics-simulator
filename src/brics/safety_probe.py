@@ -1,12 +1,10 @@
 """Exact replay and restored continuation of complete bounded S0 observations."""
 
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from brics._comparison import _absolute_difference
-from brics.contact_probe import _leaves, compare_contact_trajectories
-from brics.examples.contact import _check_finite
+from brics._trajectory import _compare_nested
 from brics.examples.pendulum import _validate_steps
 from brics.examples.safety import _probe_trajectories, safety_reference
 from brics.restoration import RestorationEvidence, _measure_restoration
@@ -75,42 +73,31 @@ def compare_safety_trajectories(
 ) -> SafetyComparison:
     """Compare entire observations, including prefix-derived events and exposure.
 
-    Args:
-        reference: Non-empty full episode or absolute suffix, captured row once.
-        candidate: Equal-length corresponding observations, with no rebasing.
+    This reads the saved margins, assessments and earlier witnesses without
+    stepping a world or reprocessing a boundary. Integer-valued measurements
+    contribute to maxima. IDs and counts are discrete.
 
-    Non-finite values anywhere on either side, unmatched variable records and
-    subtraction overflow are rejected. All rows are checked despite earlier
-    differences. This function neither steps a world nor reprocesses a boundary.
+    Each sequence starts at any non-negative integer step and advances by one.
+    Different starts and finite clock changes are reported without rebasing.
+    This checks neither the original timestep nor the intended episode budget.
+    Compare finite int or float measurements exactly, including signed-zero
+    equality. Flags require bool, indices require int and only optional fields
+    accept None.
+
+    Args:
+        reference: Non-empty SafetySample sequence, including a capture once.
+        candidate: Equally long sequence of the same sample type in row order.
+
+    Raises:
+        TypeError: For a wrong record, field type or fixed tuple shape.
+        ValueError: For empty or unequal lengths, invalid absolute step order,
+            or measurements or differences outside the finite float range,
+            including later rows and unmatched records.
     """
-    if not reference or len(reference) != len(candidate):
-        raise ValueError("Safety trajectories must be non-empty and equal length")
-    compare_contact_trajectories(
-        [s.contact for s in reference], [s.contact for s in candidate]
+    maxima, discrete, difference = _compare_nested(
+        reference, candidate, SafetySample, "contact.wind.actuation.step_index"
     )
-    for side, rows in (("reference", reference), ("candidate", candidate)):
-        for i, row in enumerate(rows):
-            _check_finite(asdict(row), f"{side}[{i}]")
-    maxima: dict[str, float] = {}
-    discrete = 0
-    first = None
-    missing = object()
-    for a, b in zip(reference, candidate, strict=True):
-        left, right = _leaves(asdict(a)), _leaves(asdict(b))
-        for name in dict.fromkeys((*left, *right)):
-            x, y = left.get(name, missing), right.get(name, missing)
-            if (
-                isinstance(x, (int, float))
-                and not isinstance(x, bool)
-                and isinstance(y, (int, float))
-                and not isinstance(y, bool)
-                and (isinstance(x, float) or isinstance(y, float))
-            ):
-                maxima[name] = max(maxima.get(name, 0), _absolute_difference(x, y))
-            elif x != y:
-                discrete += 1
-            if x != y and first is None:
-                first = SafetyDivergence(name, a, b)
+    first = SafetyDivergence(*difference) if difference else None
     return SafetyComparison(len(reference), maxima, discrete, first)
 
 

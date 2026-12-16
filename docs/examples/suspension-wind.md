@@ -337,7 +337,14 @@ destinations. Divergent histories use actual engine-driven motion and non-zero n
 inputs; private test interventions do not weaken public compatibility. Repeated
 capture/reads and snapshot reuse preserve uninterrupted dynamics and event consumption.
 
-All numeric values have separate unit-labelled discrepancy maxima. Availability,
+`compare_wind_trajectories` checks two non-empty, equally long sequences of
+`WindSample`, including each nested `ActuationSample`. The absolute counter is
+`actuation.step_index`. For example, steps 60, 61 and 62 form a valid suffix
+even if the gust began before step 60. A duplicate step on both sides raises
+`ValueError`. The [comparison rules](../validation.md#trajectory-comparisons)
+also apply to nested flags, held commands and vector components.
+
+All numeric fields have separate unit-labelled discrepancy maxima. Availability,
 indices, saturation, limit, geometry/loading and wind-phase labels also compare.
 First divergence contains both complete rows and all clocks. Phase/event brackets
 use their own force/endpoint times at one-step resolution. Non-finite operands on

@@ -1,12 +1,11 @@
 """Exact observed replay and bounded native continuation for the actuation."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, fields
 from itertools import pairwise
-from math import isfinite
 from typing import Any, Literal
 
-from brics._comparison import _absolute_difference
+from brics._trajectory import _measurement_difference, _validate_trajectories
 from brics.examples.actuation import (
     ActuationConfig,
     ActuationSample,
@@ -128,7 +127,7 @@ _NUMERIC_FIELDS = (
 )
 
 
-def _transitions(samples: Sequence[ActuationSample]) -> list[tuple[Any, ...]]:
+def _transitions(samples: Iterable[ActuationSample]) -> list[tuple[Any, ...]]:
     changes: list[tuple[Any, ...]] = []
     for first, second in pairwise(samples):
         for name, clock in (
@@ -153,39 +152,35 @@ def compare_actuation_trajectories(
 ) -> ActuationComparison:
     """Compare every public quantity, availability, clock, index and label.
 
-    Args:
-        reference: Uninterrupted full trajectory or absolute-index continuation.
-        candidate: Equally sized sequence aligned by list position. Clock/index
-            errors are reported as differences; clocks are never rebased.
+    The first differing field retains both endpoint and force-stage clocks.
+    A held request can predate the first row. Its selection index and the
+    schedule cursor (including -1 for implicit hold) need not advance.
 
-    Returns:
-        Caller-owned diagnostic data. Numerical equality includes signed-zero
-        equality; this does not inspect binary representations or hidden state.
+    Each sequence starts at any non-negative integer step and advances by one.
+    Different starts and finite clock changes are reported without rebasing.
+    This checks neither the original timestep nor the intended episode budget.
+    Compare finite int or float measurements exactly, including signed-zero
+    equality. Flags require bool, indices require int and only optional fields
+    accept None.
+
+    Args:
+        reference: Non-empty ActuationSample sequence, including a capture once.
+        candidate: Equally long sequence of the same sample type in row order.
 
     Raises:
-        TypeError: For a malformed sample step index.
-        ValueError: For empty/differently sized inputs or non-finite quantities
-            or differences on either side, including later samples.
+        TypeError: For a wrong record, field type or fixed tuple shape.
+        ValueError: For empty or unequal lengths, invalid absolute step order,
+            or measurements or differences outside the finite float range,
+            including later rows and unmatched records.
     """
-    if len(reference) != len(candidate):
-        raise ValueError(
-            f"Trajectory sample counts differ: {len(reference)} != {len(candidate)}"
-        )
-    if not reference:
-        raise ValueError("Trajectory comparison needs at least one sample")
-    for side, samples in (("reference", reference), ("candidate", candidate)):
-        for index, sample in enumerate(samples):
-            for name in ("step_index", "request_step_index", "schedule_index"):
-                value = getattr(sample, name)
-                if value is None and name != "step_index":
-                    continue
-                if isinstance(value, bool) or not isinstance(value, int):
-                    raise TypeError(f"Invalid {side} sample {index}: {name}")
-            for name in _NUMERIC_FIELDS:
-                value = getattr(sample, name)
-                values = value if isinstance(value, tuple) else (value,)
-                if any(v is not None and not isfinite(v) for v in values):
-                    raise ValueError(f"Non-finite {side} sample {index}: {name}")
+    _validate_trajectories(reference, candidate, ActuationSample, "step_index")
+    return _compare_actuation(reference, candidate)
+
+
+def _compare_actuation(
+    reference: Sequence[ActuationSample], candidate: Sequence[ActuationSample]
+) -> ActuationComparison:
+    """Aggregate validated servo observations, including those nested in wind."""
     worst = dict.fromkeys(_NUMERIC_FIELDS, 0.0)
     discrete = 0
     first_difference = None
@@ -200,7 +195,7 @@ def compare_actuation_trajectories(
                     else [(first, second)]
                 )
                 for a, b in pairs:
-                    worst[name] = max(worst[name], _absolute_difference(a, b))
+                    worst[name] = max(worst[name], _measurement_difference(a, b))
             elif first != second:
                 discrete += 1
             if first != second and first_difference is None:
@@ -263,7 +258,7 @@ def run_actuation_probe(config: ActuationProbeConfig) -> ActuationProbeReport:
         passed=False; non-finite state and execution failures raise instead.
 
     Raises:
-        TypeError: If config is not a ActuationProbeConfig.
+        TypeError: For an incorrect configuration or malformed observation type.
         ValueError: For incompatible checkpoints or invalid comparison data.
         SimulationError: For dependency/device, capture or physical failures.
     """

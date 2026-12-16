@@ -1,13 +1,12 @@
 """Finite exact replay and full native continuation comparisons for prescribed wind."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, fields
 from itertools import pairwise
-from math import isfinite
 from typing import Any, Literal
 
-from brics._comparison import _absolute_difference
-from brics.actuation_probe import compare_actuation_trajectories
+from brics._trajectory import _measurement_difference, _validate_trajectories
+from brics.actuation_probe import _compare_actuation
 from brics.examples.wind import WindConfig, WindSample, _probe_trajectories
 
 
@@ -90,7 +89,7 @@ _WIND_NUMERIC = tuple(
 )
 
 
-def _wind_transitions(samples: Sequence[WindSample]) -> list[tuple[Any, ...]]:
+def _wind_transitions(samples: Iterable[WindSample]) -> list[tuple[Any, ...]]:
     return [
         (a.wind_time_s, b.wind_time_s, a.wind_phase, b.wind_phase)
         for a, b in pairwise(samples)
@@ -105,25 +104,30 @@ def compare_wind_trajectories(
 ) -> WindComparison:
     """Compare complete disturbed trajectories without physical-error tolerances.
 
+    The first differing field retains both full rows, including the preceding
+    application-point, wind and actuator stages. Phase changes use wind time.
+
+    Each sequence starts at any non-negative integer step and advances by one.
+    Different starts and finite clock changes are reported without rebasing.
+    This checks neither the original timestep nor the intended episode budget.
+    Compare finite int or float measurements exactly, including signed-zero
+    equality. Flags require bool, indices require int and only optional fields
+    accept None.
+
     Args:
-        reference: Full episode or original absolute-index suffix, non-empty.
-        candidate: Equally sized rows aligned by list position, without rebasing.
+        reference: Non-empty WindSample sequence, including a capture once.
+        candidate: Equally long sequence of the same sample type in row order.
 
     Raises:
-        TypeError: For malformed absolute servo indices.
-        ValueError: For empty/unequal rows or non-finite values/differences on either
-            side, including later rows and overflow from finite operands.
+        TypeError: For a wrong record, field type or fixed tuple shape.
+        ValueError: For empty or unequal lengths, invalid absolute step order,
+            or measurements or differences outside the finite float range,
+            including later rows and unmatched records.
     """
-    servo = compare_actuation_trajectories(
+    _validate_trajectories(reference, candidate, WindSample, "actuation.step_index")
+    servo = _compare_actuation(
         [s.actuation for s in reference], [s.actuation for s in candidate]
     )
-    for side, rows in (("reference", reference), ("candidate", candidate)):
-        for index, sample in enumerate(rows):
-            for name in _WIND_NUMERIC:
-                value = getattr(sample, name)
-                values = value if isinstance(value, tuple) else (value,)
-                if any(v is not None and not isfinite(v) for v in values):
-                    raise ValueError(f"Non-finite {side} sample {index}: {name}")
     maxima = {**servo.max_abs_differences, **dict.fromkeys(_WIND_NUMERIC, 0.0)}
     discrete = servo.discrete_difference_count
     first = None
@@ -142,7 +146,7 @@ def compare_wind_trajectories(
             if name in _WIND_NUMERIC and a is not None and b is not None:
                 pairs = zip(a, b, strict=True) if isinstance(a, tuple) else [(a, b)]
                 for x, y in pairs:
-                    maxima[name] = max(maxima[name], _absolute_difference(x, y))
+                    maxima[name] = max(maxima[name], _measurement_difference(x, y))
             elif a != b:
                 discrete += 1
             if first is None and a != b:
@@ -192,7 +196,7 @@ def run_wind_probe(config: WindProbeConfig) -> WindProbeReport:
         comparisons and execution failures raise instead of publishing success.
 
     Raises:
-        TypeError: For an incorrect config before engine work.
+        TypeError: For an incorrect configuration or malformed observation type.
         ValueError: For incompatible snapshots or invalid comparison data.
         SimulationError: For missing runtime/device or failed physics/continuation.
     """
