@@ -32,6 +32,23 @@ from brics.recording import (
 from brics.safety_probe import SafetyProbeConfig, SafetyProbeReport
 from brics.wind_probe import WindProbeConfig
 
+_SUSPENSION_SCENES = ("pendulum", "actuation", "wind", "contact", "safety")
+_CONTACT_REFERENCES = ("seat", "rim", "release")
+_SAFETY_ONLY_REFERENCES = ("zone", "overspeed", "hold")
+_PENDULUM_INPUTS = (
+    "nominal-length-m",
+    "mass-kg",
+    "gravity-z-m-s2",
+    "initial-extension-m",
+    "initial-radial-velocity-m-s",
+)
+_LOAD_INPUTS = (
+    "force-x-world-n",
+    "gust-start-step",
+    "gust-duration-steps",
+    "gust-increment-x-world-n",
+)
+
 
 def main(argv: list[str] | None = None) -> int:
     """Run a BRICS command and report its outcome.
@@ -87,29 +104,41 @@ def main(argv: list[str] | None = None) -> int:
     probe_defaults = DeterminismProbeConfig()
     determinism.add_argument(
         "--scene",
-        choices=("free-fall", "pendulum", "actuation", "wind", "contact", "safety"),
+        choices=("free-fall", *_SUSPENSION_SCENES),
+        help="Reference to probe (default free-fall)",
         default="free-fall",
     )
     determinism.add_argument(
         "--time-step-s",
         type=float,
-        help="Physics step: free fall 0.01 s; suspension scenes 0.002 s",
+        help="Default step is 0.01 s for free-fall and 0.002 s for suspension scenes",
     )
     determinism.add_argument(
         "--steps",
         type=int,
-        help="Original episode steps: free fall 40; pendulum 3000; actuation/wind 2500",
+        help=(
+            "Default intervals for the original episode are 40 for free-fall and "
+            "3000 for pendulum. Actuation and wind use 5 s. Contact and safety "
+            "use the reference duration. Counts for these durations depend on the step."
+        ),
     )
     determinism.add_argument(
         "--snapshot-step",
         type=int,
-        help="Absolute capture step: free fall 20; suspension half of steps (zero supported)",
+        help=(
+            "Absolute capture boundary. Free-fall defaults to 20 and requires "
+            "an interior step. Suspension defaults to steps // 2 and accepts "
+            "zero. Only safety accepts the final boundary."
+        ),
     )
     determinism.add_argument(
         "--tolerance",
         type=float,
         default=probe_defaults.tolerance,
-        help="Legacy free-fall tolerance in SI units; suspension scenes require zero",
+        help=(
+            "Free-fall accepts a finite non-negative tolerance in SI units. "
+            "Suspension scenes require the default of zero."
+        ),
     )
     determinism.add_argument(
         "--device",
@@ -126,21 +155,20 @@ def main(argv: list[str] | None = None) -> int:
         "--destination",
         choices=("fresh", "divergent"),
         default="fresh",
-        help="Suspension restore destination; divergent runs a declared test-only history",
+        help=(
+            "Default fresh (ignored for free-fall). Divergent drives a suspension "
+            "destination before restore and requires a positive step count."
+        ),
     )
-    for name in (
-        "nominal-length-m",
-        "mass-kg",
-        "initial-angle-rad",
-        "gravity-z-m-s2",
-        "initial-extension-m",
-        "initial-radial-velocity-m-s",
-    ):
+    for name in _PENDULUM_INPUTS:
         determinism.add_argument(
-            f"--{name}",
-            type=float,
-            help="Pendulum scene input; see brics pendulum --help",
+            f"--{name}", type=float, help="Pendulum only. See brics pendulum --help"
         )
+    determinism.add_argument(
+        "--initial-angle-rad",
+        type=float,
+        help="Initial angle in radians for pendulum, actuation or wind",
+    )
 
     pendulum = commands.add_parser(
         "pendulum", help="Record a fixed-anchor suspension reference"
@@ -217,42 +245,53 @@ def main(argv: list[str] | None = None) -> int:
     for selected in (contact, determinism, safety):
         selected.add_argument(
             "--reference",
-            choices=("seat", "rim", "release")
+            choices=_CONTACT_REFERENCES
             if selected is contact
-            else ("seat", "rim", "release", "zone", "overspeed", "hold"),
-            help="Declared contact/S0 reference (default seat); no hidden warm-up",
+            else (*_CONTACT_REFERENCES, *_SAFETY_ONLY_REFERENCES),
+            help=(
+                "Contact and safety accept seat (default), rim and release. "
+                "Use zone, overspeed and hold with safety only."
+                if selected is determinism
+                else "Declared reference (default seat), with no hidden warm-up"
+            ),
         )
     for selected in (wind, determinism, contact):
         selected.add_argument(
             "--force-x-world-n",
             type=float,
-            help="Signed payload baseline in N, +/-0.2; wind defaults to 0.2, contact to zero",
+            help=(
+                "Signed payload baseline within +/-0.2 N. "
+                "Wind defaults to +0.2 N, contact to zero."
+            ),
         )
         selected.add_argument(
             "--gust-start-step",
             type=int,
-            help="Absolute integer pulse onset; supply all three gust flags",
+            help="Wind or contact pulse onset step. Supply all three gust flags.",
         )
         selected.add_argument(
             "--gust-duration-steps",
             type=int,
-            help="Positive pulse duration; end must fit original episode",
+            help="Positive wind or contact pulse length within the original episode",
         )
         selected.add_argument(
             "--gust-increment-x-world-n",
             type=float,
-            help="Additive signed pulse in N; increment and total each +/-0.2",
+            help="Wind or contact pulse in N. Increment and total each within +/-0.2 N.",
         )
     for selected in (actuation, determinism, wind):
         selected.add_argument(
             "--sequence",
             choices=("hold", "motion", "lower-limit", "upper-limit"),
-            help="Servo reference sequence; default motion for actuation, hold for wind; cut at episode end",
+            help=(
+                "Servo sequence for actuation (default motion) or wind "
+                "(default hold), cut at episode end"
+            ),
         )
         selected.add_argument(
             "--effort-limit-n",
             type=float,
-            help="Actuation native effort limit, 22--25 N (default 25)",
+            help="Servo effort limit for actuation or wind, 22 to 25 N (default 25)",
         )
 
     args = parser.parse_args(argv)
@@ -293,45 +332,56 @@ def _run_free_fall(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
     return 0
 
 
+def _check_probe_options(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> None:
+    """Report the first incompatible option before constructing the selected scene."""
+
+    def require(option: str, scenes: tuple[str, ...]) -> None:
+        if args.scene not in scenes:
+            choices = " or ".join(f"--scene {scene}" for scene in scenes)
+            parser.error(
+                f"{option} requires {choices}. "
+                f"Remove {option} to keep the selected scene."
+            )
+
+    if args.reference is not None:
+        scenes = (
+            ("contact", "safety")
+            if args.reference in _CONTACT_REFERENCES
+            else ("safety",)
+        )
+        require(f"--reference {args.reference}", scenes)
+    for names, eligible in (
+        (_LOAD_INPUTS, ("wind", "contact")),
+        (("sequence", "effort-limit-n"), ("actuation", "wind")),
+        (("initial-angle-rad",), ("pendulum", "actuation", "wind")),
+        (_PENDULUM_INPUTS, ("pendulum",)),
+    ):
+        for name in names:
+            if getattr(args, name.replace("-", "_")) is not None:
+                require(f"--{name}", eligible)
+    if args.destination == "divergent":
+        require("--destination divergent", _SUSPENSION_SCENES)
+    if args.scene != "free-fall" and args.tolerance != 0:
+        parser.error(
+            f"{args.scene.capitalize()} comparisons require exact equality. "
+            "--tolerance must be zero"
+        )
+
+
 def _run_determinism(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    _check_probe_options(parser, args)
     if args.scene == "safety":
         return _run_safety(parser, args, probe=True)
     if args.scene == "contact":
         return _run_contact(parser, args, probe=True)
-    if args.reference is not None:
-        parser.error("--reference requires --scene contact")
     if args.scene == "wind":
         return _run_wind(parser, args, probe=True)
-    if any(
-        getattr(args, name) is not None
-        for name in (
-            "force_x_world_n",
-            "gust_start_step",
-            "gust_duration_steps",
-            "gust_increment_x_world_n",
-        )
-    ):
-        parser.error("Wind inputs require --scene wind")
     if args.scene == "actuation":
         return _run_actuation(parser, args, probe=True)
-    if args.sequence is not None or args.effort_limit_n is not None:
-        parser.error("Servo sequence and effort limit require --scene actuation")
     if args.scene == "pendulum":
         return _run_pendulum_probe(parser, args)
-    physical_names = (
-        "nominal_length_m",
-        "mass_kg",
-        "initial_angle_rad",
-        "gravity_z_m_s2",
-        "initial_extension_m",
-        "initial_radial_velocity_m_s",
-    )
-    if args.destination != "fresh" or any(
-        getattr(args, name) is not None for name in physical_names
-    ):
-        parser.error(
-            "Suspension inputs and divergent destinations require --scene pendulum"
-        )
     defaults = DeterminismProbeConfig()
     try:
         config = DeterminismProbeConfig(
@@ -367,10 +417,6 @@ def _run_determinism(parser: argparse.ArgumentParser, args: argparse.Namespace) 
 def _run_pendulum_probe(
     parser: argparse.ArgumentParser, args: argparse.Namespace
 ) -> int:
-    if args.tolerance != 0:
-        parser.error(
-            "Pendulum comparisons require exact equality: --tolerance must be zero"
-        )
     try:
         values = {
             name: getattr(args, name)
@@ -436,24 +482,6 @@ def _run_pendulum(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
 def _run_actuation(
     parser: argparse.ArgumentParser, args: argparse.Namespace, *, probe: bool
 ) -> int:
-    if probe:
-        if args.tolerance != 0:
-            parser.error(
-                "Actuation comparisons require exact equality: --tolerance must be zero"
-            )
-        if any(
-            getattr(args, name) is not None
-            for name in (
-                "mass_kg",
-                "nominal_length_m",
-                "gravity_z_m_s2",
-                "initial_extension_m",
-                "initial_radial_velocity_m_s",
-            )
-        ):
-            parser.error(
-                "Actuation uses fixed masses, gravity and initial line geometry"
-            )
     try:
         scene = _servo_config(args)
         if probe:
@@ -514,37 +542,28 @@ def _servo_config(
     )
 
 
+def _gust(args: argparse.Namespace) -> RectangularGust | None:
+    values = (
+        args.gust_start_step,
+        args.gust_duration_steps,
+        args.gust_increment_x_world_n,
+    )
+    if all(value is None for value in values):
+        return None
+    if any(value is None for value in values):
+        raise ValueError(
+            "Supply --gust-start-step, --gust-duration-steps and "
+            "--gust-increment-x-world-n together"
+        )
+    return RectangularGust(*values)
+
+
 def _run_wind(
     parser: argparse.ArgumentParser, args: argparse.Namespace, *, probe: bool
 ) -> int:
-    if probe:
-        if args.tolerance != 0:
-            parser.error(
-                "Wind comparisons require exact equality: --tolerance must be zero"
-            )
-        if any(
-            getattr(args, name) is not None
-            for name in (
-                "mass_kg",
-                "nominal_length_m",
-                "gravity_z_m_s2",
-                "initial_extension_m",
-                "initial_radial_velocity_m_s",
-            )
-        ):
-            parser.error(
-                "Wind uses the fixed actuation masses, gravity and initial geometry"
-            )
     try:
         servo = _servo_config(args, default_sequence="hold")
-        values = (
-            args.gust_start_step,
-            args.gust_duration_steps,
-            args.gust_increment_x_world_n,
-        )
-        if any(v is not None for v in values) and any(v is None for v in values):
-            raise ValueError("Supply gust start, duration and increment together")
-        gust = RectangularGust(*values) if all(v is not None for v in values) else None
+        gust = _gust(args)
         scene = WindConfig(
             servo, 0.2 if args.force_x_world_n is None else args.force_x_world_n, gust
         )
@@ -589,27 +608,6 @@ def _print_placement_comparisons(
 def _run_contact(
     parser: argparse.ArgumentParser, args: argparse.Namespace, *, probe: bool
 ) -> int:
-    if probe:
-        if args.tolerance != 0:
-            parser.error(
-                "Contact comparisons require exact equality: --tolerance must be zero"
-            )
-        if any(
-            getattr(args, n) is not None
-            for n in (
-                "mass_kg",
-                "nominal_length_m",
-                "gravity_z_m_s2",
-                "initial_extension_m",
-                "initial_radial_velocity_m_s",
-                "initial_angle_rad",
-                "sequence",
-                "effort_limit_n",
-            )
-        ):
-            parser.error(
-                "Contact CLI uses fixed geometry and declared reference servo profiles"
-            )
     try:
         scene = contact_reference(
             args.reference or "seat",
@@ -617,14 +615,7 @@ def _run_contact(
             time_step_s=0.002 if args.time_step_s is None else args.time_step_s,
             steps=args.steps,
         )
-        values = (
-            args.gust_start_step,
-            args.gust_duration_steps,
-            args.gust_increment_x_world_n,
-        )
-        if any(v is not None for v in values) and any(v is None for v in values):
-            raise ValueError("Supply gust start, duration and increment together")
-        gust = RectangularGust(*values) if all(v is not None for v in values) else None
+        gust = _gust(args)
         scene = replace(
             scene,
             wind=WindConfig(
@@ -665,31 +656,6 @@ def _run_contact(
 def _run_safety(
     parser: argparse.ArgumentParser, args: argparse.Namespace, *, probe: bool
 ) -> int:
-    if probe:
-        if args.tolerance != 0:
-            parser.error(
-                "Safety comparisons require exact equality: --tolerance must be zero"
-            )
-        if any(
-            getattr(args, name) is not None
-            for name in (
-                "mass_kg",
-                "nominal_length_m",
-                "gravity_z_m_s2",
-                "initial_extension_m",
-                "initial_radial_velocity_m_s",
-                "initial_angle_rad",
-                "sequence",
-                "effort_limit_n",
-                "force_x_world_n",
-                "gust_start_step",
-                "gust_duration_steps",
-                "gust_increment_x_world_n",
-            )
-        ):
-            parser.error(
-                "Safety CLI uses immutable declared reference profiles and geometry"
-            )
     try:
         scene = safety_reference(
             args.reference or "seat",
