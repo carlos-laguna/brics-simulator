@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from brics._probe_progress import _progress
 from brics._trajectory import _compare_nested
 from brics.examples.pendulum import _validate_steps
 from brics.examples.safety import _probe_trajectories, safety_reference
@@ -131,8 +132,24 @@ def run_safety_probe(config: SafetyProbeConfig) -> SafetyProbeReport:
     reference, replayed, restored, provenance, prior = _probe_trajectories(
         config.scene, config.snapshot_step, config.destination
     )
-    replay = compare_safety_trajectories(reference, replayed)
-    restore = compare_safety_trajectories(reference[config.snapshot_step :], restored)
+    progress = _progress()
+    replay = progress.compare(
+        "replay", compare_safety_trajectories, reference, replayed
+    )
+    restore = progress.compare(
+        "restore",
+        compare_safety_trajectories,
+        reference[config.snapshot_step :],
+        restored,
+    )
+    progress.stage = "restoration evidence"
+    evidence = _measure_restoration(
+        reference,
+        reference[config.snapshot_step],
+        prior,
+        driven=config.destination == "divergent",
+    )
+    progress.stage = "assemble report"
     return SafetyProbeReport(
         replay,
         restore,
@@ -141,10 +158,5 @@ def run_safety_probe(config: SafetyProbeConfig) -> SafetyProbeReport:
         tuple(replayed),
         tuple(restored),
         provenance,
-        _measure_restoration(
-            reference,
-            reference[config.snapshot_step],
-            prior,
-            driven=config.destination == "divergent",
-        ),
+        evidence,
     )

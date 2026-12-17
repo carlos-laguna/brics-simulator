@@ -13,6 +13,7 @@ from importlib.metadata import version
 from math import atan2, cos, isfinite, sin, sqrt
 from typing import Any, Literal
 
+from brics._probe_progress import _observing, _progress
 from brics._validation import _real_float
 from brics.examples.free_fall import SimulationError
 
@@ -313,30 +314,43 @@ def _probe_trajectories(
     list[PendulumSample], list[PendulumSample], list[PendulumSample], dict[str, Any]
 ]:
     """Scene-owned execution, including the declared test-only divergent history."""
+    progress = _progress()
+    progress.stage = "reference construction"
     source = _PendulumScene(config)
-    reference = source.advance(snapshot_step)
-    checkpoint = source.capture()
-    reference.extend(source.advance(config.steps - snapshot_step)[1:])
+    with _observing("reference", source):
+        reference = source.advance(snapshot_step)
+        progress.stage = "capture"
+        checkpoint = source.capture()
+        progress.checkpoint_step = source.sample.step_index
+        progress.stage = "reference advance"
+        reference.extend(source.advance(config.steps - snapshot_step)[1:])
+    progress.stage = "replay construction"
     replay = simulate_pendulum(config)
+    progress.stage = "destination construction"
     target = _PendulumScene(config)
-    if destination == "divergent":
-        import newton
+    with _observing("destination", target):
+        if destination == "divergent":
+            progress.stage = "destination drive"
+            import newton
 
-        # Diagnostic excitation only. It is not a public force/command API and
-        # changes neither model settings nor the continuation being compared.
-        velocity = target.current.joint_qd.numpy()
-        velocity[0] += 0.02
-        target.current.joint_qd.assign(velocity)
-        newton.eval_fk(
-            target.model,
-            target.current.joint_q,
-            target.current.joint_qd,
-            target.current,
-        )
-        target.sample = target._sample(0)
-        target.advance(min(37, config.steps))
+            # Diagnostic excitation only. It is not a public force/command API and
+            # changes neither model settings nor the continuation being compared.
+            velocity = target.current.joint_qd.numpy()
+            velocity[0] += 0.02
+            target.current.joint_qd.assign(velocity)
+            newton.eval_fk(
+                target.model,
+                target.current.joint_q,
+                target.current.joint_qd,
+                target.current,
+            )
+            target.sample = target._sample(0)
+            target.advance(min(37, config.steps))
+    progress.stage = "restore"
     target.restore(checkpoint)
-    restored = target.advance(config.steps - snapshot_step)
+    with _observing("restored", target):
+        restored = target.advance(config.steps - snapshot_step)
+    progress.stage = "provenance"
     provenance = {
         "representation": "pendulum-native-integration-v1",
         "compatibility_sha256": checkpoint._state.compatibility,
@@ -427,7 +441,9 @@ def simulate_pendulum(config: PendulumConfig) -> list[PendulumSample]:
             force, invalid native timing, compression, force in demonstrable
             slack, or departure from the selected operating envelope.
     """
-    return _PendulumScene(config).advance(config.steps)
+    scene = _PendulumScene(config)
+    with _observing("replay", scene):
+        return scene.advance(config.steps)
 
 
 class _PendulumScene:

@@ -1,4 +1,10 @@
-"""Persist trajectories and probe results as auditable success or failure records."""
+"""Persist trajectories and probe results as auditable success or failure records.
+
+All probe recorders require a new directory. Once the running manifest exists,
+ordinary exceptions trigger a best-effort failed probe.json with progress and
+any verified files. A failed probe has no results, even after both comparisons.
+The primary exception propagates with recovery failures attached as notes.
+"""
 
 import csv
 import hashlib
@@ -6,7 +12,7 @@ import json
 import os
 import platform
 import subprocess
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, fields
 from datetime import UTC, datetime
@@ -14,6 +20,8 @@ from importlib.metadata import distributions
 from pathlib import Path
 from typing import Any
 
+from brics._probe_progress import _ProbeProgress, _tracking
+from brics._trajectory import _checked_rows
 from brics.actuation_probe import (
     ActuationProbeConfig,
     ActuationProbeReport,
@@ -41,6 +49,7 @@ from brics.examples.contact import ContactConfig, ContactSample, _recorded_conta
 from brics.examples.contact import backend_description as contact_backend_description
 from brics.examples.free_fall import (
     FreeFallConfig,
+    SimulationError,
     backend_description,
     simulate_free_fall,
 )
@@ -200,7 +209,14 @@ def _record_failure(
         "error",
     )
     reduced = {key: record[key] for key in keys if key in record}
-    for key in ("parameters", "assessment", "partial_trajectory"):
+    for key in (
+        "parameters",
+        "assessment",
+        "partial_trajectory",
+        "progress",
+        "trajectories",
+        "partial_trajectories",
+    ):
         if key in record:
             with _best_effort(error, f"retain {key} in the reduced failure record"):
                 reduced[key] = _checked_metadata(record[key])
@@ -261,6 +277,118 @@ def record_free_fall(config: FreeFallConfig, output_dir: Path) -> None:
         raise
 
 
+type _Report = (
+    DeterminismProbeReport
+    | PendulumProbeReport
+    | ActuationProbeReport
+    | WindProbeReport
+    | ContactProbeReport
+    | SafetyProbeReport
+)
+
+
+def _probe_device(device: str) -> dict[str, Any]:
+    details = _checked_metadata(_device_details(device))
+    if not isinstance(details.get("alias"), str):
+        raise TypeError("Expected a probe device alias")
+    return details
+
+
+def _recover_probe(
+    record: dict[str, Any],
+    output_dir: Path,
+    device: str,
+    progress: _ProbeProgress,
+    error: Exception,
+) -> None:
+    """Keep execution evidence independent of optional metadata and file faults."""
+    record["progress"] = progress.summary()
+    if isinstance(error, (TypeError, ValueError)) and _is_invalid_measurement(error):
+        record["progress"]["invalid_measurement"] = True
+    if isinstance(error, SimulationError) and error.unsupported_excursion:
+        record["progress"]["unsupported_excursion"] = True
+    if not progress.report_returned and "reference" in progress.observations:
+        with _best_effort(error, "identify the probe device"):
+            record["environment"]["device"] = _probe_device(device)
+    if progress.prefix is not None:
+        role, history = progress.prefix
+        with _best_effort(error, f"write the {role} safety prefix"):
+            # Check the transcript independently of the rejected operation.
+            # No comparison, re-evaluation or native calls during recovery.
+            bounds = progress.observations[role]
+            step = "contact.wind.actuation.step_index"
+            for i, (sample, _) in enumerate(
+                _checked_rows(history, SafetySample, step, role), bounds["first_step"]
+            ):
+                if sample.contact.wind.actuation.step_index != i:
+                    raise ValueError("Unexpected safety prefix origin")
+            if len(history) != bounds["sample_count"]:
+                raise ValueError("Incomplete safety transcript")
+            record["partial_trajectories"] = {
+                role: _write_safety_trajectory(output_dir, f"partial-{role}", history)
+            }
+
+
+def _record_probe[R: _Report](
+    record: dict[str, Any],
+    output_dir: Path,
+    device: str,
+    run: Callable[[], R],
+    write: Callable[[Path, str, Any], dict[str, Any]] | None,
+) -> R:
+    """Publish each descriptor only once its entire writer has returned."""
+    _create_output_dir(output_dir)
+    path = output_dir / "probe.json"
+    _write_record(path, record)
+    progress = _ProbeProgress()
+    try:
+        with _tracking(progress):
+            report = run()
+        progress.report_returned = True
+        progress.stage = "copy metadata"
+        if (
+            isinstance(report, (ContactProbeReport, SafetyProbeReport))
+            and report.restoration_evidence is not None
+        ):
+            record["restoration_evidence"] = _checked_metadata(
+                asdict(report.restoration_evidence)
+            )
+        progress.stage = "device details"
+        record["environment"]["device"] = _probe_device(device)
+        if not isinstance(report, DeterminismProbeReport) and write is not None:
+            progress.stage = "copy metadata"
+            record["checkpoint"] = _checked_metadata(report.checkpoint)
+            if isinstance(report, (ContactProbeReport, SafetyProbeReport)):
+                record["construction"] = report.checkpoint["construction"]
+            for name, samples in (
+                ("reference", report.reference_samples),
+                ("replay", report.replay_samples),
+                ("restored", report.restored_samples),
+            ):
+                progress.stage = f"export {name}"
+                descriptor = write(output_dir, name, samples)
+                record.setdefault("trajectories", {})[name] = descriptor
+        progress.stage = "assemble results"
+        record["results"] = {
+            "passed": report.passed,
+            "replay": {**asdict(report.replay), "identical": report.replay.identical},
+            "restore": {
+                **asdict(report.restore),
+                "identical": report.restore.identical,
+            },
+        }
+        progress.stage = "write result"
+        record["status"] = "completed"
+        record["finished_at_utc"] = _timestamp()
+        _write_record(path, record)
+        return report
+    except Exception as error:
+        with _best_effort(error, "recover probe progress"):
+            _recover_probe(record, output_dir, device, progress, error)
+        _record_failure(record, path, error, result_key="results")
+        raise
+
+
 def record_determinism_probe(
     config: DeterminismProbeConfig, output_dir: Path
 ) -> DeterminismProbeReport:
@@ -297,27 +425,9 @@ def record_determinism_probe(
         "restore_source": "recorded sample at snapshot_step",
         "batch_invariance": "not applicable: no parallel execution in this scenario",
     }
-    _create_output_dir(output_dir)
-    record_path = output_dir / "probe.json"
-    _write_record(record_path, record)
-    try:
-        report = run_determinism_probe(config)
-        record["environment"]["device"] = _device_details(config.device)
-        record["results"] = {
-            "passed": report.passed,
-            "replay": {**asdict(report.replay), "identical": report.replay.identical},
-            "restore": {
-                **asdict(report.restore),
-                "identical": report.restore.identical,
-            },
-        }
-        record["status"] = "completed"
-        record["finished_at_utc"] = _timestamp()
-        _write_record(record_path, record)
-        return report
-    except Exception as error:
-        _record_failure(record, record_path, error, result_key="results")
-        raise
+    return _record_probe(
+        record, output_dir, config.device, lambda: run_determinism_probe(config), None
+    )
 
 
 def record_pendulum(config: PendulumConfig, output_dir: Path) -> None:
@@ -455,36 +565,13 @@ def record_pendulum_probe(
         "transitions": "geometry endpoint and available loading force-stage brackets; one-step resolution",
         "batch_invariance": "not applicable: no batched execution",
     }
-    _create_output_dir(output_dir)
-    record_path = output_dir / "probe.json"
-    _write_record(record_path, record)
-    try:
-        report = run_pendulum_probe(config)
-        record["environment"]["device"] = _device_details(config.scene.device)
-        record["checkpoint"] = report.checkpoint
-        record["trajectories"] = {
-            name: _write_pendulum_trajectory(output_dir, name, samples)
-            for name, samples in (
-                ("reference", report.reference_samples),
-                ("replay", report.replay_samples),
-                ("restored", report.restored_samples),
-            )
-        }
-        record["results"] = {
-            "passed": report.passed,
-            "replay": {**asdict(report.replay), "identical": report.replay.identical},
-            "restore": {
-                **asdict(report.restore),
-                "identical": report.restore.identical,
-            },
-        }
-        record["status"] = "completed"
-        record["finished_at_utc"] = _timestamp()
-        _write_record(record_path, record)
-        return report
-    except Exception as error:
-        _record_failure(record, record_path, error, result_key="results")
-        raise
+    return _record_probe(
+        record,
+        output_dir,
+        config.scene.device,
+        lambda: run_pendulum_probe(config),
+        _write_pendulum_trajectory,
+    )
 
 
 def record_actuation(config: ActuationConfig, output_dir: Path) -> None:
@@ -633,36 +720,13 @@ def record_actuation_probe(
         "transitions": "geometry, loading, schedule, speed saturation, effort saturation and joint-limit brackets; one-step resolution",
         "batch_invariance": "not applicable: no batched execution",
     }
-    _create_output_dir(output_dir)
-    record_path = output_dir / "probe.json"
-    _write_record(record_path, record)
-    try:
-        report = run_actuation_probe(config)
-        record["environment"]["device"] = _device_details(config.scene.device)
-        record["checkpoint"] = report.checkpoint
-        record["trajectories"] = {
-            name: _write_actuation_trajectory(output_dir, name, samples)
-            for name, samples in (
-                ("reference", report.reference_samples),
-                ("replay", report.replay_samples),
-                ("restored", report.restored_samples),
-            )
-        }
-        record["results"] = {
-            "passed": report.passed,
-            "replay": {**asdict(report.replay), "identical": report.replay.identical},
-            "restore": {
-                **asdict(report.restore),
-                "identical": report.restore.identical,
-            },
-        }
-        record["status"] = "completed"
-        record["finished_at_utc"] = _timestamp()
-        _write_record(record_path, record)
-        return report
-    except Exception as error:
-        _record_failure(record, record_path, error, result_key="results")
-        raise
+    return _record_probe(
+        record,
+        output_dir,
+        config.scene.device,
+        lambda: run_actuation_probe(config),
+        _write_actuation_trajectory,
+    )
 
 
 def record_wind(config: WindConfig, output_dir: Path) -> None:
@@ -743,36 +807,13 @@ def record_wind_probe(
         "transitions": "geometry, loading, schedule, speed saturation, effort saturation joint-limit and wind-phase brackets; one-step resolution",
         "batch_invariance": "not applicable: no batched execution",
     }
-    _create_output_dir(output_dir)
-    record_path = output_dir / "probe.json"
-    _write_record(record_path, record)
-    try:
-        report = run_wind_probe(config)
-        record["environment"]["device"] = _device_details(config.scene.actuation.device)
-        record["checkpoint"] = report.checkpoint
-        record["trajectories"] = {
-            name: _write_jointed_trajectory(output_dir, name, samples)
-            for name, samples in (
-                ("reference", report.reference_samples),
-                ("replay", report.replay_samples),
-                ("restored", report.restored_samples),
-            )
-        }
-        record["results"] = {
-            "passed": report.passed,
-            "replay": {**asdict(report.replay), "identical": report.replay.identical},
-            "restore": {
-                **asdict(report.restore),
-                "identical": report.restore.identical,
-            },
-        }
-        record["status"] = "completed"
-        record["finished_at_utc"] = _timestamp()
-        _write_record(record_path, record)
-        return report
-    except Exception as error:
-        _record_failure(record, record_path, error, result_key="results")
-        raise
+    return _record_probe(
+        record,
+        output_dir,
+        config.scene.actuation.device,
+        lambda: run_wind_probe(config),
+        _write_jointed_trajectory,
+    )
 
 
 def _write_contact_trajectory(
@@ -860,41 +901,13 @@ def record_contact_probe(
         "continuation_steps": config.scene.wind.actuation.steps - config.snapshot_step,
         "timing": "absolute endpoint and preceding force-stage clocks; captured interval counted once",
     }
-    _create_output_dir(output_dir)
-    path = output_dir / "probe.json"
-    _write_record(path, record)
-    try:
-        report = run_contact_probe(config)
-        if report.restoration_evidence is not None:
-            record["restoration_evidence"] = asdict(report.restoration_evidence)
-        record["environment"]["device"] = _device_details(
-            config.scene.wind.actuation.device
-        )
-        record["checkpoint"] = report.checkpoint
-        record["construction"] = report.checkpoint["construction"]
-        record["trajectories"] = {
-            name: _write_contact_trajectory(output_dir, name, samples)
-            for name, samples in (
-                ("reference", report.reference_samples),
-                ("replay", report.replay_samples),
-                ("restored", report.restored_samples),
-            )
-        }
-        record["results"] = {
-            "passed": report.passed,
-            "replay": {**asdict(report.replay), "identical": report.replay.identical},
-            "restore": {
-                **asdict(report.restore),
-                "identical": report.restore.identical,
-            },
-        }
-        record["status"] = "completed"
-        record["finished_at_utc"] = _timestamp()
-        _write_record(path, record)
-        return report
-    except Exception as error:
-        _record_failure(record, path, error, result_key="results")
-        raise
+    return _record_probe(
+        record,
+        output_dir,
+        config.scene.wind.actuation.device,
+        lambda: run_contact_probe(config),
+        _write_contact_trajectory,
+    )
 
 
 def _write_safety_trajectory(
@@ -1012,7 +1025,9 @@ def record_safety_probe(
         output_dir: New directory; an existing directory is never overwritten.
 
     A comparison mismatch completes with passed=False. Execution or invalid data
-    raises and records failure. Snapshot metadata is not a persistent checkpoint.
+    raises and records failure. An interrupted scene operation can retain its
+    assessed prefix under partial_trajectories, keyed by role. Snapshot metadata
+    is not a persistent checkpoint.
     """
     if not isinstance(config, SafetyProbeConfig):
         raise TypeError("config must be a SafetyProbeConfig")
@@ -1026,38 +1041,10 @@ def record_safety_probe(
         "continuation_steps": config.scene.contact.wind.actuation.steps
         - config.snapshot_step,
     }
-    _create_output_dir(output_dir)
-    path = output_dir / "probe.json"
-    _write_record(path, record)
-    try:
-        report = run_safety_probe(config)
-        if report.restoration_evidence is not None:
-            record["restoration_evidence"] = asdict(report.restoration_evidence)
-        record["environment"]["device"] = _device_details(
-            config.scene.contact.wind.actuation.device
-        )
-        record["checkpoint"] = report.checkpoint
-        record["construction"] = report.checkpoint["construction"]
-        record["trajectories"] = {
-            name: _write_safety_trajectory(output_dir, name, samples)
-            for name, samples in (
-                ("reference", report.reference_samples),
-                ("replay", report.replay_samples),
-                ("restored", report.restored_samples),
-            )
-        }
-        record["results"] = {
-            "passed": report.passed,
-            "replay": {**asdict(report.replay), "identical": report.replay.identical},
-            "restore": {
-                **asdict(report.restore),
-                "identical": report.restore.identical,
-            },
-        }
-        record["status"] = "completed"
-        record["finished_at_utc"] = _timestamp()
-        _write_record(path, record)
-        return report
-    except Exception as error:
-        _record_failure(record, path, error, result_key="results")
-        raise
+    return _record_probe(
+        record,
+        output_dir,
+        config.scene.contact.wind.actuation.device,
+        lambda: run_safety_probe(config),
+        _write_safety_trajectory,
+    )

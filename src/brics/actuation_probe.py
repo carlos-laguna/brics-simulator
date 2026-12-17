@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, fields
 from itertools import pairwise
 from typing import Any, Literal
 
+from brics._probe_progress import _progress
 from brics._trajectory import _measurement_difference, _validate_trajectories
 from brics.examples.actuation import (
     ActuationConfig,
@@ -267,9 +268,15 @@ def run_actuation_probe(config: ActuationProbeConfig) -> ActuationProbeReport:
     reference, replayed, restored, provenance = _probe_trajectories(
         config.scene, config.snapshot_step, config.destination
     )
-    replay = compare_actuation_trajectories(reference, replayed)
-    restore = compare_actuation_trajectories(
-        reference[config.snapshot_step :], restored
+    progress = _progress()
+    replay = progress.compare(
+        "replay", compare_actuation_trajectories, reference, replayed
+    )
+    restore = progress.compare(
+        "restore",
+        compare_actuation_trajectories,
+        reference[config.snapshot_step :],
+        restored,
     )
     return ActuationProbeReport(
         replay,

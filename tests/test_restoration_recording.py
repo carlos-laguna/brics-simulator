@@ -126,6 +126,14 @@ def test_failed_diagnostic_is_not_a_completed_unexercised_probe(
     record = json.loads((output / "probe.json").read_bytes())
     assert record["status"] == "failed" and record["error"]["message"] == str(primary)
     assert "results" not in record and "restoration_evidence" not in record
+    progress = record["progress"]
+    assert progress["stage"] == "destination drive"
+    assert progress["checkpoint_step"] == 1
+    assert {
+        role: rows["last_step"] for role, rows in progress["observations"].items()
+    } == {"reference": 2, "replay": 2, "destination": 1}
+    if scene == "safety":
+        assert record["partial_trajectories"]["destination"]["sample_count"] == 2
 
 
 @pytest.mark.parametrize("scene", ["contact", "safety"])

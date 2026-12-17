@@ -13,6 +13,7 @@ from itertools import islice
 from math import acos, isfinite, sin, sqrt
 from typing import Any, Literal
 
+from brics._probe_progress import _observing, _progress
 from brics._validation import _real_float
 from brics.examples.actuation import ActuationConfig, ActuationSample, VelocityCommand
 from brics.examples.free_fall import SimulationError
@@ -297,7 +298,8 @@ def simulate_contact(config: ContactConfig) -> list[ContactSample]:
             results or unsupported motion; no partial trajectory is returned.
     """
     scene = _ContactScene(config)
-    return scene.advance_contact(config.wind.actuation.steps)
+    with _observing("replay", scene):
+        return scene.advance_contact(config.wind.actuation.steps)
 
 
 def _vector(values: Any) -> _Vector:
@@ -919,34 +921,47 @@ def _probe_trajectories(
     tuple[ContactSample, ...],
 ]:
     """Scene-owned probe; divergent interventions never enter the public API."""
+    progress = _progress()
+    progress.stage = "reference construction"
     source = _ContactScene(config)
-    reference = source.advance_contact(snapshot_step)
-    snapshot = source.capture_contact()
-    remaining = config.wind.actuation.steps - snapshot_step
-    reference.extend(source.advance_contact(remaining)[1:])
+    with _observing("reference", source):
+        reference = source.advance_contact(snapshot_step)
+        progress.stage = "capture"
+        snapshot = source.capture_contact()
+        progress.checkpoint_step = source.sample.step_index
+        progress.stage = "reference advance"
+        remaining = config.wind.actuation.steps - snapshot_step
+        reference.extend(source.advance_contact(remaining)[1:])
+    progress.stage = "replay construction"
     replay = simulate_contact(config)
+    progress.stage = "destination construction"
     target = _ContactScene(config)
-    history = None
-    rows = [target.contact_sample]
-    if destination == "divergent":
-        with target._diagnostic_drive(snapshot.sample, reference, 0.05) as count:
-            rows = target.advance_contact(count)
-            history = {
-                "kind": "engine-driven contact/command/wind history",
-                "steps": count,
-                "commands": tuple(asdict(c) for c in target.config.commands),
-                "baseline_force_x_world_n": target.wind_config.baseline_force_x_world_n,
-                "gust": None,
-                "endpoint": asdict(target.contact_sample),
-                "ever_loaded": bool(target.contact_sample.events),
-            }
-    prior = tuple(rows)
-    if prior[-1] != target.contact_sample:
-        raise ValueError(
-            "Destination history does not end at the live contact boundary"
-        )
+    with _observing("destination", target):
+        history = None
+        rows = [target.contact_sample]
+        if destination == "divergent":
+            progress.stage = "destination drive"
+            with target._diagnostic_drive(snapshot.sample, reference, 0.05) as count:
+                rows = target.advance_contact(count)
+                history = {
+                    "kind": "engine-driven contact/command/wind history",
+                    "steps": count,
+                    "commands": tuple(asdict(c) for c in target.config.commands),
+                    "baseline_force_x_world_n": target.wind_config.baseline_force_x_world_n,
+                    "gust": None,
+                    "endpoint": asdict(target.contact_sample),
+                    "ever_loaded": bool(target.contact_sample.events),
+                }
+        prior = tuple(rows)
+        if prior[-1] != target.contact_sample:
+            raise ValueError(
+                "Destination history does not end at the live contact boundary"
+            )
+    progress.stage = "restore"
     target.restore_contact(snapshot)
-    restored = target.advance_contact(remaining)
+    with _observing("restored", target):
+        restored = target.advance_contact(remaining)
+    progress.stage = "provenance"
     provenance = {
         "representation": "contact-native-integration-v1",
         "event_definition": "pair-positive-load-v1",

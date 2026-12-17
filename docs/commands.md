@@ -116,5 +116,110 @@ Never infer completion from a directory or a trajectory alone. Check
 refused even when empty. An interruption or write failure may leave no
 manifest, a `running` record or a reduced failure report. An ordinary
 [safety run can retain an assessed prefix](examples/suspension-safety.md#when-recording-fails).
-A failed probe can lack trajectories, construction details and results.
 Keep the original traceback when reporting an unexpected failure.
+
+## Inspect a failed probe
+
+Start with `probe.json`. Only `status` equal to `completed` supplies a result.
+For `failed`, read `error` and `progress` together. The parameters, backend
+description and `probe.capture_step` where present describe the request.
+They can all exist before the engine loads.
+
+For example, these commands deliberately extend the safety rim reference
+beyond its usual 500 intervals. Choose new directories for each attempt.
+On the [verified installations](validation.md#failed-probe-records) each
+command exited 1 after the physical guard rejected the same endpoint.
+
+```bash
+brics determinism --scene safety \
+  --reference rim --steps 1500 \
+  --snapshot-step 500 --destination fresh \
+  --device cpu \
+  --output-dir rim-capture-500
+brics determinism --scene safety \
+  --reference rim --steps 1500 \
+  --snapshot-step 600 --destination fresh \
+  --device cpu \
+  --output-dir rim-capture-600
+```
+
+In both records, `progress.stage` is `reference advance`, `comparisons`
+is empty and `report_returned` is false. Read the last assessed step
+under `progress.observations.reference.last_step`.
+
+| Request | `checkpoint_step` | Last step |
+| --- | --- | --- |
+| 500 | 500 | 524 |
+| 600 | absent | 524 |
+
+Step 524 was at 1.048 s. The error describes the rejected
+endpoint at 1.05 s. Neither record supplies a task result for the remaining
+intervals. A normal 500-interval rim strike can complete with measured
+violations. See [safety outcomes](examples/suspension-safety.md#outcomes-and-incomplete-observations).
+
+### What returned
+
+- `stage` names the operation in progress when the primary error occurred.
+  For example, `capture` means capture had started. Only a returned
+  [suspension checkpoint](examples/suspension-checkpoints.md#capture-ownership-and-compatibility)
+  supplies `checkpoint_step`. The checkpoint itself stays in memory.
+  `restore` can fail before a usable continuation exists.
+- `observations` gives `first_step`, `last_step` and `sample_count` for each
+  observed role. Reference and independent replay start at zero. Destination
+  describes its own history before restore, including a possible private
+  drive. Restored observations start at the accepted checkpoint, counted
+  once. A single cached row shows no subsequent motion. Only
+  [matched observations](examples/suspension-contact.md#reading-restoration-evidence)
+  can establish physical divergence. Never join the drive to the suffix.
+- [Free fall](examples/free-fall.md#determinism-probe) compares replay before
+  selecting a sample. `selected_step` gives the source index used for
+  reconstruction. Each simulation counts from local zero. No trajectory
+  files or native checkpoint are produced by this probe.
+- `comparisons` lists the checks that returned, regardless of agreement.
+  A rejected input can follow completed simulation. The observation ranges
+  describe scene progress and cannot validate a later copy. Both comparisons
+  can return before measuring restoration evidence fails. `report_returned`
+  says whether the recorder received a report. Even then, `export replay`
+  or `write result` can fail. A failed record has no `results`.
+- `invalid_measurement` and `unsupported_excursion`, when true, identify
+  evaluator rejection and a physical guard respectively. Keep the traceback
+  for the precise failing call. Error text alone can be ambiguous.
+
+### Check the files
+
+`trajectories` lists finished exports by role. During a failed safety
+scene operation, `partial_trajectories` can instead contain the active
+role's assessed history, even through its final step. For the first
+example, inspect `partial_trajectories.reference`. The full JSONL includes
+events and exposure. The endpoint CSV gives a physical projection.
+At step `i > 0`, inputs and forces describe interval `i - 1` alongside the
+completed pose. See [servo timing](examples/suspension-actuation.md#timing-and-observations)
+and [wind clocks](examples/suspension-wind.md#observations-and-clocks).
+
+Resolve each listed path inside the output directory. Check SHA-256 over
+the original bytes and count the rows, excluding the CSV header. For example,
+run these checks from the parent directory and compare both digests with
+`sha256` and `endpoint_csv.sha256` in the descriptor.
+
+```bash
+(
+  cd rim-capture-500 || exit 1
+  sha256sum partial-reference.{jsonl,csv}
+  wc -l partial-reference.{jsonl,csv}
+)
+```
+
+Expect 525 JSON lines and 526 CSV lines. Check both sample counts and
+consecutive steps 0 through 524 in `contact.wind.actuation.step_index`
+and the CSV `step_index` column. Ignore temporary or unlisted files,
+including a lone JSONL if preparing its CSV failed.
+
+Schema 1 records can lack progress, especially older failures. Treat
+missing evidence as unknown, including a missing step zero. Construction
+details depend on a returned report. Device details can be unavailable
+even after a valid sample. A failed initial write prevents execution.
+After a later failure the recorder tries a full failure report and, if
+needed, one reduced report. The latter can omit provenance while retaining
+progress and verified file descriptors. Recovery errors appear as notes
+on the original exception. Interruption or persistent storage failure can
+leave only a running document or no usable manifest.

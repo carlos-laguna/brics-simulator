@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Any
 
+from brics._probe_progress import _progress
 from brics._validation import _real_float
 
 
@@ -227,9 +228,17 @@ def simulate_free_fall(
         return FreeFallSample(time_s, height_m, velocity_z_m_s)
 
     samples = [sample(0.0)]
-    for step in range(1, steps + 1):
-        solver.step(current, following, control, None, config.time_step_s)
-        # The completed state becomes the input for the next step.
-        current, following = following, current
-        samples.append(sample(step * config.time_step_s))
+    try:
+        for step in range(1, steps + 1):
+            solver.step(current, following, control, None, config.time_step_s)
+            # The completed state becomes the input for the next step.
+            current, following = following, current
+            samples.append(sample(step * config.time_step_s))
+    except Exception:
+        # The list never escapes a failed call. Only appended, finite samples
+        # count, on this simulation's own clock even after reconstruction.
+        progress = _progress()
+        if progress.simulation_role is not None:
+            progress.observed(progress.simulation_role, 0, len(samples) - 1)
+        raise
     return samples
