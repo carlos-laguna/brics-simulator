@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from math import isfinite
 from typing import Any
 
+from brics._probe_progress import _observing, _progress
 from brics._validation import _real_float
 from brics.examples.actuation import (
     ActuationCheckpoint,
@@ -340,7 +341,8 @@ def simulate_wind(config: WindConfig) -> list[WindSample]:
             returned. Unexpected backend exceptions retain their identity.
     """
     scene = _WindScene(config)
-    return scene.advance_wind(config.actuation.steps)
+    with _observing("replay", scene):
+        return scene.advance_wind(config.actuation.steps)
 
 
 class _WindScene(_ActuationScene):
@@ -483,48 +485,63 @@ def _probe_trajectories(
     from brics.examples.actuation import VelocityCommand
     from brics.examples.pendulum import _ENGINE_VERSIONS
 
+    progress = _progress()
+    progress.stage = "reference construction"
     source = _WindScene(config)
-    reference = source.advance_wind(snapshot_step)
-    snapshot = source.capture_wind()
-    remaining = config.actuation.steps - snapshot_step
-    reference.extend(source.advance_wind(remaining)[1:])
+    with _observing("reference", source):
+        reference = source.advance_wind(snapshot_step)
+        progress.stage = "capture"
+        snapshot = source.capture_wind()
+        progress.checkpoint_step = source.sample.step_index
+        progress.stage = "reference advance"
+        remaining = config.actuation.steps - snapshot_step
+        reference.extend(source.advance_wind(remaining)[1:])
+    progress.stage = "replay construction"
     replay = simulate_wind(config)
+    progress.stage = "destination construction"
     target = _WindScene(config)
-    history: dict[str, Any] | None = None
-    if destination == "divergent":
-        count = min(100, config.actuation.steps)
-        native = snapshot.sample.native_wind_force_world_n
-        force = -0.2 if native and native[0] > 0 else 0.2
-        # Entirely zero-wind episodes retain PR 4's wider initial-angle range.
-        # Their private history must also remain a valid zero-wind configuration.
-        if abs(config.actuation.initial_angle_rad) > 0.01:
-            force = 0.0
-        first = (
-            config.actuation.commands[0].velocity_z_world_m_s
-            if config.actuation.commands
-            and config.actuation.commands[0].step_index == 0
-            else 0
-        )
-        speed = -0.05 if first > 0 else 0.05
-        commands: tuple[VelocityCommand, ...] = (VelocityCommand(0, speed),)
-        if count > 50:
-            commands += (VelocityCommand(50, -speed),)
-        # Private verification history only. Restore still requires exact original
-        # immutable configuration and compiled model, with no alternate-future API.
-        target.wind_config = replace(config, baseline_force_x_world_n=force, gust=None)
-        target.config = replace(config.actuation, commands=commands)
-        target.advance_wind(count)
-        history = {
-            "kind": "command-only" if force == 0 else "force-and-command",
-            "steps": count,
-            "baseline_force_x_world_n": force,
-            "gust": None,
-            "commands": [asdict(c) for c in commands],
-            "endpoint": asdict(target.wind_sample),
-        }
-        target.wind_config, target.config = config, config.actuation
+    with _observing("destination", target):
+        history: dict[str, Any] | None = None
+        if destination == "divergent":
+            progress.stage = "destination drive"
+            count = min(100, config.actuation.steps)
+            native = snapshot.sample.native_wind_force_world_n
+            force = -0.2 if native and native[0] > 0 else 0.2
+            # Entirely zero-wind episodes retain PR 4's wider initial-angle range.
+            # Their private history must also remain a valid zero-wind configuration.
+            if abs(config.actuation.initial_angle_rad) > 0.01:
+                force = 0.0
+            first = (
+                config.actuation.commands[0].velocity_z_world_m_s
+                if config.actuation.commands
+                and config.actuation.commands[0].step_index == 0
+                else 0
+            )
+            speed = -0.05 if first > 0 else 0.05
+            commands: tuple[VelocityCommand, ...] = (VelocityCommand(0, speed),)
+            if count > 50:
+                commands += (VelocityCommand(50, -speed),)
+            # Private verification history only. Restore still requires exact original
+            # immutable configuration and compiled model, with no alternate-future API.
+            target.wind_config = replace(
+                config, baseline_force_x_world_n=force, gust=None
+            )
+            target.config = replace(config.actuation, commands=commands)
+            target.advance_wind(count)
+            history = {
+                "kind": "command-only" if force == 0 else "force-and-command",
+                "steps": count,
+                "baseline_force_x_world_n": force,
+                "gust": None,
+                "commands": [asdict(c) for c in commands],
+                "endpoint": asdict(target.wind_sample),
+            }
+            target.wind_config, target.config = config, config.actuation
+    progress.stage = "restore"
     target.restore_wind(snapshot)
-    restored = target.advance_wind(remaining)
+    with _observing("restored", target):
+        restored = target.advance_wind(remaining)
+    progress.stage = "provenance"
     provenance = {
         "representation": "wind-native-integration-v1",
         "compatibility_sha256": snapshot._servo._state.compatibility,

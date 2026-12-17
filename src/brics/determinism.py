@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, replace
 from math import isfinite
 
 from brics._comparison import _absolute_difference
+from brics._probe_progress import _progress
 from brics._validation import _real_float
 from brics.examples.free_fall import FreeFallConfig, FreeFallSample, simulate_free_fall
 
@@ -180,19 +181,32 @@ def run_determinism_probe(config: DeterminismProbeConfig) -> DeterminismProbeRep
     scenario = FreeFallConfig(
         time_step_s=config.time_step_s, steps=config.steps, device=config.device
     )
-    reference = simulate_free_fall(**asdict(scenario))
-    repeated = simulate_free_fall(**asdict(scenario))
-    replay = compare_trajectories(reference, repeated)
+    progress = _progress()
 
+    def simulate(role: str, inputs: FreeFallConfig) -> list[FreeFallSample]:
+        progress.stage = f"{role} simulation"
+        rows = simulate_free_fall(**asdict(inputs))
+        progress.observed(role, 0, len(rows) - 1)
+        return rows
+
+    reference = simulate("reference", scenario)
+    repeated = simulate("replay", scenario)
+    replay = progress.compare("replay", compare_trajectories, reference, repeated)
+
+    progress.stage = "select sample"
     snapshot = reference[config.snapshot_step]
+    progress.selected_step = config.snapshot_step
+    progress.stage = "reconstruction"
     continuation = replace(
         scenario,
         initial_height_m=snapshot.height_m,
         initial_velocity_z_m_s=snapshot.velocity_z_m_s,
         steps=config.steps - config.snapshot_step,
     )
-    restored = simulate_free_fall(**asdict(continuation))
-    restore = compare_trajectories(reference[config.snapshot_step :], restored)
+    restored = simulate("restored", continuation)
+    restore = progress.compare(
+        "restore", compare_trajectories, reference[config.snapshot_step :], restored
+    )
 
     return DeterminismProbeReport(
         replay=replay,

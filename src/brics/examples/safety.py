@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from brics._placement_geometry import BoxGeometry
 from brics._placement_safety import PlacementGeometry, evaluate_boundary
+from brics._probe_progress import _observing, _progress
 from brics.examples.actuation import ActuationSample, VelocityCommand
 from brics.examples.contact import (
     ContactCheckpoint,
@@ -287,7 +288,8 @@ def simulate_safety(config: SafetyConfig) -> list[SafetySample]:
         Exception: Original native/measurement errors, without replacing their cause.
     """
     scene = _SafetyScene(config)
-    return scene.advance_safety(config.contact.wind.actuation.steps)
+    with _observing("replay", scene, scene.history):
+        return scene.advance_safety(config.contact.wind.actuation.steps)
 
 
 @dataclass(frozen=True, slots=True)
@@ -412,38 +414,53 @@ def _probe_trajectories(
     tuple[SafetySample, ...],
 ]:
     """Scene-owned verification; history interventions are private to this probe."""
+    progress = _progress()
+    progress.stage = "reference construction"
     source = _SafetyScene(config)
-    reference = source.advance_safety(snapshot_step)
-    snapshot = source.capture_safety()
-    servo = config.contact.wind.actuation
-    remaining = servo.steps - snapshot_step
-    reference.extend(source.advance_safety(remaining)[1:])
+    with _observing("reference", source, source.history):
+        reference = source.advance_safety(snapshot_step)
+        progress.stage = "capture"
+        snapshot = source.capture_safety()
+        progress.checkpoint_step = source.sample.step_index
+        progress.stage = "reference advance"
+        servo = config.contact.wind.actuation
+        remaining = servo.steps - snapshot_step
+        reference.extend(source.advance_safety(remaining)[1:])
+    progress.stage = "replay construction"
     replay = simulate_safety(config)
+    progress.stage = "destination construction"
     target = _SafetyScene(config)
-    history = None
-    rows = [target.safety_sample]
-    if destination == "divergent":
-        with target._diagnostic_drive(
-            snapshot.sample.contact, (row.contact for row in reference), 0.2
-        ) as count:
-            rows = target.advance_safety(count)
-            history = {
-                "kind": "engine-driven contact/safety/command/wind history",
-                "steps": count,
-                "commands": tuple(asdict(c) for c in target.config.commands),
-                "baseline_force_x_world_n": target.wind_config.baseline_force_x_world_n,
-                "gust": None,
-                "endpoint": asdict(target.safety_sample),
-                "ever_loaded": bool(target.contact_sample.events),
-                "ever_violated": any(
-                    a.violated for a in target.safety_sample.assessments
-                ),
-            }
-    prior = tuple(rows)
-    if prior[-1] != target.safety_sample:
-        raise ValueError("Destination history does not end at the live safety boundary")
+    with _observing("destination", target, target.history):
+        history = None
+        rows = [target.safety_sample]
+        if destination == "divergent":
+            progress.stage = "destination drive"
+            with target._diagnostic_drive(
+                snapshot.sample.contact, (row.contact for row in reference), 0.2
+            ) as count:
+                rows = target.advance_safety(count)
+                history = {
+                    "kind": "engine-driven contact/safety/command/wind history",
+                    "steps": count,
+                    "commands": tuple(asdict(c) for c in target.config.commands),
+                    "baseline_force_x_world_n": target.wind_config.baseline_force_x_world_n,
+                    "gust": None,
+                    "endpoint": asdict(target.safety_sample),
+                    "ever_loaded": bool(target.contact_sample.events),
+                    "ever_violated": any(
+                        a.violated for a in target.safety_sample.assessments
+                    ),
+                }
+        prior = tuple(rows)
+        if prior[-1] != target.safety_sample:
+            raise ValueError(
+                "Destination history does not end at the live safety boundary"
+            )
+    progress.stage = "restore"
     target.restore_safety(snapshot)
-    restored = target.advance_safety(remaining)
+    with _observing("restored", target, target.history):
+        restored = target.advance_safety(remaining)
+    progress.stage = "provenance"
     provenance = {
         "representation": "placement-safety-checkpoint-v1",
         "metric_version": METRIC_VERSION,

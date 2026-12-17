@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from brics._probe_progress import _progress
 from brics._trajectory import _compare_nested
 from brics.actuation_probe import _transitions
 from brics.examples.contact import (
@@ -152,8 +153,24 @@ def run_contact_probe(config: ContactProbeConfig) -> ContactProbeReport:
     reference, replayed, restored, provenance, prior = _probe_trajectories(
         config.scene, config.snapshot_step, config.destination
     )
-    replay = compare_contact_trajectories(reference, replayed)
-    restore = compare_contact_trajectories(reference[config.snapshot_step :], restored)
+    progress = _progress()
+    replay = progress.compare(
+        "replay", compare_contact_trajectories, reference, replayed
+    )
+    restore = progress.compare(
+        "restore",
+        compare_contact_trajectories,
+        reference[config.snapshot_step :],
+        restored,
+    )
+    progress.stage = "restoration evidence"
+    evidence = _measure_restoration(
+        reference,
+        reference[config.snapshot_step],
+        prior,
+        driven=config.destination == "divergent",
+    )
+    progress.stage = "assemble report"
     return ContactProbeReport(
         replay,
         restore,
@@ -162,10 +179,5 @@ def run_contact_probe(config: ContactProbeConfig) -> ContactProbeReport:
         tuple(replayed),
         tuple(restored),
         provenance,
-        _measure_restoration(
-            reference,
-            reference[config.snapshot_step],
-            prior,
-            driven=config.destination == "divergent",
-        ),
+        evidence,
     )

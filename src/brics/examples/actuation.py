@@ -13,6 +13,7 @@ from importlib.metadata import version
 from math import atan2, cos, hypot, isfinite, sin, sqrt
 from typing import Any
 
+from brics._probe_progress import _observing, _progress
 from brics._validation import _real_float
 from brics.examples.free_fall import SimulationError
 from brics.examples.pendulum import _ENGINE_VERSIONS, _validate_steps
@@ -414,7 +415,8 @@ def simulate_actuation(config: ActuationConfig) -> list[ActuationSample]:
             returned. Unexpected backend exceptions retain their traceback.
     """
     scene = _ActuationScene(config)
-    return scene.advance(config.steps)
+    with _observing("replay", scene):
+        return scene.advance(config.steps)
 
 
 class _ActuationScene:
@@ -915,31 +917,44 @@ def _probe_trajectories(
     list[ActuationSample], list[ActuationSample], list[ActuationSample], dict[str, Any]
 ]:
     """Scene-owned probe with a test-only, real command-driven divergent history."""
+    progress = _progress()
+    progress.stage = "reference construction"
     source = _ActuationScene(config)
-    reference = source.advance(snapshot_step)
-    checkpoint = source.capture()
-    reference.extend(source.advance(config.steps - snapshot_step)[1:])
+    with _observing("reference", source):
+        reference = source.advance(snapshot_step)
+        progress.stage = "capture"
+        checkpoint = source.capture()
+        progress.checkpoint_step = source.sample.step_index
+        progress.stage = "reference advance"
+        reference.extend(source.advance(config.steps - snapshot_step)[1:])
+    progress.stage = "replay construction"
     replay = simulate_actuation(config)
+    progress.stage = "destination construction"
     target = _ActuationScene(config)
-    history_steps = min(100, config.steps)
-    first_request = (
-        config.commands[0].velocity_z_world_m_s
-        if config.commands and config.commands[0].step_index == 0
-        else 0.0
-    )
-    divergent_speed = -0.05 if first_request > 0 else 0.05
-    history_commands: tuple[VelocityCommand, ...] = (
-        VelocityCommand(0, divergent_speed),
-    )
-    if history_steps > 50:
-        history_commands += (VelocityCommand(50, -divergent_speed),)
-    if destination == "divergent":
-        # Private diagnostic only: the public checkpoint configuration is fixed.
-        target.config = replace(config, commands=history_commands)
-        target.advance(history_steps)
-        target.config = config
+    with _observing("destination", target):
+        history_steps = min(100, config.steps)
+        first_request = (
+            config.commands[0].velocity_z_world_m_s
+            if config.commands and config.commands[0].step_index == 0
+            else 0.0
+        )
+        divergent_speed = -0.05 if first_request > 0 else 0.05
+        history_commands: tuple[VelocityCommand, ...] = (
+            VelocityCommand(0, divergent_speed),
+        )
+        if history_steps > 50:
+            history_commands += (VelocityCommand(50, -divergent_speed),)
+        if destination == "divergent":
+            progress.stage = "destination drive"
+            # Private diagnostic only: the public checkpoint configuration is fixed.
+            target.config = replace(config, commands=history_commands)
+            target.advance(history_steps)
+            target.config = config
+    progress.stage = "restore"
     target.restore(checkpoint)
-    restored = target.advance(config.steps - snapshot_step)
+    with _observing("restored", target):
+        restored = target.advance(config.steps - snapshot_step)
+    progress.stage = "provenance"
     provenance = {
         "representation": "actuation-native-integration-v1",
         "compatibility_sha256": checkpoint._state.compatibility,

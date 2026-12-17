@@ -7,6 +7,7 @@ from math import isfinite
 from typing import Any, Literal
 
 from brics._comparison import _absolute_difference
+from brics._probe_progress import _progress
 from brics.examples.pendulum import PendulumConfig, PendulumSample, _probe_trajectories
 
 
@@ -254,8 +255,16 @@ def run_pendulum_probe(config: PendulumProbeConfig) -> PendulumProbeReport:
     reference, replayed, restored, provenance = _probe_trajectories(
         config.scene, config.snapshot_step, config.destination
     )
-    replay = compare_pendulum_trajectories(reference, replayed)
-    restore = compare_pendulum_trajectories(reference[config.snapshot_step :], restored)
+    progress = _progress()
+    replay = progress.compare(
+        "replay", compare_pendulum_trajectories, reference, replayed
+    )
+    restore = progress.compare(
+        "restore",
+        compare_pendulum_trajectories,
+        reference[config.snapshot_step :],
+        restored,
+    )
     return PendulumProbeReport(
         replay,
         restore,
