@@ -388,6 +388,47 @@ actuation trajectory produced failed recordings without results. These
 were deliberate edits. The unmodified runs establish agreement only for
 the tested inputs within each device and environment.
 
+### Failed probe records
+
+The [inspection example](commands.md#inspect-a-failed-probe) uses
+`brics determinism --scene safety --reference rim --steps 1500` with a fresh
+destination and captures requested at 500 and 600. The ordinary control was
+`brics safety --reference rim --steps 1500`. Each command used a separate
+output directory. The wheels from `eee63a2` and `67304b3` ran on Linux
+x86-64 with Python 3.12.15, Newton 1.6.1, Warp 1.17.0 and MuJoCo and
+MuJoCo Warp 3.12.0. The devices were CPU and `cuda:0` (GeForce RTX 5070 Ti).
+
+At 2 ms, the contact guard rejected endpoint 525. Rotation exceeded 0.5 rad
+on each device. The ordinary run retained assessed steps 0 through 524.
+The earlier probes recorded the request and error. The revised probes
+retained the same JSONL and endpoint CSV bytes as the ordinary prefix on
+the corresponding device. Separate observations of the calls confirmed
+that capture returned at 500 and was never reached at 600. The normal
+500-interval rim run completed with a rim strike.
+
+Separate deliberate failures exercised the distinction between execution
+and recording. For a four-interval seat probe at capture 1, interrupting
+command selection at index 1 left two assessed reference rows. Interrupting
+the same selection after driving a destination to step 4 and restoring
+left one restored row at 1. Continuing one interval first gave rows 1 and 2.
+The earlier drive remained separate. Rejecting a copied measurement before
+assessment omitted that boundary. A failure after assessment retained it.
+
+On both devices the five suspension probes distinguished errors in the
+reference, replay, drive, restore and continuation. In separate actuation
+tests, changing one copied effort by 0.001 N gave a completed difference.
+NaN, a non-Boolean flag or a repeated step caused comparison failure.
+These edits establish reporting behaviour only. Free fall tracks the
+shorter simulation from local step zero and compares height and velocity
+against the original tolerance.
+
+In a safety probe, failing the second export left the first pair verifiable.
+Failing only the final manifest replacement left both comparisons recorded
+as returned and all three descriptors available without a published result.
+An additional failure replacing the full failure report still allowed a
+reduced report. Blocking both attempts left the running record. No test
+establishes guaranteed recovery or cross-device equality.
+
 ### Zone motion bounds
 
 At `91efd06`, the recorded `backend.safety.sweep` described the native step

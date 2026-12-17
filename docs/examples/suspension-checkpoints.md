@@ -212,6 +212,10 @@ execution; original exceptions remain available. Invalid CLI configuration exits
 before output; help and passed probes exit 0. Existing directories are never reused.
 Interrupted running records are not results. Optional engine imports stay at runtime.
 
+For a [failed probe](../commands.md#inspect-a-failed-probe), distinguish
+the requested capture from a returned checkpoint. Check the role and
+step range before interpreting any advertised file.
+
 ## PR 3 verification record
 
 Evidence is retained untracked under `outputs/suspension-checkpoints/`, separately

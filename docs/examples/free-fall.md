@@ -147,6 +147,8 @@ invalid arguments, as for `free-fall`.
 
 See [reference commands](../commands.md) for the scene options, capture limits
 and how to distinguish a completed difference from an execution failure.
+A [failed probe](../commands.md#inspect-a-failed-probe) can report progress
+on each local clock, including the last finite sample before overflow.
 
 The explicit selector `--scene free-fall` is equivalent to the original command.
 `--scene pendulum` selects the separate [suspension checkpoint probe](suspension-checkpoints.md),

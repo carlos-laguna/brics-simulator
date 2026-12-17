@@ -516,6 +516,8 @@ capture/remaining-budget details and actual destination history. Configuration,
 parameter provenance, native construction, device/runtime and original profiles
 are recorded. Existing output directories are refused. Running/completed/failed
 records, original exceptions and CLI exit codes retain their existing meanings.
+For a [failed probe](../commands.md#inspect-a-failed-probe), verify each
+advertised JSONL and CSV pair before using the observations.
 Ordinary imports, validation and help require no optional engine.
 
 `compare_contact_trajectories` takes two equally long, non-empty sequences of

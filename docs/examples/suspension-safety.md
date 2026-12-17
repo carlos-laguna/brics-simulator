@@ -659,8 +659,11 @@ Invalid CLI arguments exit 2 before output. Expected simulation, measurement
 and I/O errors exit 1 with diagnostics on standard error, including recovery
 notes. Unexpected backend faults propagate with a traceback. Completed runs
 exit 0 even with violations. A completed probe mismatch exits 1 with
-`results.passed=false`. The prefix recovery described here applies to ordinary
-S0 runs. A failed probe need not have a source or destination trajectory.
+`results.passed=false`. The assessment and `partial_trajectory` described here apply
+to ordinary S0 runs. A [failed probe](../commands.md#inspect-a-failed-probe)
+can retain one assessed transcript under `partial_trajectories` with its
+own role and absolute steps. Restore replaces the destination transcript
+with the cached boundary, including its inherited evaluator history.
 
 Schema version 1 and healthy file formats are unchanged. Older failed summaries
 can incorrectly describe completed execution as interrupted after an export
