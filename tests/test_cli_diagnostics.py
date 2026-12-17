@@ -2,7 +2,7 @@
 
 import re
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, PropertyMock
 
 import pytest
 
@@ -197,3 +197,68 @@ def test_incomplete_gust_names_all_required_flags(
     ):
         assert flag in error
     assert not output.exists()
+
+
+@pytest.mark.parametrize("scene", _SCENES)
+@pytest.mark.parametrize("probe", [False, True], ids=["run", "probe"])
+@pytest.mark.parametrize(
+    "kind", [ValueError, TypeError, KeyError, cli.SimulationError, OSError]
+)
+def test_recorder_failure_preserves_unexpected_errors_and_reports_expected_ones(
+    scene: str,
+    probe: bool,
+    kind: type[Exception],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    name = "determinism" if probe and scene == "free-fall" else scene.replace("-", "_")
+    command = ["determinism", "--scene", scene] if probe else [scene]
+    args = [*command, "--output-dir", str(tmp_path)]
+    cause = RuntimeError("original cause")
+    error = kind("failure during execution")
+    error.add_note("failure record unavailable")
+
+    def fail(config: object, output: Path) -> None:
+        try:
+            raise cause
+        except RuntimeError:
+            raise error from cause
+
+    record = Mock(side_effect=fail)
+    monkeypatch.setattr(cli, f"record_{name}{'_probe' if probe else ''}", record)
+    if isinstance(error, (cli.SimulationError, OSError)):
+        assert cli.main(args) == 1
+        captured = capsys.readouterr()
+        assert "failure during execution" in captured.err
+        assert "failure record unavailable" in captured.err
+    else:
+        with pytest.raises(kind) as caught:
+            cli.main(args)
+        assert caught.value is error
+        assert caught.traceback[-1].name == "fail"
+        assert error.__cause__ is error.__context__ is cause
+        assert error.__notes__ == ["failure record unavailable"]
+        captured = capsys.readouterr()
+        assert not captured.err
+    assert not captured.out
+    record.assert_called_once()
+
+
+@pytest.mark.parametrize("scene", ["actuation", "wind", "contact", "safety"])
+def test_error_reading_a_completed_report_is_not_a_recording_failure(
+    scene: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    error = OSError("unexpected report access")
+    report = Mock()
+    report.restoration_evidence = None
+    type(report).passed = PropertyMock(side_effect=error)
+    monkeypatch.setattr(cli, f"record_{scene}_probe", Mock(return_value=report))
+    with pytest.raises(OSError) as caught:
+        cli.main(["determinism", "--scene", scene, "--output-dir", str(tmp_path)])
+    assert caught.value is error
+    captured = capsys.readouterr()
+    assert not captured.err and "Saved" not in captured.out

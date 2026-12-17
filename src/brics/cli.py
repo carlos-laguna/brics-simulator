@@ -53,17 +53,18 @@ _LOAD_INPUTS = (
 def main(argv: list[str] | None = None) -> int:
     """Run a BRICS command and report its outcome.
 
-    Unexpected backend exceptions retain their traceback. Merely requesting help
-    never loads Newton.
+    Help and invalid arguments stop before recording or loading Newton.
+    Unexpected execution and comparison errors retain their traceback.
 
     Args:
         argv: Command-line tokens, excluding the executable name. If None,
             argparse reads sys.argv[1:].
 
     Returns:
-        Zero after a completed run or a passed probe, or one after an expected
-        runtime or output error, or a failed determinism probe, has been
-        reported on stderr.
+        Zero after a completed run or a passed probe. A completed difference
+        returns one and identifies probe.json on stderr. Expected simulation,
+        measurement and output failures return one with diagnostics on stderr,
+        including any recovery notes. Recording may be incomplete.
 
     Raises:
         SystemExit: With code zero for help or two for invalid arguments.
@@ -310,6 +311,14 @@ def main(argv: list[str] | None = None) -> int:
     return _run_free_fall(free_fall, args)
 
 
+def _report_failure(error: Exception) -> int:
+    """Show an expected recording error and any secondary recovery failures."""
+    print(f"brics: error: {error}", file=sys.stderr)
+    for note in getattr(error, "__notes__", ()):
+        print(note, file=sys.stderr)
+    return 1
+
+
 def _run_free_fall(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     try:
         config = FreeFallConfig(
@@ -326,8 +335,7 @@ def _run_free_fall(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
     try:
         record_free_fall(config, args.output_dir)
     except (SimulationError, OSError) as error:
-        print(f"brics: error: {error}", file=sys.stderr)
-        return 1
+        return _report_failure(error)
     print(f"Saved trajectory and run record to {args.output_dir}")
     return 0
 
@@ -401,8 +409,7 @@ def _run_determinism(parser: argparse.ArgumentParser, args: argparse.Namespace) 
     try:
         report = record_determinism_probe(config, args.output_dir)
     except (SimulationError, OSError) as error:
-        print(f"brics: error: {error}", file=sys.stderr)
-        return 1
+        return _report_failure(error)
     if not report.passed:
         print(
             "brics: determinism probe failed: worst-case differences exceed "
@@ -442,9 +449,8 @@ def _run_pendulum_probe(
         parser.error(str(error))
     try:
         report = record_pendulum_probe(config, args.output_dir)
-    except (SimulationError, OSError, ValueError) as error:
-        print(f"brics: error: {error}", file=sys.stderr)
-        return 1
+    except (SimulationError, OSError) as error:
+        return _report_failure(error)
     if not report.passed:
         print(
             f"brics: determinism probe failed. See {args.output_dir / 'probe.json'}.",
@@ -473,8 +479,7 @@ def _run_pendulum(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     try:
         record_pendulum(config, args.output_dir)
     except (SimulationError, OSError) as error:
-        print(f"brics: error: {error}", file=sys.stderr)
-        return 1
+        return _report_failure(error)
     print(f"Saved trajectory and run record to {args.output_dir}")
     return 0
 
@@ -494,16 +499,15 @@ def _run_actuation(
     try:
         if probe:
             report = record_actuation_probe(config, args.output_dir)
-            if not report.passed:
-                print(
-                    f"brics: actuation probe differed. See {args.output_dir / 'probe.json'}.",
-                    file=sys.stderr,
-                )
-                return 1
         else:
             record_actuation(scene, args.output_dir)
-    except (SimulationError, OSError, ValueError) as error:
-        print(f"brics: error: {error}", file=sys.stderr)
+    except (SimulationError, OSError) as error:
+        return _report_failure(error)
+    if probe and not report.passed:
+        print(
+            f"brics: actuation probe differed. See {args.output_dir / 'probe.json'}.",
+            file=sys.stderr,
+        )
         return 1
     print(f"Saved actuation {'probe' if probe else 'run'} record to {args.output_dir}")
     return 0
@@ -578,16 +582,15 @@ def _run_wind(
     try:
         if probe:
             report = record_wind_probe(config, args.output_dir)
-            if not report.passed:
-                print(
-                    f"brics: wind probe differed. See {args.output_dir / 'probe.json'}.",
-                    file=sys.stderr,
-                )
-                return 1
         else:
             record_wind(scene, args.output_dir)
-    except (SimulationError, OSError, ValueError) as error:
-        print(f"brics: error: {error}", file=sys.stderr)
+    except (SimulationError, OSError) as error:
+        return _report_failure(error)
+    if probe and not report.passed:
+        print(
+            f"brics: wind probe differed. See {args.output_dir / 'probe.json'}.",
+            file=sys.stderr,
+        )
         return 1
     print(f"Saved wind {'probe' if probe else 'run'} record to {args.output_dir}")
     return 0
@@ -637,18 +640,18 @@ def _run_contact(
     try:
         if probe:
             report = record_contact_probe(config, args.output_dir)
-            _print_placement_comparisons(report)
-            if not report.passed:
-                print(
-                    f"brics: contact probe differed. See {args.output_dir / 'probe.json'}.",
-                    file=sys.stderr,
-                )
-                return 1
         else:
             record_contact(scene, args.output_dir)
-    except (SimulationError, OSError, ValueError) as error:
-        print(f"brics: error: {error}", file=sys.stderr)
-        return 1
+    except (SimulationError, OSError) as error:
+        return _report_failure(error)
+    if probe:
+        _print_placement_comparisons(report)
+        if not report.passed:
+            print(
+                f"brics: contact probe differed. See {args.output_dir / 'probe.json'}.",
+                file=sys.stderr,
+            )
+            return 1
     print(f"Saved contact {'probe' if probe else 'run'} record to {args.output_dir}")
     return 0
 
@@ -676,13 +679,6 @@ def _run_safety(
     try:
         if probe:
             report = record_safety_probe(config, args.output_dir)
-            _print_placement_comparisons(report)
-            if not report.passed:
-                print(
-                    f"brics: safety probe differed. See {args.output_dir / 'probe.json'}.",
-                    file=sys.stderr,
-                )
-                return 1
         else:
             record_safety(scene, args.output_dir)
     except (SimulationError, OSError, ValueError, TypeError) as error:
@@ -690,9 +686,14 @@ def _run_safety(
             error
         ):
             raise
-        print(f"brics: error: {error}", file=sys.stderr)
-        for note in getattr(error, "__notes__", ()):
-            print(note, file=sys.stderr)
-        return 1
+        return _report_failure(error)
+    if probe:
+        _print_placement_comparisons(report)
+        if not report.passed:
+            print(
+                f"brics: safety probe differed. See {args.output_dir / 'probe.json'}.",
+                file=sys.stderr,
+            )
+            return 1
     print(f"Saved safety {'probe' if probe else 'run'} record to {args.output_dir}")
     return 0
