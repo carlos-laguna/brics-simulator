@@ -184,6 +184,7 @@ def run_determinism_probe(config: DeterminismProbeConfig) -> DeterminismProbeRep
     progress = _progress()
 
     def simulate(role: str, inputs: FreeFallConfig) -> list[FreeFallSample]:
+        progress.simulation_role = role
         progress.stage = f"{role} simulation"
         rows = simulate_free_fall(**asdict(inputs))
         progress.observed(role, 0, len(rows) - 1)

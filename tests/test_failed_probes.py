@@ -344,3 +344,326 @@ def test_free_fall_replay_precedes_selection_and_local_restart(
         assert progress["comparisons"] == ["replay"]
     else:
         assert "selected_step" not in progress and progress["comparisons"] == []
+
+
+@pytest.mark.parametrize("failure", ["before", "after", "cached", "terminal", "zero"])
+def test_prefix_contains_only_retained_assessments(
+    seat: SafetyProbeConfig,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    from dataclasses import asdict
+
+    config = seat.scene
+    if failure == "zero":
+        config = safety.safety_reference(steps=0, device="cpu")
+        seat = SafetyProbeConfig(config, 0)
+    direct = safety.simulate_safety(config)
+    cls = safety._SafetyScene
+    advance = cls.advance
+    role = "restored" if failure == "cached" else "reference"
+    first, last = {
+        "before": (0, 1),
+        "after": (0, 2),
+        "cached": (1, 1),
+        "terminal": (0, 4),
+        "zero": (0, 0),
+    }[failure]
+
+    def stop(*args: Any) -> None:
+        raise RuntimeError("stop")
+
+    def step(scene: Any, steps: int) -> None:
+        if failure == "before" and scene.sample.step_index == 1:
+            stop()
+        advance(scene, steps)
+        if failure in ("terminal", "after") and scene.sample.step_index == last:
+            stop()
+
+    restore = cls.restore_safety
+
+    def accept(scene: Any, snapshot: Any) -> None:
+        restore(scene, snapshot)
+        scene.advance = stop
+
+    monkeypatch.setattr(cls, "advance", step)
+    monkeypatch.setattr(cls, "restore_safety", accept)
+    if failure == "zero":
+        monkeypatch.setattr(cls, "capture_safety", stop)
+    output = tmp_path / failure
+    with pytest.raises(RuntimeError, match="stop"):
+        recording.record_safety_probe(seat, output)
+    record = manifest(output)
+    assert "assessment" not in record and "trajectories" not in record
+    assert record["environment"]["device"] == {"alias": "cpu"}
+    assert record["progress"]["observations"][role]["last_step"] == last
+    assert list(record["partial_trajectories"]) == [role]
+    pair = record["partial_trajectories"][role]
+    for desc, key in ((pair, "path"), (pair["endpoint_csv"], "file")):
+        assert desc["sample_count"] == last - first + 1
+        assert (
+            hashlib.sha256((output / desc[key]).read_bytes()).hexdigest()
+            == desc["sha256"]
+        )
+    rows = [
+        json.loads(line) for line in (output / pair["path"]).read_bytes().splitlines()
+    ]
+    assert rows == json.loads(json.dumps([asdict(x) for x in direct[first : last + 1]]))
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_primary_exception_survives_compounded_recovery_failures(
+    seat: SafetyProbeConfig,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    blocked: bool,
+) -> None:
+    import traceback
+
+    primary = ValueError("original")
+    primary.add_note("existing")
+    cause = RuntimeError("cause")
+    context = KeyError("context")
+    attempts = []
+
+    def interrupt(*args: Any) -> None:
+        try:
+            raise context
+        except KeyError:
+            raise primary from cause
+
+    def export(*args: Any) -> None:
+        raise OSError("prefix unavailable")
+
+    publish = Path.replace
+
+    def replace(path: Path, target: Path) -> Path:
+        status = json.loads(path.read_bytes())["status"]
+        attempts.append(status)
+        if status == "failed" and (blocked or len(attempts) == 2):
+            raise OSError("no storage")
+        return publish(path, target)
+
+    monkeypatch.setattr(safety._SafetyScene, "capture_safety", interrupt)
+    monkeypatch.setattr(recording, "_device_details", lambda _: {"alias": object()})
+    monkeypatch.setattr(recording, "_write_safety_trajectory", export)
+    monkeypatch.setattr(Path, "replace", replace)
+    output = tmp_path / "failed"
+    with pytest.raises(ValueError) as caught:
+        recording.record_safety_probe(seat, output)
+    assert (
+        caught.value is primary
+        and primary.__cause__ is cause
+        and primary.__context__ is context
+    )
+    assert traceback.extract_tb(primary.__traceback__)[-1].name == "interrupt"
+    assert attempts == ["running", "failed", "failed"]
+    assert primary.__notes__[0] == "existing"
+    assert "device" in primary.__notes__[1]
+    assert "prefix unavailable" in primary.__notes__[2]
+    assert "full failure" in primary.__notes__[3]
+    if blocked:
+        assert "reduced failure" in primary.__notes__[4]
+        assert json.loads((output / "probe.json").read_bytes())["status"] == "running"
+        record = json.loads((output / "probe.json.tmp").read_bytes())
+    else:
+        record = manifest(output)
+    assert record["error"] == {"type": "ValueError", "message": "original"}
+    assert record["progress"]["stage"] == "capture"
+    assert "partial_trajectories" not in record
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_failed_publication_retains_all_hashed_files_without_results(
+    seat: SafetyProbeConfig,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reduced: bool,
+) -> None:
+    output = tmp_path / "result"
+    publish = Path.replace
+    attempts = []
+    primary = OSError("manifest unavailable")
+
+    def replace(path: Path, target: Path) -> Path:
+        if target.name == "probe.json":
+            data = json.loads(path.read_bytes())
+            attempts.append(data)
+            if data["status"] == "completed":
+                raise primary
+            if reduced and len(attempts) == 3:
+                raise RuntimeError("first failure write")
+        return publish(path, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    with pytest.raises(OSError) as caught:
+        recording.record_safety_probe(seat, output)
+    assert caught.value is primary
+    assert [r["status"] for r in attempts] == ["running", "completed", "failed"] + [
+        "failed"
+    ] * reduced
+    assert attempts[1]["results"]["passed"]
+    record = manifest(output)
+    assert record["progress"]["stage"] == "write result"
+    assert record["progress"]["report_returned"]
+    assert record["trajectories"] == attempts[1]["trajectories"]
+    for name, pair in record["trajectories"].items():
+        for desc, key in ((pair, "path"), (pair["endpoint_csv"], "file")):
+            assert desc["sample_count"] == (4 if name == "restored" else 5)
+            assert (
+                hashlib.sha256((output / desc[key]).read_bytes()).hexdigest()
+                == desc["sha256"]
+            )
+
+
+@pytest.mark.parametrize("owner", ["device", "construction"])
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), object()])
+def test_invalid_metadata_cannot_poison_failed_probe(
+    seat: SafetyProbeConfig,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    owner: str,
+    bad: object,
+) -> None:
+    if owner == "device":
+        monkeypatch.setattr(
+            recording, "_device_details", lambda device: {"alias": device, "value": bad}
+        )
+    else:
+        monkeypatch.setattr(
+            safety._SafetyScene,
+            "native_description",
+            lambda _: {"solver_tolerance": bad},
+        )
+    output = tmp_path / owner
+    with pytest.raises((ValueError, TypeError)):
+        recording.record_safety_probe(seat, output)
+    record = manifest(output)
+    json.dumps(record, allow_nan=False)
+    assert record["progress"]["stage"] == (
+        "device details" if owner == "device" else "copy metadata"
+    )
+    assert record["progress"]["report_returned"]
+    assert owner not in record["environment"] and owner not in record
+
+
+def test_overflow_in_first_free_fall_interval_keeps_only_local_zero(
+    simulation_device: str, tmp_path: Path
+) -> None:
+    from brics.determinism import DeterminismProbeConfig
+    from brics.examples.free_fall import SimulationError
+
+    # The initial height is finite but the first float32 update overflows.
+    config = DeterminismProbeConfig(
+        time_step_s=1e20, steps=2, snapshot_step=1, device=simulation_device
+    )
+    output = tmp_path / "overflow"
+    with pytest.raises(SimulationError, match="Non-finite free-fall state"):
+        recording.record_determinism_probe(config, output)
+    record = manifest(output)
+    assert record["progress"]["observations"] == {
+        "reference": {"first_step": 0, "last_step": 0, "sample_count": 1}
+    }
+    assert "selected_step" not in record["progress"]
+    assert "trajectories" not in record
+
+
+@pytest.mark.parametrize("invalid", [False, True])
+def test_only_evaluator_rejection_marks_a_measurement_failure(
+    seat: SafetyProbeConfig,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    invalid: bool,
+) -> None:
+    from dataclasses import replace
+
+    def reject(scene: Any, steps: int) -> None:
+        if invalid:
+            scene.safety_config = seat.scene
+            scene.measurement_geometry = geometry()
+            scene.contact_sample = replace(row(1), native_time_step_s=None)
+            scene.previous_native_time = 0.002
+            scene._assess(scene.safety_sample)
+        raise ValueError("Missing or inconsistent native contact stage")
+
+    monkeypatch.setattr(safety._SafetyScene, "advance", reject)
+    output = tmp_path / "error"
+    with pytest.raises(
+        ValueError, match="Missing or inconsistent native contact stage"
+    ):
+        recording.record_safety_probe(seat, output)
+    progress = manifest(output)["progress"]
+    assert progress.get("invalid_measurement", False) is invalid
+    assert progress["observations"]["reference"]["last_step"] == 0
+
+
+@pytest.mark.parametrize("interruption", [KeyboardInterrupt, SystemExit])
+def test_probe_interruption_and_next_call_have_no_inherited_state(
+    seat: SafetyProbeConfig,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    interruption: type[BaseException],
+) -> None:
+    cls = safety._SafetyScene
+    advance = cls.advance
+
+    def stop(scene: Any, steps: int) -> None:
+        if scene.sample.step_index == 1:
+            raise interruption
+        advance(scene, steps)
+
+    output = tmp_path / "first"
+    with monkeypatch.context() as patch, pytest.raises(interruption):
+        patch.setattr(cls, "advance", stop)
+        recording.record_safety_probe(seat, output)
+    assert json.loads((output / "probe.json").read_bytes())["status"] == "running"
+
+    def unavailable(*args: Any) -> None:
+        raise RuntimeError("new failure")
+
+    with (
+        monkeypatch.context() as patch,
+        pytest.raises(RuntimeError, match="new failure"),
+    ):
+        patch.setattr(cls, "__init__", unavailable)
+        recording.record_safety_probe(seat, tmp_path / "second")
+    record = manifest(tmp_path / "second")
+    assert record["progress"]["observations"] == {}
+    assert "checkpoint_step" not in record["progress"]
+    assert "device" not in record["environment"]
+    assert recording.record_safety_probe(seat, tmp_path / "third").passed
+
+
+@pytest.mark.parametrize("side", ["replay", "restore", "both"])
+def test_rejected_copies_never_become_exported_prefixes(
+    seat: SafetyProbeConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, side: str
+) -> None:
+    from dataclasses import replace
+
+    from brics import safety_probe
+
+    trajectories = safety_probe._probe_trajectories
+
+    def edit(*args: Any) -> Any:
+        reference, replay, restored, checkpoint, prior = trajectories(*args)
+        if side == "both":
+            reference[-1], replay[-1] = reference[-2], replay[-2]
+        else:
+            target = replay if side == "replay" else restored
+            target[-1] = replace(target[-1], native_time_s=float("nan"))
+        return reference, replay, restored, checkpoint, prior
+
+    monkeypatch.setattr(safety_probe, "_probe_trajectories", edit)
+    output = tmp_path / side
+    with pytest.raises(ValueError, match="Invalid|Non-finite"):
+        recording.record_safety_probe(seat, output)
+    record = manifest(output)
+    assert record["progress"]["stage"] == (
+        "compare restore" if side == "restore" else "compare replay"
+    )
+    assert record["progress"]["comparisons"] == (
+        ["replay"] if side == "restore" else []
+    )
+    assert "partial_trajectories" not in record and "trajectories" not in record
+    assert list(output.iterdir()) == [output / "probe.json"]

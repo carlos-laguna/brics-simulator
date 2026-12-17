@@ -1,4 +1,10 @@
-"""Persist trajectories and probe results as auditable success or failure records."""
+"""Persist trajectories and probe results as auditable success or failure records.
+
+All probe recorders require a new directory. Once the running manifest exists,
+ordinary exceptions trigger a best-effort failed probe.json with progress and
+any verified files. A failed probe has no results, even after both comparisons.
+The primary exception propagates with recovery failures attached as notes.
+"""
 
 import csv
 import hashlib
@@ -15,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from brics._probe_progress import _ProbeProgress, _tracking
+from brics._trajectory import _checked_rows
 from brics.actuation_probe import (
     ActuationProbeConfig,
     ActuationProbeReport,
@@ -42,6 +49,7 @@ from brics.examples.contact import ContactConfig, ContactSample, _recorded_conta
 from brics.examples.contact import backend_description as contact_backend_description
 from brics.examples.free_fall import (
     FreeFallConfig,
+    SimulationError,
     backend_description,
     simulate_free_fall,
 )
@@ -201,7 +209,14 @@ def _record_failure(
         "error",
     )
     reduced = {key: record[key] for key in keys if key in record}
-    for key in ("parameters", "assessment", "partial_trajectory"):
+    for key in (
+        "parameters",
+        "assessment",
+        "partial_trajectory",
+        "progress",
+        "trajectories",
+        "partial_trajectories",
+    ):
         if key in record:
             with _best_effort(error, f"retain {key} in the reduced failure record"):
                 reduced[key] = _checked_metadata(record[key])
@@ -272,6 +287,48 @@ type _Report = (
 )
 
 
+def _probe_device(device: str) -> dict[str, Any]:
+    details = _checked_metadata(_device_details(device))
+    if not isinstance(details.get("alias"), str):
+        raise TypeError("Expected a probe device alias")
+    return details
+
+
+def _recover_probe(
+    record: dict[str, Any],
+    output_dir: Path,
+    device: str,
+    progress: _ProbeProgress,
+    error: Exception,
+) -> None:
+    """Keep execution evidence independent of optional metadata and file faults."""
+    record["progress"] = progress.summary()
+    if isinstance(error, (TypeError, ValueError)) and _is_invalid_measurement(error):
+        record["progress"]["invalid_measurement"] = True
+    if isinstance(error, SimulationError) and error.unsupported_excursion:
+        record["progress"]["unsupported_excursion"] = True
+    if not progress.report_returned and "reference" in progress.observations:
+        with _best_effort(error, "identify the probe device"):
+            record["environment"]["device"] = _probe_device(device)
+    if progress.prefix is not None:
+        role, history = progress.prefix
+        with _best_effort(error, f"write the {role} safety prefix"):
+            # Check the transcript independently of the rejected operation.
+            # No comparison, re-evaluation or native calls during recovery.
+            bounds = progress.observations[role]
+            step = "contact.wind.actuation.step_index"
+            for i, (sample, _) in enumerate(
+                _checked_rows(history, SafetySample, step, role), bounds["first_step"]
+            ):
+                if sample.contact.wind.actuation.step_index != i:
+                    raise ValueError("Unexpected safety prefix origin")
+            if len(history) != bounds["sample_count"]:
+                raise ValueError("Incomplete safety transcript")
+            record["partial_trajectories"] = {
+                role: _write_safety_trajectory(output_dir, f"partial-{role}", history)
+            }
+
+
 def _record_probe[R: _Report](
     record: dict[str, Any],
     output_dir: Path,
@@ -293,12 +350,14 @@ def _record_probe[R: _Report](
             isinstance(report, (ContactProbeReport, SafetyProbeReport))
             and report.restoration_evidence is not None
         ):
-            record["restoration_evidence"] = asdict(report.restoration_evidence)
+            record["restoration_evidence"] = _checked_metadata(
+                asdict(report.restoration_evidence)
+            )
         progress.stage = "device details"
-        record["environment"]["device"] = _device_details(device)
+        record["environment"]["device"] = _probe_device(device)
         if not isinstance(report, DeterminismProbeReport) and write is not None:
             progress.stage = "copy metadata"
-            record["checkpoint"] = report.checkpoint
+            record["checkpoint"] = _checked_metadata(report.checkpoint)
             if isinstance(report, (ContactProbeReport, SafetyProbeReport)):
                 record["construction"] = report.checkpoint["construction"]
             for name, samples in (
@@ -324,7 +383,8 @@ def _record_probe[R: _Report](
         _write_record(path, record)
         return report
     except Exception as error:
-        record["progress"] = progress.summary()
+        with _best_effort(error, "recover probe progress"):
+            _recover_probe(record, output_dir, device, progress, error)
         _record_failure(record, path, error, result_key="results")
         raise
 
@@ -965,7 +1025,9 @@ def record_safety_probe(
         output_dir: New directory; an existing directory is never overwritten.
 
     A comparison mismatch completes with passed=False. Execution or invalid data
-    raises and records failure. Snapshot metadata is not a persistent checkpoint.
+    raises and records failure. An interrupted scene operation can retain its
+    assessed prefix under partial_trajectories, keyed by role. Snapshot metadata
+    is not a persistent checkpoint.
     """
     if not isinstance(config, SafetyProbeConfig):
         raise TypeError("config must be a SafetyProbeConfig")

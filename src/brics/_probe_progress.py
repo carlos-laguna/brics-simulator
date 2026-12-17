@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from brics.examples.actuation import _ActuationScene
+    from brics.examples.pendulum import _PendulumScene
     from brics.safety import SafetySample
 
 
@@ -17,6 +19,7 @@ class _ProbeProgress:
     comparisons: list[str] = field(default_factory=list)
     checkpoint_step: int | None = None
     selected_step: int | None = None
+    simulation_role: str | None = None
     report_returned: bool = False
     prefix: tuple[str, list["SafetySample"]] | None = None
 
@@ -74,7 +77,9 @@ def _progress() -> _ProbeProgress:
 
 @contextmanager
 def _observing(
-    role: str, scene: Any, history: list["SafetySample"] | None = None
+    role: str,
+    scene: "_ActuationScene | _PendulumScene",
+    history: list["SafetySample"] | None = None,
 ) -> Iterator[None]:
     """Read the final cache once per role, before restore can replace it."""
     progress = _active.get()
