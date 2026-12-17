@@ -145,6 +145,9 @@ A probe that completes but detects differences is a completed record with
 failures are recorded as `failed`, also with exit code 1. Exit code 2 reports
 invalid arguments, as for `free-fall`.
 
+See [reference commands](../commands.md) for the scene options, capture limits
+and how to distinguish a completed difference from an execution failure.
+
 The explicit selector `--scene free-fall` is equivalent to the original command.
 `--scene pendulum` selects the separate [suspension checkpoint probe](suspension-checkpoints.md),
 which compares absolute clocks and solver-specific continuation. It does not change

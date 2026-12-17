@@ -346,6 +346,48 @@ re-contact. Compare the complete original future even when the drive changes
 nothing. Deliberately omit evaluator history and verify a completed mismatch
 with unchanged physical rows.
 
+### Command selection and failures
+
+The [command guide](commands.md) describes how to select an experiment
+and interpret its exit status. On `9d3e52f`, a zone probe without a scene
+suggested contact, which rejected the same reference. Seven of twelve
+recorder calls converted an injected, unmarked `ValueError` into an ordinary
+diagnostic. The two safety paths already propagated it.
+
+The checks used wheels built from `9d3e52f` and `8f9d374` on Linux
+x86-64 with Python 3.12.15, Newton 1.6.1, Warp 1.17.0 and MuJoCo and
+MuJoCo Warp 3.12.0. Intercepting the recorders without an engine gave the
+same 307 accepted requests and 668 rejections across 975 cases. Recorder
+choices and configurations matched. Checks included omitted and explicit
+defaults, 1 and 2 ms grids, all six placement references, all four servo
+sequences, partial gusts, shortened budgets and boundary captures.
+
+For each run and probe, the revised CLI propagated the original injected
+`ValueError`, `TypeError`, `KeyError` and `RuntimeError` with the raising
+frame intact. It reported `SimulationError` and `OSError` on stderr. In
+separate native tests, a copied safety observation with a missing native
+step failed measurement validation. An unexpected error of the same type
+and text at command selection retained its traceback. Both ordinary runs
+retained assessments through boundary 1. The assessment statuses were
+`invalid run` and `failed` respectively.
+
+On each of CPU and `cuda:0` (GeForce RTX 5070 Ti), ten ordinary runs and
+their ten probes covered all six scenes. The 57 trajectory files per device
+matched byte for byte between builds. The manifests differed only in
+recording times and package source digest. Replay and restored comparisons
+passed, including the cached boundary and all remaining samples. At 2 ms,
+zone capture at 457 compared 544 samples and safety release capture at
+1100 compared 901. Both driven destinations showed different positions
+at matched step 1 before restoration. The final safety capture in a separate
+five-interval hold checked only one cached sample.
+
+Editing one finite value or label in a copy of the restored observations
+produced a completed difference in each probe. Separately, a non-finite
+effort, an integer in place of a Boolean or a repeated step in the restored
+actuation trajectory produced failed recordings without results. These
+were deliberate edits. The unmodified runs establish agreement only for
+the tested inputs within each device and environment.
+
 ### Zone motion bounds
 
 At `91efd06`, the recorded `backend.safety.sweep` described the native step

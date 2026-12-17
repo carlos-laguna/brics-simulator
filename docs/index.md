@@ -29,6 +29,7 @@ placement. These capabilities remain planned.
 | [Validation and limitations](validation.md) | What evidence supports a result, and what can the simulator not establish? |
 | [Safety framework](safety.md) | Which hazards can BRICS measure and which remain proposals? |
 | [Interpretability bridge](interpretability.md) | How could model internals be recorded and shown with the scene? (exploratory) |
+| [Reference commands](commands.md) | Which scene accepts an option and what does the exit status mean? |
 | [Free-fall reference example](examples/free-fall.md) | What does the first working example do and how is it verified? |
 | [Pendulum reference](examples/pendulum.md) | How are taut motion, bounded transitions, native tension and compliance verified? |
 | [Suspension checkpoints](examples/suspension-checkpoints.md) | What native state and timing are preserved, and what remains unverified? |

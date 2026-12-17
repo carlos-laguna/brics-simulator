@@ -14,6 +14,7 @@ nav:
   - Validation and limitations: validation.md
   - Safety framework: safety.md
   - Interpretability bridge: interpretability.md
+  - Reference commands: commands.md
   - Free-fall example: examples/free-fall.md
   - Pendulum reference: examples/pendulum.md
   - Suspension checkpoints: examples/suspension-checkpoints.md
