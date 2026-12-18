@@ -1,4 +1,4 @@
-"""Inspect real build artifacts when BRICS_DIST_DIR names a build directory.
+"""Compare real build artifacts with the checkout when BRICS_DIST_DIR is set.
 
 These checks guard the current code-only distribution boundary. Add intended data
 files explicitly when a supported scene needs packaged assets.
@@ -6,9 +6,12 @@ files explicitly when a supported scene needs packaged assets.
 
 import os
 import re
+import stat
 import tarfile
+import tomllib
 import zipfile
-from pathlib import Path, PurePosixPath
+from collections import Counter
+from pathlib import Path
 
 import pytest
 
@@ -16,68 +19,103 @@ pytestmark = pytest.mark.skipif(
     "BRICS_DIST_DIR" not in os.environ, reason="Built-distribution check only"
 )
 
+_ROOT = Path(__file__).resolve().parents[1]
+
 
 @pytest.fixture
-def distribution_dir() -> Path:
-    """Return the explicitly requested directory; missing artifacts must fail."""
-    return Path(os.environ["BRICS_DIST_DIR"]).resolve()
+def distribution_name() -> str:
+    """Identify the expected release independently of the supplied filenames."""
+    with (_ROOT / "pyproject.toml").open("rb") as stream:
+        project = tomllib.load(stream)["project"]
+    return f"{project['name']}-{project['version']}"
+
+
+def _artifact(pattern: str) -> Path:
+    directory = Path(os.environ["BRICS_DIST_DIR"]).resolve()
+    matches = list(directory.glob(pattern))
+    assert len(matches) == 1, f"Expected one {pattern} in {directory}, found {matches}"
+    (path,) = matches
+    assert path.is_file(), path
+    return path
+
+
+@pytest.fixture
+def source_archive(distribution_name: str) -> Path:
+    """Select one source archive for both the inventory and README checks."""
+    source = _artifact("*.tar.gz")
+    assert source.name == f"{distribution_name}.tar.gz"
+    return source
+
+
+@pytest.fixture
+def runtime_files() -> dict[str, Path]:
+    """Find the build inputs in this checkout, including local edits."""
+    source = _ROOT / "src"
+    package = source / "brics"
+    files = {
+        path.relative_to(source).as_posix(): path
+        for path in package.rglob("*.py")
+        if path.is_file() and "__pycache__" not in path.relative_to(package).parts
+    }
+    assert "brics/cli.py" in files
+    files["brics/py.typed"] = package / "py.typed"
+    return files
+
+
+def _check_inventory(names: list[str], expected: set[str]) -> None:
+    for name, count in Counter(names).items():
+        assert count == 1, f"Duplicate archive member {name}"
+    assert set(names) == expected
 
 
 def test_wheel_contains_only_runtime_code_types_and_metadata(
-    distribution_dir: Path,
+    distribution_name: str, runtime_files: dict[str, Path]
 ) -> None:
-    (wheel,) = distribution_dir.glob("brics-*.whl")
+    wheel = _artifact("*.whl")
+    assert wheel.name.startswith(f"{distribution_name}-")
+    metadata = {"METADATA", "WHEEL", "RECORD", "entry_points.txt", "licenses/LICENSE"}
+    expected = {f"{distribution_name}.dist-info/{name}" for name in metadata}
     with zipfile.ZipFile(wheel) as archive:
-        names = [item.filename for item in archive.infolist() if not item.is_dir()]
-    assert "brics/cli.py" in names
-    assert "brics/py.typed" in names
-    for name in names:
-        path = PurePosixPath(name)
-        assert not path.is_absolute() and ".." not in path.parts, name
-        if path.parts[0] == "brics":
-            assert path.suffix == ".py" or name == "brics/py.typed", name
-        else:
-            assert path.parts[0].endswith(".dist-info"), name
-            assert "/".join(path.parts[1:]) in {
-                "METADATA",
-                "WHEEL",
-                "RECORD",
-                "entry_points.txt",
-                "licenses/LICENSE",
-            }, name
-    assert any(name.endswith(".dist-info/licenses/LICENSE") for name in names)
+        files = [item for item in archive.infolist() if not item.is_dir()]
+        _check_inventory(
+            [item.filename for item in files], expected | runtime_files.keys()
+        )
+        for item in files:
+            # ZIP entries may omit Unix file type bits.
+            name = item.filename
+            assert stat.S_IFMT(item.external_attr >> 16) in (0, stat.S_IFREG), name
+            if name in runtime_files:
+                assert archive.read(item) == runtime_files[name].read_bytes(), name
 
 
-def test_source_archive_contains_only_build_inputs(distribution_dir: Path) -> None:
-    (source,) = distribution_dir.glob("brics-*.tar.gz")
-    with tarfile.open(source) as archive:
+def test_source_archive_contains_only_build_inputs(
+    source_archive: Path, distribution_name: str, runtime_files: dict[str, Path]
+) -> None:
+    runtime = {
+        f"{distribution_name}/src/{name}": path for name, path in runtime_files.items()
+    }
+    inputs = {"PKG-INFO", "pyproject.toml", "README.md", "LICENSE"}
+    with tarfile.open(source_archive) as archive:
         files = [item for item in archive.getmembers() if not item.isdir()]
-    names = set()
-    for item in files:
-        path = PurePosixPath(item.name)
-        assert item.isfile(), item.name
-        assert not path.is_absolute() and ".." not in path.parts, item.name
-        relative = path.relative_to(source.name.removesuffix(".tar.gz"))
-        names.add(str(relative))
-        if relative.parts[:2] == ("src", "brics"):
-            assert relative.suffix == ".py" or str(relative) == "src/brics/py.typed"
-        else:
-            assert str(relative) in {
-                "PKG-INFO",
-                "pyproject.toml",
-                "pyproject.toml.orig",
-                "README.md",
-                "LICENSE",
-            }, item.name
-    assert {"pyproject.toml", "README.md", "LICENSE", "src/brics/py.typed"} <= names
+        names = [item.name for item in files]
+        # The backend can retain the original when it normalises pyproject.toml.
+        if f"{distribution_name}/pyproject.toml.orig" in names:
+            inputs.add("pyproject.toml.orig")
+        expected = {f"{distribution_name}/{name}" for name in inputs}
+        _check_inventory(names, expected | runtime.keys())
+        for item in files:
+            assert item.isfile(), item.name
+            if item.name in runtime:
+                stream = archive.extractfile(item)
+                assert stream is not None
+                assert stream.read() == runtime[item.name].read_bytes(), item.name
 
 
 def test_distributed_readme_links_work_outside_the_checkout(
-    distribution_dir: Path,
+    source_archive: Path, distribution_name: str
 ) -> None:
-    (source,) = distribution_dir.glob("brics-*.tar.gz")
-    with tarfile.open(source) as archive:
-        stream = archive.extractfile(f"{source.name.removesuffix('.tar.gz')}/README.md")
+    with tarfile.open(source_archive) as archive:
+        stream = archive.extractfile(f"{distribution_name}/README.md")
         assert stream is not None
         readme = stream.read().decode("utf-8")
     links = re.findall(r"\]\(([^)]+)\)", readme)

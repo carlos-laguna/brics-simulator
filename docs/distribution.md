@@ -86,25 +86,40 @@ tool outputs. Expose only the issued inputs for that trial. Keep local assets,
 plans and evaluation records outside its view.
 
 The [uv build backend](https://docs.astral.sh/uv/concepts/build-backend/) selects these
-inputs. Tests inspect the actual archives and reject files outside the current
-code-only boundary. When a supported scene needs packaged assets, explicitly extend
-that boundary and document their provenance and redistribution conditions.
+inputs. The distribution tests check each archive independently against the
+checkout. Every Python file under `src/brics/` outside `__pycache__` and the
+`py.typed` marker must appear exactly once, with the same bytes. The wheel
+uses `brics/` and the source archive keeps `src/brics/` under its versioned
+root. The tests also check the expected metadata and build input filenames.
+The backend may include `pyproject.toml.orig` when it normalises the build file.
+
+Local edits and untracked Python files in the package count as inputs. Use a
+clean checkout to check a particular revision. When a supported scene needs
+packaged assets, explicitly extend this boundary and document their provenance
+and redistribution conditions.
 
 ## Repeatable checks
 
-The README owns environment setup and native/container launch commands. From a
-configured checkout, build into a clean directory containing one version of each
-artifact:
+Follow the README to set up Python 3.12, uv and the development dependencies.
+From the checkout root, build into a fresh directory. The distribution checks
+require exactly one wheel and one source archive for the current project version.
 
 ```bash
 uv build --out-dir dist/release-check
-BRICS_DIST_DIR=dist/release-check uv run --no-sync pytest tests/test_distribution.py
+BRICS_DIST_DIR=dist/release-check uv run --no-sync pytest -v tests/test_distribution.py
 uv run --no-sync python scripts/check_wheel.py --wheel dist/release-check/brics-0.1.0-py3-none-any.whl
 uv run --no-sync python scripts/check_wheel.py --wheel dist/release-check/brics-0.1.0-py3-none-any.whl --device cpu
 uv run --no-sync python scripts/check_wheel.py --wheel dist/release-check/brics-0.1.0-py3-none-any.whl --device cuda:0
 ```
 
-Adjust the wheel filename when the version changes. The checker installs into a
+Look for the wheel, source archive and README checks to pass. Without
+`BRICS_DIST_DIR`, pytest reports `Built-distribution check only` and skips them.
+For example, if the source archive omits `src/brics/_probe_progress.py`, the
+inventory failure lists the missing path even if the wheel installs. Rebuild
+after changing the source. Matching runtime files alone cannot establish the
+contents of generated metadata or byte-identical rebuilds.
+
+Adjust the wheel filename when the version changes. The wheel checker installs into a
 fresh temporary environment, copies tests outside the checkout and verifies import
 locations and the installed CLI. The base check requires the engines to be absent.
 Enabled CPU/GPU checks must fail on missing dependencies or devices. Native checks
