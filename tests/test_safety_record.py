@@ -392,3 +392,92 @@ def test_landing_cannot_disappear_during_loading(reloaded: Path) -> None:
     _rehash(reloaded, rows)
     with pytest.raises(ValueError, match="row 3.*landings"):
         inspect_safety_record(reloaded)
+
+
+def test_first_reports_keep_channels_and_evaluating_phase(reloaded: Path) -> None:
+    forbidden, first, second = inspect_safety_record(reloaded).events
+    assert (forbidden.event_index, forbidden.hazard_id, forbidden.channel_id) == (
+        0,
+        "forbidden-contact",
+        "native:seat",
+    )
+    assert forbidden.phase == "approach"
+    assert forbidden.policy_id == "forbidden-native-v1"
+    assert forbidden.stage == "native-force"
+    assert forbidden.onset_bracket_s == (None, 0.0)
+    assert forbidden.time_s == 0.0 and forbidden.reporting_time_s == 0.002
+    assert forbidden.landing_index is None and not forbidden.is_open
+    assert first.event_type == second.event_type == "landing"
+    assert first.hazard_id == second.hazard_id == "landing-normal"
+    assert (first.landing_index, second.landing_index) == (0, 1)
+    assert second.onset_bracket_s == (0.004, 0.006)
+    assert not second.is_open
+
+
+def test_final_geometry_does_not_require_a_future_native_observation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _record(
+        tmp_path / "geometry", monkeypatch, [row(0, x=0.08), row(1, z=-1.0205)]
+    )
+    result = inspect_safety_record(run)
+    assert not result.landings
+    event = next(e for e in result.events if e.channel_id == "geometry:seat")
+    assert event.stage == "endpoint" and event.phase == "approach" and event.is_open
+    assert event.onset_bracket_s == (0.0, 0.002)
+    assert event.time_s == event.reporting_time_s == 0.002
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("reporting_time_s", -0.002),
+        ("reporting_time_s", 0.004),
+        ("time_s", 0.002),
+        ("phase", "dwell"),
+        ("policy_id", "seat-top-v1"),
+        ("available", 1),
+        ("stage", "endpoint"),
+    ],
+)
+def test_first_event_must_match_its_evaluating_margin(
+    reloaded: Path, field: str, value: object
+) -> None:
+    rows = _history(reloaded)
+    rows[1]["events"][0]["first"][field] = value
+    _rehash(reloaded, rows)
+    with pytest.raises(ValueError, match="row 2.*first"):
+        inspect_safety_record(reloaded)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("event_index", False),
+        ("channel_id", "native:rim_x_pos"),
+        ("onset_bracket_s", [0.002, 0.006]),
+        ("landing_index", 0),
+    ],
+)
+def test_inconsistent_event_even_when_terminal_and_manifest_agree(
+    reloaded: Path, field: str, value: object
+) -> None:
+    rows = _history(reloaded)
+    event = rows[-1]["events"][-1]
+    event[field] = value
+    manifest = _manifest(reloaded)
+    manifest["assessment"]["events"][-1] = event
+    _save(reloaded, manifest)
+    _rehash(reloaded, rows)
+    with pytest.raises(ValueError, match=rf"row 5.*{field}"):
+        inspect_safety_record(reloaded)
+
+
+def test_cannot_delay_a_first_report_by_omitting_its_row_history(
+    reloaded: Path,
+) -> None:
+    rows = _history(reloaded)
+    rows[1]["events"] = []
+    _rehash(reloaded, rows)
+    with pytest.raises(ValueError, match="row 2.*events"):
+        inspect_safety_record(reloaded)

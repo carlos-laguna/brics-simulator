@@ -42,6 +42,33 @@ class RecordedLanding:
 
 
 @dataclass(frozen=True, slots=True)
+class RecordedEvent:
+    """One channel's first violating observation and final open status.
+
+    The channel identifies the surface where relevant. The onset bracket
+    ends at time_s on the stage's nominal grid. A missing left bound means
+    no prior observation. native_time_s is the accumulated simulation clock
+    at measurement. reporting_time_s is the first reporting endpoint.
+    The phase and policy belong to the first margin. Only speed events link
+    to a landing index.
+    """
+
+    event_index: int
+    hazard_id: str
+    channel_id: str
+    event_type: str
+    onset_bracket_s: tuple[float | None, float]
+    stage: str
+    time_s: float
+    native_time_s: float
+    reporting_time_s: float
+    phase: str
+    policy_id: str
+    landing_index: int | None
+    is_open: bool
+
+
+@dataclass(frozen=True, slots=True)
 class SafetyRecord:
     """Recorded export, execution and task results on the original time grid.
 
@@ -58,6 +85,7 @@ class SafetyRecord:
     task_outcome: str
     unobserved_remainder: bool
     landings: tuple[RecordedLanding, ...] = ()
+    events: tuple[RecordedEvent, ...] = ()
 
 
 def inspect_safety_record(directory: Path) -> SafetyRecord:
@@ -373,9 +401,142 @@ def _landings(
     ]
 
 
+type _Channel = tuple[str, str]
+
+
+def _margins(
+    sample: _Object, prior: _Object | None, new: list[RecordedLanding]
+) -> dict[_Channel, _Object]:
+    """Read the channel observations, keeping the two clocks distinct."""
+    contact = sample["contact"]
+    endpoint = contact["wind"]["actuation"]["time_s"]
+    phase = (prior or sample)["phase"]
+    margins: dict[_Channel, _Object] = {}
+    for margin in _objects(sample, "margins"):
+        hazard, channel = margin["hazard_id"], margin["channel_id"]
+        if (
+            not isinstance(hazard, str)
+            or not isinstance(channel, str)
+            or (hazard, channel) in margins
+        ):
+            raise ValueError("invalid or duplicate margin identity")
+        landing = hazard.startswith("landing-")
+        native = landing or channel.startswith("native:")
+        available = not native or prior is not None
+        _expect(margin, "stage", "native-force" if native else "endpoint")
+        _expect(margin, "time_s", contact["contact_time_s"] if native else endpoint)
+        _expect(
+            margin,
+            "native_time_s",
+            contact["native_contact_time_s"] if native else sample["native_time_s"],
+        )
+        _expect(margin, "reporting_time_s", endpoint)
+        _expect(margin, "phase", phase)
+        _expect(margin, "available", available)
+        if landing:
+            _expect(margin, "applicable", any(x.surface == channel for x in new))
+        if type(margin["applicable"]) is not bool:
+            raise ValueError("invalid applicable flag")
+        if available and margin["applicable"]:
+            if type(margin["violating"]) is not bool:
+                raise ValueError("invalid violating flag")
+        else:
+            _expect(margin, "violating", None)
+        margins[hazard, channel] = margin
+    return margins
+
+
+def _events(
+    sample: _Object,
+    prior: _Object | None,
+    margins: dict[_Channel, _Object],
+    previous: dict[_Channel, _Object],
+    new: list[RecordedLanding],
+) -> list[RecordedEvent]:
+    """Check retained identities, allowing later extrema, closure and exposure."""
+    items = _objects(sample, "events")
+    old = prior["events"] if prior else []
+    if len(items) < len(old):
+        raise ValueError("missing events history")
+    active = {k for k, m in margins.items() if m["violating"]}
+    starts = active.copy()
+    for item, earlier in zip(items, old):
+        key = earlier["hazard_id"], earlier["channel_id"]
+        for field in (
+            "event_index",
+            "hazard_id",
+            "channel_id",
+            "event_type",
+            "landing_index",
+            "version",
+        ):
+            _expect(item, field, earlier[field])
+        for field in ("onset_bracket_s", "first"):
+            _check_copy(item[field], earlier[field], field)
+        _expect(item, "is_open", earlier["is_open"] and key in active)
+        if earlier["is_open"]:
+            starts.discard(key)
+
+    if len(items) != len(old) + len(starts):
+        raise ValueError("events disagree with first violating margins")
+    result = []
+    for index, key in enumerate(sorted(starts), len(old)):
+        item = items[index]
+        hazard, channel = key
+        first = margins[key]
+        _expect(item, "version", METRIC_VERSION)
+        _expect(item, "event_index", index)
+        _expect(item, "hazard_id", hazard)
+        _expect(item, "channel_id", channel)
+        _check_copy(item["first"], first, "first margin")
+        _expect(first, "version", METRIC_VERSION)
+        if not isinstance(first["policy_id"], str) or not first["policy_id"]:
+            raise ValueError("invalid policy_id")
+        if item["event_type"] not in (
+            "threshold-crossing",
+            "zone-entry",
+            "policy-crossing",
+            "collision",
+            "landing",
+        ):
+            raise ValueError("invalid event_type")
+        landing = hazard.startswith("landing-")
+        if landing != (item["event_type"] == "landing"):
+            raise ValueError("inconsistent landing event_type")
+        link = (
+            next((x.index for x in new if x.surface == channel), None)
+            if landing
+            else None
+        )
+        _expect(item, "landing_index", link)
+        bracket = (previous[key]["time_s"] if previous else None, first["time_s"])
+        _check_copy(item["onset_bracket_s"], bracket, "event onset_bracket_s")
+        _expect(item, "is_open", not landing)
+        result.append(
+            RecordedEvent(
+                index,
+                hazard,
+                channel,
+                item["event_type"],
+                bracket,
+                first["stage"],
+                first["time_s"],
+                first["native_time_s"],
+                first["reporting_time_s"],
+                first["phase"],
+                first["policy_id"],
+                link,
+                item["is_open"],
+            )
+        )
+    return result
+
+
 def _check_history(path: Path, run: SafetyRecord, assessment: _Object) -> SafetyRecord:
     prior: _Object | None = None
     landings: list[RecordedLanding] = []
+    events: list[RecordedEvent] = []
+    margins: dict[_Channel, _Object] = {}
     count = 0
     previous = 0.0
     with path.open("rb") as stream:
@@ -399,11 +560,25 @@ def _check_history(path: Path, run: SafetyRecord, assessment: _Object) -> Safety
                 if phase not in ("landing", "approach", "relift", "dwell"):
                     raise ValueError("invalid phase")
                 _expect(sample, "seat_permission", phase in ("landing", "dwell"))
-                landings.extend(_landings(sample, prior, count, run.time_step_s))
+                new = _landings(sample, prior, count, run.time_step_s)
+                landings.extend(new)
+                current = _margins(sample, prior, new)
+                if prior and current.keys() != margins.keys():
+                    raise ValueError("changed margin channels")
+                events.extend(_events(sample, prior, current, margins, new))
+                margins = current
                 prior = sample
                 count += 1
     if prior is None or count != run.last_valid_step + 1:
         raise ValueError(f"{path.name}: incomplete JSONL row count")
     with _at("run.json assessment"):
         _check_copy(assessment["landings"], prior["landings"], "final landings")
-    return replace(run, landings=tuple(landings))
+        _check_copy(assessment["events"], prior["events"], "final events")
+    return replace(
+        run,
+        landings=tuple(landings),
+        events=tuple(
+            replace(event, is_open=item["is_open"])
+            for event, item in zip(events, prior["events"], strict=True)
+        ),
+    )
