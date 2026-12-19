@@ -1,0 +1,227 @@
+"""Inspect writer output with controlled observations and no native dependencies."""
+
+import hashlib
+import json
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from brics import recording
+from brics._placement_safety import evaluate_boundary
+from brics.examples.contact import ContactSample
+from brics.safety import SafetyConfig, SafetySample
+from brics.safety_record import inspect_safety_record
+from tests.test_safety_evaluator import config, geometry, row
+
+
+def _record(
+    path: Path, monkeypatch: pytest.MonkeyPatch, observations: list[ContactSample]
+) -> Path:
+    """Use the actual evaluator and exporter around a synthetic contact history."""
+    scene_config = config(steps=len(observations) - 1)
+
+    class Scene:
+        def __init__(self, scene: SafetyConfig) -> None:
+            self.history: list[SafetySample] = []
+            for i, contact in enumerate(observations):
+                sample = evaluate_boundary(
+                    scene,
+                    geometry(),
+                    replace(contact, outcome="unsuccessful")
+                    if i == len(observations) - 1
+                    else contact,
+                    i * 0.002,
+                    self.history[-1] if i else None,
+                )
+                self.history.append(sample)
+
+        def native_description(self) -> dict[str, Any]:
+            return {}
+
+        def advance_safety(self, steps: int) -> list[SafetySample]:
+            return self.history
+
+    monkeypatch.setattr(recording, "_SafetyScene", Scene)
+    monkeypatch.setattr(recording, "_device_details", lambda _: {})
+    recording.record_safety(scene_config, path)
+    return path
+
+
+@pytest.fixture
+def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    return _record(tmp_path / "run", monkeypatch, [row(i) for i in range(3)])
+
+
+def _manifest(run: Path) -> dict[str, Any]:
+    return json.loads((run / "run.json").read_bytes())
+
+
+def _save(run: Path, manifest: dict[str, Any]) -> None:
+    (run / "run.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def _snapshot(run: Path) -> dict[Path, bytes]:
+    return {p: p.read_bytes() for p in run.iterdir()}
+
+
+def test_completed_record_keeps_producer_and_task_without_writing(run: Path) -> None:
+    manifest = _manifest(run)
+    manifest["code_sha256"] = "a" * 64
+    _save(run, manifest)
+    before = _snapshot(run)
+    result = inspect_safety_record(run)
+    assert result.status == result.execution_status == "completed"
+    assert result.code_sha256 == "a" * 64
+    assert (result.last_valid_step, result.last_valid_time_s, result.time_step_s) == (
+        2,
+        0.004,
+        0.002,
+    )
+    assert result.task_outcome == "unsuccessful"
+    assert not result.unobserved_remainder
+    assert _snapshot(run) == before
+
+
+def test_fresh_zero_budget_still_has_an_endpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = inspect_safety_record(_record(tmp_path / "zero", monkeypatch, [row(0)]))
+    assert result.last_valid_step == result.last_valid_time_s == 0
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("schema_version", True),
+        ("schema_version", 2),
+        ("scenario", "contact"),
+        ("status", "running"),
+        ("status", "failed"),
+        ("status", "partial"),
+        ("version", "unknown"),
+        ("geometry_revision", 1),
+        ("exposure", "other"),
+        ("execution_status", "failed"),
+        ("unobserved_remainder", 0),
+        ("last_valid_step", True),
+        ("last_valid_time_s", 0.002),
+        ("task_outcome", "seated"),
+        ("steps", True),
+        ("time_step_s", False),
+        ("code_sha256", "abc"),
+    ],
+)
+def test_rejects_unsupported_or_contradictory_run(
+    run: Path, key: str, value: object
+) -> None:
+    manifest = _manifest(run)
+    for group in (
+        manifest,
+        manifest["assessment"],
+        manifest["backend"]["safety"],
+        manifest["parameters"]["contact"]["wind"]["actuation"],
+    ):
+        if key in group:
+            group[key] = value
+            break
+    _save(run, manifest)
+    with pytest.raises(ValueError, match=key):
+        inspect_safety_record(run)
+
+
+def test_recovered_full_pair_does_not_override_export_failure(run: Path) -> None:
+    manifest = _manifest(run)
+    manifest["status"] = "failed"
+    manifest["partial_trajectory"] = manifest.pop("trajectory")
+    _save(run, manifest)
+    with pytest.raises(ValueError, match="status.*failed.*execution.*completed"):
+        inspect_safety_record(run)
+
+
+def test_probe_only_directory_has_no_run_manifest(tmp_path: Path) -> None:
+    (tmp_path / "probe.json").write_text("{}")
+    with pytest.raises(FileNotFoundError, match="run.json.*probe"):
+        inspect_safety_record(tmp_path)
+
+
+@pytest.mark.parametrize("name", ["run.json", "trajectory.csv", "trajectory.jsonl"])
+@pytest.mark.parametrize("link", ["symbolic", "hard", "directory"])
+def test_rejects_links_and_non_regular_files(run: Path, name: str, link: str) -> None:
+    path = run / name
+    target = path.rename(run.parent / name)
+    if link == "symbolic":
+        path.symlink_to(target)
+    elif link == "hard":
+        path.hardlink_to(target)
+    else:
+        path.mkdir()
+    with pytest.raises(ValueError, match=name):
+        inspect_safety_record(run)
+
+
+@pytest.mark.parametrize("csv", [False, True])
+@pytest.mark.parametrize(
+    "fault", ["../outside", "/absolute", "./alias", "sample_count", "sha256"]
+)
+def test_checks_both_descriptors_and_preserves_bad_inputs(
+    run: Path, csv: bool, fault: str
+) -> None:
+    manifest = _manifest(run)
+    spec = manifest["trajectory"]
+    if csv:
+        spec = spec["endpoint_csv"]
+    key = "file" if csv else "path"
+    path = run / spec[key]
+    if fault == "sha256":
+        with path.open("ab") as stream:
+            stream.write(b" ")
+    elif fault == "sample_count":
+        spec[fault] -= 1
+    else:
+        spec[key] = "./" + path.name if fault == "./alias" else fault
+    _save(run, manifest)
+    before = _snapshot(run)
+    with pytest.raises(
+        ValueError, match=fault if fault in {"sample_count", "sha256"} else key
+    ):
+        inspect_safety_record(run)
+    assert _snapshot(run) == before
+
+
+def _rewrite(run: Path, lines: list[str], *, csv: bool = False) -> None:
+    manifest = _manifest(run)
+    spec = manifest["trajectory"]
+    if csv:
+        spec = spec["endpoint_csv"]
+    path = run / spec["file" if csv else "path"]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    spec["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    _save(run, manifest)
+
+
+@pytest.mark.parametrize("csv", [False, True])
+@pytest.mark.parametrize("extra", [False, True])
+def test_counts_actual_data_rows_after_rehash(
+    run: Path, csv: bool, extra: bool
+) -> None:
+    lines = (
+        (run / ("trajectory.csv" if csv else "trajectory.jsonl"))
+        .read_text()
+        .splitlines()
+    )
+    _rewrite(run, [*lines, lines[-1]] if extra else lines[:-1], csv=csv)
+    with pytest.raises(ValueError, match="row count"):
+        inspect_safety_record(run)
+
+
+@pytest.mark.parametrize(
+    "old,new",
+    [("step_index", "time_s"), ("1,0.002", "0,0.002"), ("2,0.004", "2,0.002")],
+)
+def test_endpoint_csv_matches_grid(run: Path, old: str, new: str) -> None:
+    lines = (run / "trajectory.csv").read_text().replace(old, new, 1).splitlines()
+    _rewrite(run, lines, csv=True)
+    with pytest.raises(ValueError, match="trajectory.csv.*(step_index|time_s)"):
+        inspect_safety_record(run)
