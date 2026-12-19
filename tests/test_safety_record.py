@@ -11,17 +11,20 @@ import pytest
 from brics import recording
 from brics._placement_safety import evaluate_boundary
 from brics.examples.contact import ContactSample
-from brics.safety import SafetyConfig, SafetySample
+from brics.safety import BoxGeometry, ExclusionZone, SafetyConfig, SafetySample
 from brics.safety_record import inspect_safety_record
 from tests.test_contact_probe import samples as contact_samples
 from tests.test_safety_evaluator import config, geometry, row
 
 
 def _record(
-    path: Path, monkeypatch: pytest.MonkeyPatch, observations: list[ContactSample]
+    path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    observations: list[ContactSample],
+    zones: tuple[ExclusionZone, ...] = (),
 ) -> Path:
     """Use the actual evaluator and exporter around a synthetic contact history."""
-    scene_config = config(steps=len(observations) - 1)
+    scene_config = config(steps=len(observations) - 1, zones=zones)
 
     class Scene:
         def __init__(self, scene: SafetyConfig) -> None:
@@ -481,3 +484,91 @@ def test_cannot_delay_a_first_report_by_omitting_its_row_history(
     _rehash(reloaded, rows)
     with pytest.raises(ValueError, match="row 2.*events"):
         inspect_safety_record(reloaded)
+
+
+def test_initial_simultaneous_events_and_unresolved_zone_coverage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    zones = (
+        ExclusionZone("both", BoxGeometry((0, 0, -1), (0.01, 0.1, 0.1))),
+        ExclusionZone("edge", BoxGeometry((0.0625, 0, -1), (0.0125, 0.1, 0.1))),
+        ExclusionZone("thin", BoxGeometry((0.0502, 0, -1), (0.000001, 0.1, 0.1))),
+    )
+    result = inspect_safety_record(
+        _record(tmp_path / "zones", monkeypatch, [row(0), row(1)], zones)
+    )
+    hazards = {h.hazard_id: h for h in result.hazards}
+    assert len(hazards) == 9
+    assert hazards["zone:both"].event_count == 2
+    assert [e.channel_id for e in result.events if e.hazard_id == "zone:both"] == [
+        "payload",
+        "rigging",
+    ]
+    assert all(e.is_open and e.onset_bracket_s == (None, 0.0) for e in result.events)
+    edge = hazards["zone:edge"]
+    assert edge.violated and not edge.complete and edge.outcome == "violation"
+    assert edge.exposure is not None
+    assert edge.exposure.unresolved_duration_s == 0.002
+    assert (edge.exposure.continuous_lower_s, edge.exposure.continuous_upper_s) == (
+        0.0,
+        0.002,
+    )
+    thin = hazards["zone:thin"]
+    assert (
+        thin.applicable
+        and not thin.complete
+        and not thin.violated
+        and thin.outcome is None
+    )
+    speed = hazards["landing-normal"]
+    assert speed.complete and not speed.applicable and speed.outcome is None
+    assert speed.exposure is None and speed.observation_end_s == 0.0
+    assert hazards["clearance"].observation_end_s == 0.002
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("event_count", False),
+        ("outcome", "violation"),
+        ("violated", 0),
+        ("complete", False),
+        ("applicable", False),
+        ("observation_end_s", 0.002),
+        ("definition", "unknown"),
+        ("unresolved_duration_s", 0.001),
+        ("sampled_s", True),
+    ],
+)
+def test_rehashed_assessment_cannot_claim_inconsistent_coverage(
+    run: Path, field: str, value: object
+) -> None:
+    manifest = _manifest(run)
+    rows = _history(run)
+    hazard = rows[-1]["assessments"][0]
+    assert hazard["hazard_id"] == "clearance"
+    (hazard if field in hazard else hazard["exposure"])[field] = value
+    manifest["assessment"]["hazards"][0] = hazard
+    _save(run, manifest)
+    _rehash(run, rows)
+    with pytest.raises(ValueError, match=field):
+        inspect_safety_record(run)
+
+
+@pytest.mark.parametrize("key", ["hazards", "events", "landings"])
+def test_summary_must_agree_with_terminal_row(reloaded: Path, key: str) -> None:
+    manifest = _manifest(reloaded)
+    manifest["assessment"][key].pop()
+    _save(reloaded, manifest)
+    with pytest.raises(ValueError, match=key):
+        inspect_safety_record(reloaded)
+
+
+def test_missing_margin_throughout_cannot_look_clear(run: Path) -> None:
+    rows = _history(run)
+    for sample in rows:
+        sample["margins"].pop()
+    _rehash(run, rows)
+    with pytest.raises(ValueError, match="margin channels"):
+        inspect_safety_record(run)

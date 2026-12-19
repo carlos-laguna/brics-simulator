@@ -69,6 +69,26 @@ class RecordedEvent:
 
 
 @dataclass(frozen=True, slots=True)
+class RecordedHazard:
+    """Final assessment for one declared hazard, including any coverage gaps.
+
+    Outcome can be absent for incomplete or inapplicable observations.
+    Observation ends at the latest available stage in nominal seconds or
+    is absent without a force stage. Exposure contains recorded durations,
+    including historical continuous values, and is absent for landing speed.
+    """
+
+    hazard_id: str
+    outcome: str | None
+    violated: bool
+    applicable: bool
+    complete: bool
+    event_count: int
+    observation_end_s: float | None
+    exposure: SafetyExposure | None
+
+
+@dataclass(frozen=True, slots=True)
 class SafetyRecord:
     """Recorded export, execution and task results on the original time grid.
 
@@ -86,6 +106,7 @@ class SafetyRecord:
     unobserved_remainder: bool
     landings: tuple[RecordedLanding, ...] = ()
     events: tuple[RecordedEvent, ...] = ()
+    hazards: tuple[RecordedHazard, ...] = ()
 
 
 def inspect_safety_record(directory: Path) -> SafetyRecord:
@@ -116,6 +137,7 @@ def inspect_safety_record(directory: Path) -> SafetyRecord:
     with _at("run.json"):
         manifest = _decode(path.read_bytes())
         result = _summary(manifest)
+        channels = _channels(manifest)
         trajectory = _object(manifest["trajectory"], "trajectory")
         endpoint = _object(trajectory["endpoint_csv"], "endpoint_csv")
         _expect(trajectory, "path", "trajectory.jsonl")
@@ -131,7 +153,7 @@ def inspect_safety_record(directory: Path) -> SafetyRecord:
                     spec, "sha256", hashlib.file_digest(stream, "sha256").hexdigest()
                 )
     _check_endpoints(physical, result)
-    return _check_history(history, result, manifest["assessment"])
+    return _check_history(history, result, manifest["assessment"], channels)
 
 
 def _regular(path: Path) -> Path:
@@ -532,7 +554,129 @@ def _events(
     return result
 
 
-def _check_history(path: Path, run: SafetyRecord, assessment: _Object) -> SafetyRecord:
+def _channels(manifest: _Object) -> set[_Channel]:
+    """Check the recorded declarations against the fixed revision 2 tray."""
+    channels = {("swing-angle", "polar"), ("swing-rate", "direction")}
+    for surface in _SURFACES:
+        channels.update((h, surface) for h in ("landing-normal", "landing-tangent"))
+        channels.update(
+            ("clearance", f"{part}:{surface}") for part in ("payload", "rigging")
+        )
+        channels.update(
+            ("forbidden-contact", f"{kind}:{surface}")
+            for kind in ("geometry", "native")
+        )
+    zones = _objects(manifest["parameters"], "zones")
+    for zone in zones:
+        name = zone["name"]
+        if not isinstance(name, str) or not re.fullmatch("[a-z][a-z0-9-]{0,39}", name):
+            raise ValueError("invalid zone name")
+        hazard = "zone:" + name
+        if (hazard, "payload") in channels:
+            raise ValueError("duplicate zone name")
+        channels.update(((hazard, "payload"), (hazard, "rigging")))
+    declarations = _objects(manifest["backend"]["safety"], "hazards")
+    remaining = {h for h, _ in channels}
+    for item in declarations:
+        _expect(item, "version", METRIC_VERSION)
+        name = item["hazard_id"]
+        if not isinstance(name, str) or name not in remaining:
+            raise ValueError("invalid declared hazard_id")
+        remaining.remove(name)
+    if remaining:
+        raise ValueError("missing declared hazards")
+    return channels
+
+
+def _exposure(data: _Object, zone: bool, duration: float) -> SafetyExposure:
+    _expect(data, "definition", SafetyExposure().definition)
+    _expect(data, "observed_duration_s", duration)
+
+    def seconds(key: str) -> float:
+        value = _number(data, key)
+        if not 0 <= value <= duration:
+            raise ValueError(f"invalid {key}")
+        return value
+
+    lower = upper = None
+    unresolved = seconds("unresolved_duration_s")
+    if zone:
+        lower = seconds("continuous_lower_s")
+        upper = seconds("continuous_upper_s")
+        # Each duration accumulates up to 6000 steps independently.
+        if lower > upper or not math.isclose(lower + unresolved, upper, rel_tol=1e-11):
+            raise ValueError("zone bounds disagree with unresolved_duration_s")
+    else:
+        _expect(data, "continuous_lower_s", None)
+        _expect(data, "continuous_upper_s", None)
+        _expect(data, "unresolved_duration_s", 0.0)
+    return SafetyExposure(
+        sampled_s=seconds("sampled_s"),
+        continuous_s=seconds("continuous_s"),
+        maximum_continuous_s=seconds("maximum_continuous_s"),
+        observed_duration_s=duration,
+        continuous_lower_s=lower,
+        continuous_upper_s=upper,
+        unresolved_duration_s=unresolved,
+    )
+
+
+def _hazards(
+    sample: _Object,
+    margins: dict[_Channel, _Object],
+    events: list[RecordedEvent],
+    duration: float,
+) -> tuple[RecordedHazard, ...]:
+    items = _objects(sample, "assessments")
+    names = sorted({h for h, _ in margins})
+    if len(items) != len(names):
+        raise ValueError("missing or extra hazard assessments")
+    result = []
+    for item, name in zip(items, names, strict=True):
+        _expect(item, "hazard_id", name)
+        count = sum(event.hazard_id == name for event in events)
+        _expect(item, "event_count", count)
+        _expect(item, "violated", count > 0)
+        landing = name.startswith("landing-")
+        applicable = not landing or bool(sample["landings"])
+        _expect(item, "applicable", applicable)
+        end = (
+            sample["contact"]["contact_time_s"]
+            if landing
+            else sample["contact"]["wind"]["actuation"]["time_s"]
+        )
+        _expect(item, "observation_end_s", end)
+        exposure = None
+        if landing:
+            _expect(item, "exposure", None)
+        else:
+            exposure = _exposure(
+                _object(item["exposure"], "exposure"),
+                name.startswith("zone:"),
+                duration,
+            )
+        complete = exposure is None or exposure.unresolved_duration_s == 0
+        _expect(item, "complete", complete)
+        outcome = (
+            "violation"
+            if count
+            else "no violation"
+            if applicable and complete
+            else None
+        )
+        _expect(item, "outcome", outcome)
+        result.append(
+            RecordedHazard(
+                name, outcome, count > 0, applicable, complete, count, end, exposure
+            )
+        )
+    return tuple(result)
+
+
+def _check_history(
+    path: Path, run: SafetyRecord, assessment: _Object, channels: set[_Channel]
+) -> SafetyRecord:
+    duration = 0.0
     prior: _Object | None = None
     landings: list[RecordedLanding] = []
     events: list[RecordedEvent] = []
@@ -563,9 +707,11 @@ def _check_history(path: Path, run: SafetyRecord, assessment: _Object) -> Safety
                 new = _landings(sample, prior, count, run.time_step_s)
                 landings.extend(new)
                 current = _margins(sample, prior, new)
-                if prior and current.keys() != margins.keys():
+                if current.keys() != channels:
                     raise ValueError("changed margin channels")
                 events.extend(_events(sample, prior, current, margins, new))
+                if prior:
+                    duration += run.time_step_s
                 margins = current
                 prior = sample
                 count += 1
@@ -574,8 +720,11 @@ def _check_history(path: Path, run: SafetyRecord, assessment: _Object) -> Safety
     with _at("run.json assessment"):
         _check_copy(assessment["landings"], prior["landings"], "final landings")
         _check_copy(assessment["events"], prior["events"], "final events")
+        _check_copy(assessment["hazards"], prior["assessments"], "final hazards")
+        hazards = _hazards(prior, margins, events, duration)
     return replace(
         run,
+        hazards=hazards,
         landings=tuple(landings),
         events=tuple(
             replace(event, is_open=item["is_open"])
