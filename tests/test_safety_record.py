@@ -622,3 +622,29 @@ def test_denied_landing_needs_a_forbidden_candidate(reloaded: Path) -> None:
     _rehash(reloaded, rows)
     with pytest.raises(ValueError, match="row 5.*permitted"):
         inspect_safety_record(reloaded)
+
+
+def test_inspect_actual_rim_recording(simulation_device: str, tmp_path: Path) -> None:
+    from brics.examples.safety import safety_reference
+
+    directory = tmp_path / "rim"
+    recording.record_safety(
+        safety_reference("rim", device=simulation_device), directory
+    )
+    result = inspect_safety_record(directory)
+    assert result.task_outcome == "rim-strike"
+    assert [
+        (event.channel_id, event.time_s, event.reporting_time_s)
+        for event in result.events
+    ] == [
+        ("payload:rim_x_neg", 0.460, 0.460),
+        ("geometry:rim_x_neg", 0.510, 0.510),
+        ("native:rim_x_neg", 0.510, 0.512),
+    ]
+    assert [h.hazard_id for h in result.hazards if h.violated] == [
+        "clearance",
+        "forbidden-contact",
+    ]
+    (landing,) = result.landings
+    assert landing.surface == "rim_x_neg" and not landing.permitted
+    assert landing.onset_bracket_s == (0.508, 0.510)

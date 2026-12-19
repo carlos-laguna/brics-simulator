@@ -111,6 +111,9 @@ A malformed comparison sample raises an execution error and cannot establish
 a completed difference. An error displaying a returned report can occur
 after publication.
 
+For a completed placement run, [inspect the recording offline](examples/suspension-safety.md#inspect-one-completed-recording-offline)
+with the base Python package.
+
 Never infer completion from a directory or a trajectory alone. Check
 `status`, the advertised files, counts and hashes. Existing directories are
 refused even when empty. An interruption or write failure may leave no

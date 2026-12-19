@@ -60,6 +60,7 @@ The current implementation has a small set of working boundaries:
 | `safety`, `_placement_geometry`, `_placement_safety` | Plain declarations and records, geometry queries and measurement on copied data |
 | `cli` | Argument parsing, configuration construction and process exit behaviour |
 | `recording` | New output directories, trajectory files and explicit run outcomes |
+| `safety_record` | [Offline inspection](examples/suspension-safety.md#inspect-one-completed-recording-offline) of one completed placement run |
 | `determinism`, `pendulum_probe`, `actuation_probe`, `wind_probe`, `contact_probe`, `safety_probe` | Scene-specific replay and continuation comparisons and plain reports |
 | `restoration` | Compare copied contact and safety observations at matching steps and immediately before restore |
 | `_comparison` | Finite scalar subtraction shared by the scene probes |

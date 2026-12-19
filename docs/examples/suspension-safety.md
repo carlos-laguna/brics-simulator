@@ -86,6 +86,76 @@ Default thresholds were frozen before evaluating these references. Additional
 Python verification profiles isolate angle/rate violations, a near miss and
 simultaneous surfaces; they do not enlarge the physical operating envelope.
 
+### Inspect one completed recording offline
+
+On a machine with the BRICS wheel and its `newton` extra installed, record
+the one-second rim reference in a new directory.
+
+```bash
+brics safety --reference rim --device cpu --output-dir rim
+```
+
+Copy `rim/run.json`, `rim/trajectory.jsonl` and `rim/trajectory.csv` together.
+On the receiving machine install the base wheel in Python 3.12. From the
+parent of `rim`, run this without Newton or a GPU.
+
+```python
+from pathlib import Path
+
+from brics.safety_record import inspect_safety_record
+
+run = inspect_safety_record(Path("rim"))
+print(run.task_outcome, len(run.landings))
+for event in run.events:
+    print(event.channel_id, event.onset_bracket_s, event.reporting_time_s)
+```
+
+The CPU reference gives `rim-strike` and one landing. The times are seconds.
+
+| Channel | Onset bracket | First report |
+| --- | --- | --- |
+| `payload:rim_x_neg` (clearance) | 0.458–0.460 | 0.460 |
+| `geometry:rim_x_neg` (forbidden contact) | 0.508–0.510 | 0.510 |
+| `native:rim_x_neg` (forbidden contact) | 0.508–0.510 | 0.512 |
+
+The last two channels describe the same interval. The native force stage
+measured at 0.510 s appears at the next endpoint. Neither its report nor
+the bracket establishes the instant of impact or any sensor delay.
+`event.time_s` is the nominal measurement time, `native_time_s` the accumulated
+clock at that stage. An unknown preceding time stays `None`. Geometry at the
+final endpoint may have no subsequent force observation.
+
+The immutable result includes each channel event and landing once. Read
+`event.phase` and `policy_id` from the evaluating margin. Each landing keeps
+its own surface, phase, permission, pre-response speed maxima in m/s and
+separate witness indices into that force stage's contacts. Match by
+`native_index` within the reporting row. Multiple loaded points can belong to
+one landing. Unloading and reloading can produce another.
+
+Check `run.hazards` even for a seated task. The over-speed reference seats
+with a `landing-normal` violation. Without a landing that hazard is inapplicable.
+A zone can be violated and still have unresolved intervals. Inspect `complete`,
+`applicable`, `violated`, `observation_end_s` and any `exposure` bounds.
+Durations are recorded values. Keep `run.code_sha256` when interpreting
+[earlier exposure records](#reading-earlier-exposure-records).
+
+**Scope and errors.** Only ordinary schema 1 `safety` runs with completed export
+and execution, `placement-s0-v1`, geometry revision 2 and
+`endpoint-left-hold/native-interval-union-v1` are supported. A zero-step run
+has one initial observation. Missing or inaccessible files raise `OSError`.
+Unsupported records or inconsistent evidence raise `ValueError`. Probes,
+interrupted runs and [failed exports](#when-recording-fails) cannot supply
+this summary, even if the simulation completed.
+
+Use stable local files without links. Inspection checks both hashes and row
+counts, the budget, endpoint and force clocks, channel availability, first
+reports and their retained identities, loaded point witnesses and agreement
+between the final row and the manifest assessment. The CSV supplies only
+the endpoint index and time check. Other physical columns, unused metadata,
+intermediate assessment values and changes to extrema are outside the check.
+The reader does not authenticate the producer, reconstruct geometry or
+velocities, recompute exposure, replay physics or establish real-world safety.
+
 ## Declarations, thresholds and coverage
 
 All values below are **assumed illustrative placement parameters**, not calibrated,
