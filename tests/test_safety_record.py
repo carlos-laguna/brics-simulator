@@ -13,6 +13,7 @@ from brics._placement_safety import evaluate_boundary
 from brics.examples.contact import ContactSample
 from brics.safety import SafetyConfig, SafetySample
 from brics.safety_record import inspect_safety_record
+from tests.test_contact_probe import samples as contact_samples
 from tests.test_safety_evaluator import config, geometry, row
 
 
@@ -300,3 +301,94 @@ def test_even_the_last_json_object_must_be_unambiguous(run: Path, bad: str) -> N
         ValueError, match="trajectory.jsonl row 3.*(non-finite|duplicate|Expecting)"
     ):
         inspect_safety_record(run)
+
+
+@pytest.fixture
+def reloaded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    # A rising start disarms the seat. Step one arms it only for the next interval.
+    contacts = contact_samples()[1].contacts
+    assert contacts
+    normal = replace(
+        contacts[0],
+        point_world_m=(0, 0, -1.0704),
+        relative_normal_velocity_m_s=-0.04,
+        payload_point_velocity_world_m_s=(0, 0, -0.04),
+        relative_velocity_world_m_s=(0, 0, -0.04),
+    )
+    tangent = replace(
+        normal,
+        native_index=2,
+        relative_normal_velocity_m_s=0,
+        payload_point_velocity_world_m_s=(0.01, 0, 0),
+        relative_velocity_world_m_s=(0.01, 0, 0),
+        tangential_speed_m_s=0.01,
+    )
+    return _record(
+        tmp_path / "reload",
+        monkeypatch,
+        [
+            row(0, vz=0.001),
+            replace(row(1), contacts=(tangent, normal)),
+            replace(row(2), contacts=(normal,)),
+            row(3),
+            replace(row(4), contacts=(normal,)),
+        ],
+    )
+
+
+def test_landing_uses_prior_permission_and_distinct_speed_witnesses(
+    reloaded: Path,
+) -> None:
+    first, second = inspect_safety_record(reloaded).landings
+    assert (first.index, first.surface, first.phase, first.permitted) == (
+        0,
+        "seat",
+        "approach",
+        False,
+    )
+    assert first.onset_bracket_s == (None, 0.0)
+    assert first.reporting_time_s == 0.002
+    assert first.loaded_native_indices == (0, 2)
+    assert (first.maximum_approaching_speed_m_s, first.normal_witness_native_index) == (
+        0.04,
+        0,
+    )
+    assert (
+        first.maximum_tangential_speed_m_s,
+        first.tangential_witness_native_index,
+    ) == (0.01, 2)
+    assert (second.index, second.phase, second.permitted) == (1, "landing", True)
+    assert second.onset_bracket_s == (0.004, 0.006)
+    assert second.reporting_time_s == 0.008
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("reporting_time_s", 0.004),
+        ("onset_bracket_s", [0, 0]),
+        ("index", False),
+        ("phase", "dwell"),
+        ("permitted", True),
+        ("surface", "rim_x_neg"),
+        ("normal_witness_native_index", 2),
+        ("maximum_tangential_speed_m_s", False),
+        ("points", []),
+    ],
+)
+def test_inconsistent_first_landing_even_with_intact_final_record(
+    reloaded: Path, key: str, value: object
+) -> None:
+    rows = _history(reloaded)
+    rows[1]["landings"][0][key] = value
+    _rehash(reloaded, rows)
+    with pytest.raises(ValueError, match=rf"row 2.*{key}"):
+        inspect_safety_record(reloaded)
+
+
+def test_landing_cannot_disappear_during_loading(reloaded: Path) -> None:
+    rows = _history(reloaded)
+    rows[2]["landings"] = []
+    _rehash(reloaded, rows)
+    with pytest.raises(ValueError, match="row 3.*landings"):
+        inspect_safety_record(reloaded)
