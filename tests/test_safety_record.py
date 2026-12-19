@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
@@ -539,6 +539,9 @@ def test_initial_simultaneous_events_and_unresolved_zone_coverage(
         ("definition", "unknown"),
         ("unresolved_duration_s", 0.001),
         ("sampled_s", True),
+        ("sampled_s", 0.002),
+        ("continuous_s", 0.002),
+        ("maximum_continuous_s", 0.002),
     ],
 )
 def test_rehashed_assessment_cannot_claim_inconsistent_coverage(
@@ -648,3 +651,26 @@ def test_inspect_actual_rim_recording(simulation_device: str, tmp_path: Path) ->
     (landing,) = result.landings
     assert landing.surface == "rim_x_neg" and not landing.permitted
     assert landing.onset_bracket_s == (0.508, 0.510)
+
+
+@pytest.mark.parametrize("value", [None, False, "unavailable"])
+def test_applicable_margin_needs_a_measurement(run: Path, value: object) -> None:
+    rows = _history(run)
+    margin = rows[1]["margins"][0]
+    assert margin["applicable"] and margin["available"]
+    margin["value"] = value
+    _rehash(run, rows)
+    with pytest.raises(ValueError, match="row 2.*value"):
+        inspect_safety_record(run)
+
+
+def test_unloaded_rim_candidate_cannot_be_ignored(run: Path) -> None:
+    points = contact_samples()[1].contacts
+    assert points
+    rows = _history(run)
+    rows[1]["contact"]["contacts"] = [
+        asdict(replace(points[0], surface="rim_x_neg", normal_force_n=0))
+    ]
+    _rehash(run, rows)
+    with pytest.raises(ValueError, match="row 2.*applicable"):
+        inspect_safety_record(run)

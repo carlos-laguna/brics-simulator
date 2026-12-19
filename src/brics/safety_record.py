@@ -447,6 +447,7 @@ def _margins(
         landing = hazard.startswith("landing-")
         native = landing or channel.startswith("native:")
         available = not native or prior is not None
+        _expect(margin, "version", METRIC_VERSION)
         _expect(margin, "stage", "native-force" if native else "endpoint")
         _expect(margin, "time_s", contact["contact_time_s"] if native else endpoint)
         _expect(
@@ -471,6 +472,9 @@ def _margins(
             surface = channel.removeprefix("native:")
             if margin["applicable"] and surface not in candidates:
                 raise ValueError("native margin without a candidate")
+            # Only the armed seat can exempt an observed candidate.
+            if surface != "seat" or not (prior and prior["seat_permission"]):
+                _expect(margin, "applicable", surface in candidates)
             if (
                 surface in starts
                 and not starts[surface].permitted
@@ -482,9 +486,11 @@ def _margins(
         if type(margin["applicable"]) is not bool:
             raise ValueError("invalid applicable flag")
         if available and margin["applicable"]:
+            _number(margin, "value")
             if type(margin["violating"]) is not bool:
                 raise ValueError("invalid violating flag")
         else:
+            _expect(margin, "value", None)
             _expect(margin, "violating", None)
         margins[hazard, channel] = margin
     return margins
@@ -534,7 +540,6 @@ def _events(
         _expect(item, "channel_id", channel)
         _check_copy(item["first"], first, "first margin")
         _check_copy(item["preceding"], previous.get(key), "preceding margin")
-        _expect(first, "version", METRIC_VERSION)
         if not isinstance(first["policy_id"], str) or not first["policy_id"]:
             raise ValueError("invalid policy_id")
         landing = hazard.startswith("landing-")
@@ -647,10 +652,15 @@ def _exposure(data: _Object, zone: bool, duration: float) -> SafetyExposure:
         _expect(data, "continuous_lower_s", None)
         _expect(data, "continuous_upper_s", None)
         _expect(data, "unresolved_duration_s", 0.0)
+    sampled = seconds("sampled_s")
+    current = seconds("continuous_s")
+    longest = seconds("maximum_continuous_s")
+    if not current <= longest <= sampled:
+        raise ValueError("expected continuous_s <= maximum_continuous_s <= sampled_s")
     return SafetyExposure(
-        sampled_s=seconds("sampled_s"),
-        continuous_s=seconds("continuous_s"),
-        maximum_continuous_s=seconds("maximum_continuous_s"),
+        sampled_s=sampled,
+        continuous_s=current,
+        maximum_continuous_s=longest,
         observed_duration_s=duration,
         continuous_lower_s=lower,
         continuous_upper_s=upper,
@@ -692,6 +702,8 @@ def _hazards(
                 name.startswith("zone:"),
                 duration,
             )
+            if not count and exposure.sampled_s:
+                raise ValueError("positive sampled_s without a recorded event")
         complete = exposure is None or exposure.unresolved_duration_s == 0
         _expect(item, "complete", complete)
         outcome = (
