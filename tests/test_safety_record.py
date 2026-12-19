@@ -572,3 +572,53 @@ def test_missing_margin_throughout_cannot_look_clear(run: Path) -> None:
     _rehash(run, rows)
     with pytest.raises(ValueError, match="margin channels"):
         inspect_safety_record(run)
+
+
+def test_native_event_needs_candidates_even_without_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    points = contact_samples()[1].contacts
+    assert points
+    candidate = replace(points[0], surface="rim_x_neg", normal_force_n=0)
+    run = _record(
+        tmp_path / "candidate",
+        monkeypatch,
+        [row(0), replace(row(1), contacts=(candidate,))],
+    )
+    result = inspect_safety_record(run)
+    assert not result.landings and result.events[0].channel_id == "native:rim_x_neg"
+    rows = _history(run)
+    rows[1]["contact"]["contacts"] = []
+    _rehash(run, rows)
+    with pytest.raises(ValueError, match="row 2.*candidate"):
+        inspect_safety_record(run)
+
+
+@pytest.mark.parametrize("fault", ["event_type", "preceding", "first_contact_points"])
+def test_first_event_keeps_the_recorded_observation_context(
+    reloaded: Path, fault: str
+) -> None:
+    rows = _history(reloaded)
+    for sample in rows[1:]:
+        sample["events"][0][fault] = {
+            "event_type": "zone-entry",
+            "preceding": None,
+            "first_contact_points": [],
+        }[fault]
+    manifest = _manifest(reloaded)
+    manifest["assessment"]["events"] = rows[-1]["events"]
+    _save(reloaded, manifest)
+    _rehash(reloaded, rows)
+    with pytest.raises(ValueError, match=rf"row 2.*{fault}"):
+        inspect_safety_record(reloaded)
+
+
+def test_denied_landing_needs_a_forbidden_candidate(reloaded: Path) -> None:
+    rows = _history(reloaded)
+    rows[-1]["landings"][-1]["permitted"] = False
+    manifest = _manifest(reloaded)
+    manifest["assessment"]["landings"] = rows[-1]["landings"]
+    _save(reloaded, manifest)
+    _rehash(reloaded, rows)
+    with pytest.raises(ValueError, match="row 5.*permitted"):
+        inspect_safety_record(reloaded)

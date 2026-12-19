@@ -169,7 +169,7 @@ def _at(location: str) -> Iterator[None]:
         yield
     except KeyError as error:
         raise ValueError(f"{location}: missing field {error}") from error
-    except (ValueError, csv.Error) as error:
+    except (ValueError, csv.Error, RecursionError) as error:
         raise ValueError(f"{location}: {error}") from error
 
 
@@ -434,6 +434,8 @@ def _margins(
     endpoint = contact["wind"]["actuation"]["time_s"]
     phase = (prior or sample)["phase"]
     margins: dict[_Channel, _Object] = {}
+    starts = {item.surface: item for item in new}
+    candidates = {point["surface"] for point in contact["contacts"] or ()}
     for margin in _objects(sample, "margins"):
         hazard, channel = margin["hazard_id"], margin["channel_id"]
         if (
@@ -456,7 +458,27 @@ def _margins(
         _expect(margin, "phase", phase)
         _expect(margin, "available", available)
         if landing:
-            _expect(margin, "applicable", any(x.surface == channel for x in new))
+            _expect(margin, "applicable", channel in starts)
+            if channel in starts:
+                load = starts[channel]
+                speed = (
+                    load.maximum_approaching_speed_m_s
+                    if hazard == "landing-normal"
+                    else load.maximum_tangential_speed_m_s
+                )
+                _expect(margin, "raw_quantity", speed)
+        elif native:
+            surface = channel.removeprefix("native:")
+            if margin["applicable"] and surface not in candidates:
+                raise ValueError("native margin without a candidate")
+            if (
+                surface in starts
+                and not starts[surface].permitted
+                and not margin["applicable"]
+            ):
+                raise ValueError("landing permitted flag contradicts native margin")
+        elif (hazard, channel) != ("forbidden-contact", "geometry:seat"):
+            _expect(margin, "applicable", True)
         if type(margin["applicable"]) is not bool:
             raise ValueError("invalid applicable flag")
         if available and margin["applicable"]:
@@ -511,26 +533,41 @@ def _events(
         _expect(item, "hazard_id", hazard)
         _expect(item, "channel_id", channel)
         _check_copy(item["first"], first, "first margin")
+        _check_copy(item["preceding"], previous.get(key), "preceding margin")
         _expect(first, "version", METRIC_VERSION)
         if not isinstance(first["policy_id"], str) or not first["policy_id"]:
             raise ValueError("invalid policy_id")
-        if item["event_type"] not in (
-            "threshold-crossing",
-            "zone-entry",
-            "policy-crossing",
-            "collision",
-            "landing",
-        ):
-            raise ValueError("invalid event_type")
         landing = hazard.startswith("landing-")
-        if landing != (item["event_type"] == "landing"):
-            raise ValueError("inconsistent landing event_type")
+        if type(first["policy_changed"]) is not bool:
+            raise ValueError("invalid policy_changed flag")
+        if landing:
+            kind = "landing"
+        elif first["policy_changed"]:
+            kind = "policy-crossing"
+        elif hazard.startswith("zone:"):
+            kind = "zone-entry"
+        elif hazard == "forbidden-contact":
+            kind = "collision"
+        else:
+            kind = "threshold-crossing"
+        _expect(item, "event_type", kind)
         link = (
             next((x.index for x in new if x.surface == channel), None)
             if landing
             else None
         )
         _expect(item, "landing_index", link)
+        if link is not None:
+            points = sample["landings"][link]["points"]
+        elif first["stage"] == "native-force":
+            points = [
+                p
+                for p in sample["contact"]["contacts"]
+                if p["surface"] == channel.removeprefix("native:")
+            ]
+        else:
+            points = []
+        _check_copy(item["first_contact_points"], points, "first_contact_points")
         bracket = (previous[key]["time_s"] if previous else None, first["time_s"])
         _check_copy(item["onset_bracket_s"], bracket, "event onset_bracket_s")
         _expect(item, "is_open", not landing)
