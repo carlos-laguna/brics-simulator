@@ -216,8 +216,47 @@ def _check_endpoints(path: Path, run: SafetyRecord) -> None:
             raise ValueError("incomplete CSV row count")
 
 
+def _objects(data: _Object, key: str) -> list[_Object]:
+    items = data[key]
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        raise ValueError(f"expected array of objects for {key}")
+    return items
+
+
+def _check_clocks(
+    sample: _Object, contact: _Object, step: int, dt: float, previous: float
+) -> float:
+    wind = _object(contact["wind"], "wind")
+    actuation = _object(wind["actuation"], "actuation")
+    time = step * dt
+    _expect(actuation, "step_index", step)
+    _expect(actuation, "time_s", time)
+    if not step:
+        _expect(sample, "native_time_s", 0.0)
+        for key in (
+            "contacts",
+            "contact_time_s",
+            "native_contact_time_s",
+            "native_time_step_s",
+        ):
+            _expect(contact, key, None)
+        return 0.0
+
+    _objects(contact, "contacts")
+    _expect(contact, "contact_time_s", (step - 1) * dt)
+    _expect(contact, "native_contact_time_s", previous)
+    native = _number(sample, "native_time_s")
+    if _number(contact, "native_time_step_s") <= 0:
+        raise ValueError("invalid native_time_step_s")
+    # The servo bounds each increment. A float32 clock can drift off the grid.
+    if native <= previous or abs(native - previous - dt) > 1e-6 * max(1.0, time):
+        raise ValueError("inconsistent native_time_s increment")
+    return native
+
+
 def _check_history(path: Path, run: SafetyRecord) -> None:
     count = 0
+    previous = 0.0
     with path.open("rb") as stream:
         for line in stream:
             with _at(f"{path.name} row {count + 1}"):
@@ -228,6 +267,11 @@ def _check_history(path: Path, run: SafetyRecord) -> None:
                 final = count == run.last_valid_step
                 _expect(sample, "execution_status", "completed" if final else "running")
                 contact = _object(sample["contact"], "contact")
+                previous = _check_clocks(
+                    sample, contact, count, run.time_step_s, previous
+                )
+                if not final:
+                    _expect(contact, "outcome", "pending")
                 if final and contact["outcome"] != run.task_outcome:
                     raise ValueError("task_outcome differs from final contact outcome")
                 count += 1

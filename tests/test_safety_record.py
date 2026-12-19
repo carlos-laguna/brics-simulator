@@ -225,3 +225,78 @@ def test_endpoint_csv_matches_grid(run: Path, old: str, new: str) -> None:
     _rewrite(run, lines, csv=True)
     with pytest.raises(ValueError, match="trajectory.csv.*(step_index|time_s)"):
         inspect_safety_record(run)
+
+
+def _history(run: Path) -> list[dict[str, Any]]:
+    return [
+        json.loads(line)
+        for line in (run / "trajectory.jsonl").read_bytes().splitlines()
+    ]
+
+
+def _rehash(run: Path, rows: list[dict[str, Any]]) -> None:
+    _rewrite(run, [json.dumps(sample) for sample in rows])
+
+
+@pytest.mark.parametrize(
+    "step,key,value",
+    [
+        (0, "contacts", []),
+        (0, "native_contact_time_s", 0.0),
+        (0, "native_time_step_s", 0.002),
+        (0, "native_time_s", False),
+        (1, "contacts", None),
+        (1, "contact_time_s", 0.002),
+        (1, "step_index", True),
+        (1, "step_index", 0),
+        (1, "step_index", 2),
+        (2, "time_s", 0.002),
+        (2, "native_time_step_s", 0),
+        (2, "native_contact_time_s", 0.001),
+        (2, "native_time_s", 0.006),
+        (2, "version", "other"),
+        (2, "execution_status", "running"),
+    ],
+)
+def test_consecutive_endpoints_and_preceding_force_stages(
+    run: Path, step: int, key: str, value: object
+) -> None:
+    rows = _history(run)
+    sample = rows[step]
+    contact = sample["contact"]
+    for obj in (sample, contact, contact["wind"]["actuation"]):
+        if key in obj:
+            obj[key] = value
+            break
+    _rehash(run, rows)
+    with pytest.raises(ValueError, match=rf"trajectory.jsonl row {step + 1}.*{key}"):
+        inspect_safety_record(run)
+
+
+def test_native_clock_can_accumulate_differently(run: Path) -> None:
+    rows = _history(run)
+    native_dt = 0.0020000000949949026
+    for i in (1, 2):
+        rows[i]["native_time_s"] = i * native_dt
+        rows[i]["contact"].update(
+            native_contact_time_s=(i - 1) * native_dt, native_time_step_s=native_dt
+        )
+        for margin in rows[i]["margins"]:
+            margin["native_time_s"] = (
+                i - int(margin["stage"] == "native-force")
+            ) * native_dt
+    _rehash(run, rows)
+    assert inspect_safety_record(run).last_valid_time_s == 0.004
+
+
+@pytest.mark.parametrize(
+    "bad", ['"extra": NaN', '"extra": 1e400', '"phase": "landing"', '"broken":']
+)
+def test_even_the_last_json_object_must_be_unambiguous(run: Path, bad: str) -> None:
+    lines = (run / "trajectory.jsonl").read_text().splitlines()
+    lines[-1] = lines[-1][:-1] + ", " + bad + "}"
+    _rewrite(run, lines)
+    with pytest.raises(
+        ValueError, match="trajectory.jsonl row 3.*(non-finite|duplicate|Expecting)"
+    ):
+        inspect_safety_record(run)
