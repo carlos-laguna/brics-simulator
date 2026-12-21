@@ -171,6 +171,8 @@ environment requirements. Tests of simulated physics should exercise the
 actual physics engine.
 
 Use `pytest` in the activated project environment, or `uv run --no-sync pytest`.
+From the repository root, automatic discovery includes the source experiments
+and skips the top-level `outputs/` directory where runs write generated files.
 The default host run skips GPU tests with a reason in the summary. Use the
 [GPU workflow](README.md#run-physics-checks-on-an-nvidia-gpu) to execute them.
 Keep simulator imports inside integration test functions or fixtures so collection
