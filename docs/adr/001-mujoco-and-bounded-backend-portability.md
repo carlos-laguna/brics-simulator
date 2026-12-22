@@ -1,4 +1,6 @@
-# 001: Start with native MuJoCo
+<a id="001-start-with-native-mujoco"></a>
+
+# ADR 001 · Start with native MuJoCo
 
 **Status:** Rejected on 2026-11-19 in favour of [ADR 005](005-isaac-lab-and-newton.md).
 
@@ -16,13 +18,12 @@ replaced the plan to start with native MuJoCo and later integrate Unreal.
 
 The rejection concerns the initial backend choice. Bounded backend independence
 remains part of the [architecture](../architecture.md#bounded-backend-independence).
-Native MuJoCo remains a possible CPU option or independent comparison; Newton's
-MJWarp solver is a separate integration within the selected stack.
+A separate MuJoCo backend remains an option for independent comparison.
 
 ## Consequences
 
-The initially verified simulation environment needed an NVIDIA GPU. Newton CPU
-execution for the free-fall example now has its own native installation and
-[reference checks](../examples/free-fall.md#verification-record). This does not add
-a MuJoCo backend. Additional backends must declare their approximations; shared
-inputs do not guarantee equivalent dynamics.
+The original GPU workflow now has a [native CPU alternative](../examples/free-fall.md#verification-record).
+For [suspension](../examples/pendulum.md#solver-and-compliance), Newton already
+uses MuJoCo C on CPU and MuJoCo Warp on GPU. Newton owns the simulation in
+both cases. Any additional backend must declare its approximations. Shared
+inputs alone cannot establish equivalent dynamics.

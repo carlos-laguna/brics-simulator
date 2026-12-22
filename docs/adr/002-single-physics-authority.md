@@ -1,4 +1,6 @@
-# 002: Give one backend ownership of physics and one runner ownership of stepping
+<a id="002-give-one-backend-ownership-of-physics-and-one-runner-ownership-of-stepping"></a>
+
+# ADR 002 · Give one backend ownership of physics and one runner ownership of stepping
 
 **Status:** Accepted on 2026-12-05, confirming the approach used by the
 [free-fall example](../examples/free-fall.md).

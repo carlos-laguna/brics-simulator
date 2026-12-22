@@ -19,16 +19,17 @@ every physical model can run unchanged in every simulator, or that equivalent
 parameter names produce equivalent dynamics.
 
 Python is the application language, as confirmed in
-[ADR 004](adr/004-python-application-layer.md). The planned task layer uses Isaac Lab
-with Newton dynamics. The current free-fall example calls Newton directly from the
-kit-less Isaac Lab environment. Its local loop owns all step requests.
+[ADR 004](adr/004-python-application-layer.md). The six [reference commands](commands.md) call
+Newton directly, either natively or inside the pinned kit-less Isaac Lab
+image. Each scene owns its stepping loop. The [platform decision](adr/005-isaac-lab-and-newton.md)
+also calls for a future Isaac Lab task layer.
 
 ## Dependencies and execution devices
 
-The agreed packaging direction is a small base package plus one optional `newton`
-extra containing Newton, Warp, MuJoCo and MuJoCo Warp. The base package keeps
-ordinary imports,
-application data and simulator-independent validation usable without the engine.
+The base package supports ordinary imports, configuration checks and
+[offline inspection](examples/suspension-safety.md#inspect-one-completed-recording-offline)
+of completed `brics safety` runs. Simulation needs the optional `newton`
+extra or the engine packages in the pinned image.
 Development and documentation tools remain in their respective dependency groups.
 The extra is declared and has a clean native installation check. Installed-wheel
 tests separately check the base package and actual CPU and GPU physics execution.
@@ -60,7 +61,7 @@ The current implementation has a small set of working boundaries:
 | `safety`, `_placement_geometry`, `_placement_safety` | Plain declarations and records, geometry queries and measurement on copied data |
 | `cli` | Argument parsing, configuration construction and process exit behaviour |
 | `recording` | New output directories, trajectory files and explicit run outcomes |
-| `safety_record` | [Offline inspection](examples/suspension-safety.md#inspect-one-completed-recording-offline) of one completed placement run |
+| `safety_record` | Check and summarise one completed `brics safety` recording |
 | `determinism`, `pendulum_probe`, `actuation_probe`, `wind_probe`, `contact_probe`, `safety_probe` | Scene-specific replay and continuation comparisons and plain reports |
 | `restoration` | Compare copied contact and safety observations at matching steps and immediately before restore |
 | `_comparison` | Finite scalar subtraction shared by the scene probes |
@@ -350,7 +351,9 @@ and unavailable-versus-empty semantics; endpoint CSV remains compatible with the
 wind fields. The [contact guide](examples/suspension-contact.md) defines the fixed
 law, separate contact envelope, timing, history and safety limitations.
 
-### Bounded S0 ownership and data flow
+<a id="bounded-s0-ownership-and-data-flow"></a>
+
+### Placement safety measurements and data flow
 
 `_SafetyScene` adds one completed-boundary evaluator call after inherited contact
 extraction and physical validity checks. `_ActuationScene.advance` remains the sole
@@ -361,11 +364,11 @@ with forward evaluation. There is no new scene language or episode-runner layer.
 
 `SafetyConfig` holds immutable physical inputs and explicit hazard declarations;
 `SafetySample` holds margins, phase, raw landing points, events, exposure and
-per-hazard assessments. `SafetyCheckpoint` wraps the PR 6 physical/contact inventory
+per-hazard assessments. `SafetyCheckpoint` wraps the contact checkpoint
 with that actual evaluator history. Compatibility includes thresholds, geometry,
 provenance and metric/phase/exposure versions. Recorded task outcome, execution and
 assessment completeness remain separate. Pure measurement geometry does not create
-a second physics authority. The [S0 guide](examples/suspension-safety.md) specifies
+a second physics authority. The [measurement guide](examples/suspension-safety.md) specifies
 causal permission, stages, conservative temporal coverage and exact continuation.
 
 ## Cameras and rendering

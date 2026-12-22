@@ -21,8 +21,9 @@ and state for each call and accepts these arguments.
 | `device` | Explicit `cpu` or `cuda:N` device; defaults to `cuda:0` and never silently falls back |
 
 Device selection is separate from dependency installation. Both CPU and GPU need
-Newton and Warp, supplied by the optional `newton` extra. Native CPU verification
-is limited to this scenario and its semi-implicit Euler solver; see the
+Newton and Warp, supplied by the optional `newton` extra. These checks cover free fall
+with the semi-implicit Euler solver. [Suspension](pendulum.md#verification-record)
+has separate CPU and GPU checks with Newton’s MuJoCo solver. See the
 [dependency and device policy](../architecture.md#dependencies-and-execution-devices).
 
 Positive Z points upwards. A positive initial velocity launches the sphere upwards.
@@ -102,7 +103,7 @@ If writing a failure report also fails, the shared recorder attaches a note to
 the primary exception and tries once to write a reduced failed record. This can
 omit environment and backend details. Both attempts require strict finite JSON.
 If neither succeeds, the original exception still propagates. The
-[S0 prefix rules](suspension-safety.md#when-recording-fails) apply only to that
+[rules for retaining assessed safety samples](suspension-safety.md#when-recording-fails) apply only to that
 scene's ordinary episode recordings.
 
 Malformed input is rejected before creating a run directory. Existing directories

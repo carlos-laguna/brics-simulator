@@ -1,4 +1,6 @@
-# 004: Use Python for the application layer
+<a id="004-use-python-for-the-application-layer"></a>
+
+# ADR 004 · Use Python for the application layer
 
 **Status:** Accepted on 2026-12-05, confirming the existing Python package and
 [free-fall interface](../examples/free-fall.md#python-interface).

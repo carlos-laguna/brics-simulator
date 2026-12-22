@@ -1,4 +1,6 @@
-# 006: Represent safety as declared hazards and evaluator-owned measurement
+<a id="006-represent-safety-as-declared-hazards-and-evaluator-owned-measurement"></a>
+
+# ADR 006 · Represent safety as declared hazards and evaluator-owned measurement
 
 **Status:** Accepted on 2026-12-10.
 
@@ -15,7 +17,7 @@ safety layer that would confound controller comparisons.
 ## Decision
 
 Represent each hazard as a declared scenario entity with recorded provenance,
-expose continuous signed margins at physics rate through the evaluator, and
+have the evaluator sample signed margins at physics rate, and
 record violations as timestamped events with context, following the existing
 measurement definitions. The platform measures; it does not enforce. Guard or
 fallback controllers are optional, versioned consumers. Thresholds are
@@ -31,11 +33,14 @@ implementations.
 
 ## Consequences
 
-Safety measurement becomes a platform contract: hazard entities, margin
-channels, event records and scenario suites are versioned and testable, and
-every episode outcome is accounted for, including invalid and out-of-envelope
-runs. The platform makes no real-world safety, injury, electrical or
-compliance claims; those limits are documented with the framework. Follow-up
-work is phased in the [safety framework](../safety.md) and starts only with the
-suspended-load reference scene, whose records should adopt the margin and
-event schema from the outset.
+Hazards, margin channels and event records need versioned definitions and
+tests. Account for invalid runs and excursions outside the supported range.
+These measurements cannot establish real-world safety, injury, electrical
+risk or compliance.
+
+The [placement evaluator](../examples/suspension-safety.md) implements this
+decision for one tray. It samples margins at physics rate and preserves
+[evaluator history](../examples/suspension-safety.md#checkpoint-inventory-and-lifetime)
+through restoration. Possible zone crossings between samples can remain
+unresolved. A load can seat despite a landing-speed violation.
+[Wider scenario suites](../safety.md#implementation-strategy) remain planned.

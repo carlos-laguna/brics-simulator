@@ -2,6 +2,8 @@
 
 **19/11/2026** · Supporting evidence for [ADR 005](005-isaac-lab-and-newton.md).
 Versions, capabilities and terms below are those reviewed for this decision.
+For the current implementation and the distinction between running Newton
+and integrating Isaac Lab tasks, see [what runs today](005-isaac-lab-and-newton.md#what-runs-today).
 
 Recommendation: start with a minimum implementation on Isaac Lab 3.0 with Newton
 physics; add full Isaac Sim when a task needs features such as RTX LiDAR or ROS 2. It
