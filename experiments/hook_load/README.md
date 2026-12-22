@@ -83,3 +83,20 @@ the centre of mass start at m(b² + c²)/12 and cycle through the axes. See
 per scalar in its SI unit or quaternion component. Near 2 m this covers about
 20 float32 spacings for casts and short transforms. It measures representation
 error only.
+
+## Static receiver reference
+
+The [independent fit calculation](fit.py) uses the seated block at the design
+pose above. A flat seat at Z = 0.647 m meets the undersides of both bands.
+The casting and its proxy still have 3 mm below them. The 0.740 × 0.504 m
+opening is centred at (0.430, 0) in plan. The front guide at Y = −0.252 m
+leaves 12 mm to the proxy but only 4 mm to the rivets.
+
+Each gap is measured along the inward normal from the finite face to the
+nearest solid. Positive means clear, zero means touch and negative means
+overlap. Each face must cover the solid's projection. Partial coverage
+needs a different calculation. Two coordinates at 5 µm each give a 10 µm
+error budget for their difference. Require more than that at every guide.
+Only the band bases may meet the seat and both must be within ±10 µm.
+These are numerical checks on invented dimensions, without manufacturing
+or placement tolerances.
