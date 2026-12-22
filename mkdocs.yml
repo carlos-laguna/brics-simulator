@@ -9,29 +9,31 @@ theme:
   name: mkdocs
 nav:
   - Overview: index.md
-  - Project scope: project-scope.md
-  - Architecture: architecture.md
-  - Validation and limitations: validation.md
-  - Safety framework: safety.md
-  - Interpretability bridge: interpretability.md
-  - Reference commands: commands.md
-  - Free-fall example: examples/free-fall.md
-  - Pendulum reference: examples/pendulum.md
-  - Suspension checkpoints: examples/suspension-checkpoints.md
-  - Suspension actuation: examples/suspension-actuation.md
-  - Suspension wind: examples/suspension-wind.md
-  - Receiving-fixture contact: examples/suspension-contact.md
-  - Placement safety S0: examples/suspension-safety.md
-  - Distribution: distribution.md
-  - Platform roadmap: roadmap.md
+  - Commands: commands.md
+  - Examples:
+      - Free fall: examples/free-fall.md
+      - Pendulum: examples/pendulum.md
+      - Suspension checkpoints: examples/suspension-checkpoints.md
+      - Vertical actuation: examples/suspension-actuation.md
+      - Prescribed wind: examples/suspension-wind.md
+      - Receiving-tray contact: examples/suspension-contact.md
+      - Placement safety measurements: examples/suspension-safety.md
+  - Platform:
+      - Project scope: project-scope.md
+      - Architecture: architecture.md
+      - Validation and limitations: validation.md
+      - Safety framework: safety.md
+      - Distribution: distribution.md
+      - Roadmap: roadmap.md
+      - Interpretability proposal: interpretability.md
+      - References: references.md
   - Decisions:
       - Register: adr/README.md
-      - Native MuJoCo first: adr/001-mujoco-and-bounded-backend-portability.md
+      - Native MuJoCo first (rejected): adr/001-mujoco-and-bounded-backend-portability.md
       - Physics authority: adr/002-single-physics-authority.md
-      - Unreal rendering and sensors: adr/003-optional-rendering-and-middleware.md
+      - Unreal rendering (rejected): adr/003-optional-rendering-and-middleware.md
       - Python application layer: adr/004-python-application-layer.md
       - Isaac Lab and Newton: adr/005-isaac-lab-and-newton.md
       - Safety as measured capability: adr/006-safety-as-measured-platform-capability.md
       - Platform decision brief: adr/platform-decision-brief.md
       - Template: adr/template.md
-  - References: references.md

@@ -6,6 +6,10 @@ For a replay and restoration check, use `brics determinism --scene NAME`.
 Omitting `--scene` selects `free-fall`. The same commands work with
 `python -m brics` in the [installed environment](distribution.md).
 
+In a checkout, [install the engine](index.md#try-free-fall-on-cpu) once,
+then prefix the examples with `uv run --no-sync`. For example, use
+`uv run --no-sync brics safety --help` to see the available references.
+
 Every experiment needs a **new** `--output-dir`. Choose `--device cpu` or
 an explicit CUDA device such as the default `cuda:0`. An unavailable device
 fails at execution without switching to another device. Help and argument

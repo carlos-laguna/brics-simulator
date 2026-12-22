@@ -1,7 +1,8 @@
 # Platform roadmap
 
-The next goal is to run and evaluate one suspended-load placement task under wind
-and imperfect sensing. Start with a controller that uses ground-truth state, then
+The [reference examples](index.md#read-in-this-order) are building blocks for a
+future suspended-load placement task under wind and imperfect sensing.
+Start with a controller that uses ground-truth state, then
 compare it with one that uses camera estimates. The sequence below is provisional.
 Each stage depends on evidence from the preceding work.
 
@@ -14,17 +15,30 @@ Each stage depends on evidence from the preceding work.
   [prescribed wind](examples/suspension-wind.md) and
   [fixture contact](examples/suspension-contact.md) cover a taut load and a
   frictionless tray. Seating shares the load with the suspension.
-- [Safety S0](examples/suspension-safety.md) measures landing, clearance, forbidden
-  contact, swing and static zones. Replay and restoration preserve evaluator history.
+- [Placement safety measurements](examples/suspension-safety.md) cover
+  landing speed, clearance, forbidden contact, swing and static zones.
+  Replay and restoration preserve evaluator history.
   Zone exposure includes bounds for unresolved crossings.
+- The [offline reader](examples/suspension-safety.md#inspect-one-completed-recording-offline)
+  checks a completed `brics safety` recording without running the engine.
+  The [placement review](validation.md#placement-review) documents the
+  corrections and the limits that still apply.
+
+## Checkout experiments
+
+The [solver comparison](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/suspension_solver/PROTOCOL.md)
+informed the pendulum. The [hook, sling and block](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/hook_load/README.md)
+are a separate **static** design. The OpenUSD articulation list omitted
+the hook. Newton on CPU stopped at the fixed support before returning a
+model. Neither experiment ships with BRICS.
 
 ## Near-term milestones
 
-First address the [placement review findings](validation.md#placement-review)
-with focused regression tests. Trace a delayed observation through the controller's
-decision, applied command and resulting motion. For candidate rigs, compare the
-imported bodies, joint connections and attachment frames with the source before
-testing motion.
+Before testing motion, compare the imported bodies, joint connections,
+limits and attachment frames with the source. For a controller, trace a
+delayed observation through the decision, applied command and resulting
+motion. The [platform choice](adr/005-isaac-lab-and-newton.md) leaves
+Isaac Lab task integration and sensing as future work.
 
 | Planned stage | Evidence needed to proceed |
 | --- | --- |
