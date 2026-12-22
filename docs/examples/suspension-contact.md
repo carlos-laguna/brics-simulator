@@ -1,9 +1,9 @@
 # Receiving-fixture contact
 
-PR 6 adds a bounded receiving-tray reference to the scene-owned suspension,
-velocity-servo and prescribed-wind lifecycle. This guide records its physical
-contract, native observations, event definitions and continuation gate. The verification section distinguishes passing references
-from retained failed candidates. No result here implements safety S0.
+The tray reference simulates a suspended box approaching a frictionless
+fixture. A successful seat shares the weight with the suspension. The one-second
+rim run completes with the task outcome `rim-strike`. See the
+[measurements](suspension-safety.md) for the separate hazard assessment.
 
 ## Physical construction and scope
 
@@ -14,7 +14,7 @@ identity local transform. These explicit inertias are **not** the inertias of a
 uniform 0.1 m cube. Native float32 import and inertial diagonalisation precede even
 CPU MuJoCo C's float64 dynamics; adding geometry preserves the original inertial
 arrays exactly. The intended diagonal agrees within 2e-9 kg m². The initial
-investigation used 1e-9 kg m²; inspecting the unchanged PR 5 baseline found an
+investigation used 1e-9 kg m²; inspecting the unchanged wind model found an
 imported eigenvalue of 0.003999998327 kg m². The construction check therefore
 requires exact old/new native arrays plus a four-float32-ULP (2e-9 kg m²) bound
 on the intended inertia. This corrects the construction-precision assumption;
@@ -107,7 +107,7 @@ static fixture's body, not a simulated additional mass.
 
 The fixed contact-family solver uses Euler, Newton constraints, 100 iterations,
 tolerance **1e-12**, and `update_data_interval=1`. The tighter convergence setting
-was required by predeclared native momentum checks; contact-free PR 0–5 retain
+was required by predeclared native momentum checks; contact-free references retain
 1e-8. CPU uses its native `mjc_BoxBox` primitive. GPU explicitly selects native
 `collision_primitive_core.box_box` using the `NATIVECCD` disable bit. The initial
 GPU generic convex path was rejected after missing shallow contacts at 1 ms.
@@ -306,7 +306,7 @@ dissipative contact.
 Predeclared tolerances are 2e-6 N s linear and 2e-7 N m s angular per interval,
 1e-5 N s per-body full-episode linear, 2e-5 N s combined vertical and 2e-6 N m s
 full-episode angular. Settled force checks use 0.02 N over [2,3] s. Sensitivity
-screens compare 1/2 ms and contact time constants 0.016/0.020/0.024 s: onset/removal
+screens compare 1 and 2 ms and contact time constants 0.016/0.020/0.024 s: onset/removal
 brackets within 0.01 s, aggregate peak within 30%, total impulse within 5%, penetration
 below 2 mm and unchanged reference outcome/continuous dwell. These physical and
 sensitivity tolerances are never used as replay/restoration tolerances.
@@ -392,8 +392,8 @@ and rim simultaneously; offset 0.019 m clears the rim. Raw intervals retain both
 surfaces and multiplicity changes. At +0.021 m both devices bracket rim unloading
 at [0.776,0.778] s and reloading at [0.778,0.780] s while the seat becomes loaded.
 These are separate pair loading events; the intervening zero-load interval is
-retained rather than merged. The 1/2 ms and 0.016/0.024 s
-contact-time sensitivity matrix passes its original outcome, dwell, impulse, force,
+retained rather than merged. Tests at 1 and 2 ms with contact time constants of
+0.016 and 0.024 s pass the original outcome, dwell, impulse, force,
 penetration and bracket thresholds on both devices after fixed path/accuracy
 selection. Halving the timestep changes peak normal force by at most 0.041%,
 normal impulse by at most 0.015%, and onset upper bounds by 1 ms; removal upper
@@ -503,8 +503,9 @@ brics determinism --scene contact --reference release --snapshot-step 1100 \
 The reference profiles are: `seat`, -0.02 m/s from zero for 3 s; `rim`, the same
 command with fixture X=0.11 m for 1 s; `release`, -0.02 then +0.02 m/s at 2 s,
 ending at 3 s. Here release means commanded lift-away from the fixture; it never
-releases the tendon or changes the constraint graph. Budgets may be truncated, including zero-step runs, within the
-original bounded duration. CLI wind defaults to zero for contact; the existing
+releases the tendon or changes the constraint graph. `--steps` can shorten
+or extend the budget from zero to 6 s. The physical guards still apply,
+so an extended rim run can fail. CLI wind defaults to zero for contact. The
 signed baseline and one absolute rectangular gust flags apply. Coincident inputs
 are both selected at the interval boundary before collision/force resolution.
 There is no general scripting/controller framework.
@@ -627,14 +628,14 @@ exit 2.
 ## Verification record and retained failures
 
 The repository audit started from fetched `main` at
-`97dc99e27f8fe1febbb3061ff383a72f09f3b436` (PR 5 squash #24). Its complete tree
+`97dc99e27f8fe1febbb3061ff383a72f09f3b436` (wind squash #24). Its complete tree
 matched verified `feat/suspension-wind` tip
 `f5978f075c820e11b4a57d7ddb62cd5f7694dd76`. `feat/suspension-contact` was created
-from that updated main; the PR 5 branch was preserved, with no stacking dependency.
+from that updated main.
 
 Measured host: Linux x86-64, Python 3.12.15, Newton 1.6.1, Warp 1.17.0,
 MuJoCo/MuJoCo Warp 3.12.0, RTX 5070 Ti, driver 595.112.07. These are measurements
-of this checkout, not a portability claim or copied PR 5 result. The pinned image
+of this checkout, not a portability claim or copied wind result. The pinned image
 uses Python 3.12.3 with the same four engine pins. Its digest is
 `nvcr.io/nvidia/isaac-lab@sha256:d47169952b55effb46dba8f79761d381532b521561ecba38a3019adc7648884b`;
 wheel checks inherit its engines with `--no-deps`, without re-resolution. Generated protocols,
@@ -733,44 +734,25 @@ construction inventory; `cpu-*-probe/` and `cuda-0-*-probe/` raw JSONL/CSV and s
 replay/restore reports; `physical-residuals.json`, `sensitivity-summary.json` and
 `capture-matrix.json`; `final-verification-index.json`, command/status logs, artifact manifests and
 rendered screenshots. These ignored files are useful local evidence, not supported
-execution dependencies. The GitHub workflow was inspected but has not been run
-remotely: this work is local, unpushed and unpublished.
+execution dependencies. These results cover local verification at the time
+of the contact change.
 
-## PR 7 safety S0 handoff
+<a id="pr-7-safety-s0-handoff"></a>
 
-PR 6 supplies evaluator truth prerequisites, not S0 or controller observations.
-PR 7 must separately establish all documented S0 criteria:
+## Contact observations for the evaluator
 
-- Landing speed at actual force-stage contact points, including rotational point
-  velocity and both bodies, with discrete onset brackets and no post-impact substitute.
-- Phase-aware clearance that permits declared seat contact while retaining rim and
-  forbidden-pair collisions. The SAT gap is not a general signed-distance sensor.
-- Swing angle/rate alongside payload orientation/angular velocity; these are different
-  quantities after off-centre contact.
-- Static exclusion-zone geometry, margins, occupancy/exposure duration and zone-entry
-  references. PR 6 has no zones or zone-entry evaluator.
-- Versioned thresholds, margins, event definitions and outcome taxonomy, including
-  clean seat, rim strike, zone entry and over-speed landing references. Current
-  numerical guards and task labels are not hazard thresholds.
-- Separation of evaluator truth from any future controller observations, with honest
-  observation availability, clocks and missing-data policy.
-- Contact-metric sensitivity and retained failing episodes, including collision-path
-  effects, force-stage errors, short removals and unsupported rotation.
-- Restore preservation of future safety history: previous margin samples, phase,
-  first-entry/onset brackets, continuous and cumulative exposure, maxima/impulses,
-  open hazard events, threshold/version identity and any evaluator filtering state.
+The contact scene records force-stage points, clocks and loading events.
+Use the [landing measurements](suspension-safety.md#native-landing-and-forbidden-contact)
+for relative point speeds including rotation. A later endpoint velocity
+cannot replace the onset observation. The separating-axis gap alone cannot
+give Euclidean clearance.
 
-Passing the bounded clean-seat/rim references does **not** implement safety S0,
-establish real-world safety or calibrated impact behaviour, or automatically
-complete reusable placement, camera/perception, safety or other roadmap milestones.
+<a id="pr-7-evaluator-extension"></a>
 
-## PR 7 evaluator extension
+## Placement safety measurements
 
-The [bounded safety S0 guide](suspension-safety.md) now specifies declarations,
-compiled endpoint geometry, phase-aware permission, native landing-point speed,
-forbidden collision, swing, static zones, exposure and evaluator-history checkpoints.
-It preserves this physical model and its task/force/event conventions. In particular,
-load-sharing seating is not full unloading; candidate/constraint/loading are distinct;
-SAT gap is not Euclidean distance; and contact data precede the endpoint. S0 calls
-no native forward refresh and adds no forces or enforcement. PR 6 evidence remains
-physical/contact evidence only; PR 7 has its own verification ledger.
+The [evaluator](suspension-safety.md) checks permitted seating, forbidden
+contact, clearance, swing and static zones without adding forces or refreshing
+the solver. Its [checkpoint](suspension-safety.md#checkpoint-inventory-and-lifetime)
+retains hazard history as well as physical and contact state. These
+measurements have their own [verification record](suspension-safety.md#verification-record-and-retained-failures).

@@ -5,44 +5,19 @@ The base package has no runtime dependencies. The optional `newton` extra suppli
 the pinned engine stack; selecting CPU or GPU is a separate runtime decision.
 Interfaces can still change. Install a recorded wheel or pin a commit for research.
 
-Suspension checkpoints are an in-memory runtime capability, not a new distribution
-format. Wheels include their typed Python API and probe/CLI code; neither artifact
-contains checkpoint dumps, experiments or generated probe results. The
-[checkpoint guide](examples/suspension-checkpoints.md) defines their same-process,
-same-device lifetime and separate replay/restoration verification. Installed-wheel
-checks exercise these interfaces and the original free-fall reconstruction.
+Use the base installation for imports, CLI help and
+[offline inspection of completed safety runs](examples/suspension-safety.md#inspect-one-completed-recording-offline).
+The [six reference scenes and their probes](commands.md) need engine
+packages to run. Both archives exclude source experiments and generated
+results. [Suspension checkpoints](examples/suspension-checkpoints.md)
+stay in memory on the same device in the originating process.
 
-The [actuation slice](examples/suspension-actuation.md) adds typed configuration,
-velocity commands, full samples, same-process/device checkpoints and its probe.
-`brics actuation` and `brics determinism --scene actuation` use the same optional
-extra, installed workflows and record lifecycle. There are no new dependencies,
-packaged assets or persistent checkpoint formats. Tests copied outside the checkout
-exercise actuation on each enabled device; engine-free imports/help and independent
-installed typing remain separate checks.
-
-The [PR 4 verification record](examples/suspension-actuation.md#verification-record)
-records the tested artifacts, host/container device checks, independent installed
-type consumer and runtime/source-archive equivalence. Historical verification
-entries below retain their original scope and counts.
-
-The [PR 5 wind slice](examples/suspension-wind.md) adds typed `WindConfig`,
-`RectangularGust`, `WindSample`, `WindCheckpoint` and exact comparison/report APIs.
-`brics wind` and `brics determinism --scene wind` use the existing installed optional
-engine boundary. No asset, experiment, local plan, checkpoint dump or generated
-verification result enters either artifact. The wind guide records final wheel/source
-checks, fresh base/CPU/GPU installations, pinned-container runs and an independent
-engine-free consumer whose incorrect continuation call must produce a type error.
-Its mypy invocation follows installed imports normally; the application checker’s
-`follow_imports=skip` setting is not used for that consumer.
-
-The [PR 6 contact slice](examples/suspension-contact.md) adds installed typed
-configuration, raw contact/event samples, in-memory checkpoints and exact reports.
-`brics contact --reference seat|rim|release` and `brics determinism --scene contact`
-use the same optional runtime and installed-wheel checks. JSONL records preserve
-variable contact counts without erasing empty intervals. No assets, generated
-records or diagnostic scripts are packaged. Independent typing must follow installed
-`ContactConfig`, `ContactPoint`, `ContactEvent`, `ContactCheckpoint` and report types,
-and reject an intentionally incorrect continuation argument.
+For installed API checks and device results, see the
+[actuation](examples/suspension-actuation.md#verification-record),
+[wind](examples/suspension-wind.md#verification-record) and
+[contact](examples/suspension-contact.md#verification-record-and-retained-failures)
+guides. Independent typing checks follow installed imports and exercise
+valid calls and rejected arguments, including checkpoint continuation.
 
 ## Verified boundary
 
@@ -148,19 +123,23 @@ Index naming, access and release approval remain separate from local packaging.
 
 ## Verification record
 
-### PR 6 receiving contact, 11 December 2026
+<a id="pr-6-receiving-contact-11-december-2026"></a>
+
+### Receiving-tray contact, 11 December 2026
 
 The [contact verification record](examples/suspension-contact.md#verification-record-and-retained-failures)
 records source and isolated wheel checks on each device, pinned-image engine
 inheritance, installed public contact/checkpoint typing, final metadata and
 source-archive reconstruction. The runtime remains code-only; the new procedural
 fixture needs no packaged asset. Local plans, experiments, checkpoint dumps and
-generated JSONL evidence remain outside both artifacts. Historical PR 0–5 results
+generated JSONL evidence remain outside both artifacts. Earlier results
 below and in their guides retain their original scope.
 
-### PR 3 checkpoints, 11 December 2026
+<a id="pr-3-checkpoints-11-december-2026"></a>
 
-The [suspension checkpoint record](examples/suspension-checkpoints.md#pr-3-verification-record)
+### Suspension checkpoints, 11 December 2026
+
+The [suspension checkpoint record](examples/suspension-checkpoints.md#checkpoint-verification-record)
 extends the audit below with native and pinned-container replay/restore checks,
 fresh base/CPU/GPU wheel installations, installed checkpoint typing and rebuilt
 artifacts. The optional NumPy import used for native state transfer follows the
@@ -184,8 +163,7 @@ Tests first demonstrated the comparison, input, metadata and archive
 failures, then passed after the fixes.
 
 The audit also clarified the distinction between observed free-fall reconstruction
-and complete engine checkpoints. At that handoff, suspension checkpoint completeness
-remained PR 3 work; the audit itself completed no later roadmap requirement.
+and complete engine checkpoints. The suspension checkpoint checks followed on 11 December.
 
 Verified on Linux x86-64, native Python 3.12.15 and pinned-container Python 3.12.3,
 using the same NVIDIA RTX 5070 Ti and driver 595.99.02 as the suspension record.
@@ -253,26 +231,15 @@ final README:  44d2ec4001ea3774cf094ac7172af66e502b4e2a2fb69256a34a246ebc6dcec3
 No physical acceptance tolerance was relaxed. Enabled device checks did not skip
 missing dependencies or hardware. Whole-trajectory memory use, per-step host
 transfers and unverified platforms remain explicit limitations. The audit did not
-establish suspension checkpoints; the bounded PR 3 result is recorded above.
-These are local results. The updated GitHub Actions workflow has not run remotely:
-the work has not been pushed or published.
+establish suspension checkpoints. These were local checks. At the time
+of the audit the updated workflow had yet to run on GitHub.
 
-### PR 7 bounded S0 interface and artifacts
+<a id="pr-7-bounded-s0-interface-and-artifacts"></a>
 
-The [safety guide](examples/suspension-safety.md) adds installed typed declarations,
-geometry/proxy configuration, margins, native landing records, events, exposure,
-assessments and opaque in-memory checkpoints. `brics safety --reference ...` and
-`brics determinism --scene safety` use the same optional engine and device rules.
-Ordinary imports, validation and CLI help remain engine-free. The independent
-installed consumer follows public types normally and checks both accepted use and
-intentional type errors; configured application mypy alone is insufficient.
+### Placement safety measurements
 
-The wheel contains runtime code, inline types, licence and metadata; the source
-archive contains only its build inputs, including README. Tests, detailed docs,
-`.local/`, generated evidence, native dumps and exploratory scripts remain outside
-both artifacts. S0 does
-not add physical assets, persistent snapshots, a safety controller or a benchmark
-framework. Fresh wheel checks copy tests outside the checkout. Pinned-image wheel
-checks inherit the image's engine packages and install only BRICS with `--no-deps`;
-they must not re-resolve or upgrade the pinned engine. The PR 7 verification ledger
-is separate from the historical PR 6 platform record above.
+The [verification record](examples/suspension-safety.md#verification-record-and-retained-failures)
+covers the installed declarations, geometry, landing observations, events,
+exposure, assessments and in-memory checkpoints. It records the engine-free
+typing checks, the tested wheels and the pinned container separately from
+the earlier contact results.

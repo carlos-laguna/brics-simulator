@@ -1,8 +1,8 @@
 # Validation and evaluation
 
-**Status:** platform validation policy. The [free-fall reference](examples/free-fall.md)
-and [suspension reference](examples/pendulum.md) record the completed numerical checks.
-Construction scenarios will need additional model validation and experimental evidence.
+The [reference guides](index.md#read-in-this-order) document checks from
+free fall through tray contact and placement measurements. Integrated
+construction tasks still need model validation and experimental evidence.
 
 The aim is to establish what each model can support scientifically, detect numerical
 artefacts, and compare learned methods fairly. A visually convincing rollout is useful
@@ -174,10 +174,12 @@ a benchmark protocol is separate from selecting a study that uses it.
 
 ## Automated checks and experiment records
 
-For the first Newton runs, record the Isaac Lab version, Newton solver, GPU and driver.
-Check free fall against the analytic trajectory before testing sling tension and swing.
-Treat results from native MuJoCo as comparison data. Repeat each reference case on the
-selected solver.
+Record the solver, device, dependency versions and, where relevant, the
+container image and GPU driver. Compare [free fall](examples/free-fall.md#reference-calculation)
+with the semi-implicit Euler trajectory and the analytic solution.
+[Suspension](examples/pendulum.md#solver-and-compliance) uses Newton’s
+MuJoCo solver with MuJoCo C on CPU and MuJoCo Warp on CUDA. Check each
+path separately.
 
 Pure unit tests cover configuration, transformations, metric logic, and input validation
 without a renderer or GPU. Simulator integration tests exercise actual stepping and
@@ -215,18 +217,16 @@ A probe that only passes with a tolerance bounds what paired comparisons can
 resolve; record that bound with the scene. If the selected solver cannot pass,
 that is a platform decision point, not a detail to absorb silently.
 
-`brics determinism` implements the replay and restore checks for the free-fall
-scene and records `probe.json`; the
-[example guide](examples/free-fall.md#determinism-probe) documents the command
-and the verified results. Each new scene extends the probe before its paired
-comparisons are used. The pendulum reference currently verifies equilibrium,
+[`brics determinism`](commands.md) checks replay and restoration for each
+of the six scenes and records `probe.json`. [Free fall](examples/free-fall.md#determinism-probe)
+reconstructs from a sample. The pendulum reference currently verifies equilibrium,
 force, swing and bounded slack/unloading/re-tension; its solver-specific
-checkpoint continuation is verified separately in the [PR 3 guide](examples/suspension-checkpoints.md).
+checkpoint continuation is verified separately in the [checkpoint guide](examples/suspension-checkpoints.md).
 Use `brics determinism --scene pendulum` for exact numerical replay/restoration,
 including absolute endpoint/force clocks, availability, labels and transition
 brackets. Fresh and deliberately divergent destinations, repeated reuse and restored
 impulse references exercise the actual engine. The separate
-[PR 6 guide](examples/suspension-contact.md) covers continuation through its bounded
+[contact guide](examples/suspension-contact.md) covers continuation through its bounded
 box/tray contacts; batch invariance starts only when batched execution exists.
 Bitwise identity, exact numerical equality and tolerance agreement are distinct
 claims. The current suspension probe requires exact numerical equality; its
@@ -245,14 +245,17 @@ sensitivity remain distinct from exact replay/restoration acceptance.
 
 Its command schedule is part of checkpoint compatibility. Full continuations cover
 fresh, real command-divergent and reused destinations around command, saturation
-and travel-limit boundaries. PR 4 does not establish wind, contact, safety S0,
-batching or portable/persistent restoration.
+and travel-limit boundaries. Wind, contact and measurement each require
+separate verification. Batching, portable checkpoints and persistent storage
+remain outside these checks.
 
 ## Bounded prescribed wind references
 
 The [wind guide](examples/suspension-wind.md) defines a separate ±0.2 N world-X
-payload-COM envelope with one rectangular gust, ±0.01 rad initial angle, unchanged
-1/2 ms steps, six-second maximum and original taut/travel/speed guards. It is a
+force at the payload’s centre of mass with one optional rectangular gust.
+A non-zero baseline or gust increment limits the initial angle to ±0.01 rad.
+With both zero the limit is ±0.05 rad. Steps are 1 or 2 ms, for at most 6 s,
+with the original tension, travel and speed limits. This is a
 prescribed load approximation in newtons. It adds no tangential damping, warm-up,
 aerodynamic calibration or settling claim. Static tilted equilibrium and the
 ordinary load-onset transient are separate references; residual oscillation is
@@ -275,9 +278,11 @@ budgets are separate from exact numerical replay/restoration comparisons.
 
 The extended inventory and complete remaining-episode checks cover fresh,
 force-divergent, command-divergent and reused destinations. They do not establish
-contact restoration, safety S0, batching, persistence or portability.
+contact restoration, placement measurements, batching, persistence or portability.
 
-## Bounded receiving-fixture references (PR 6)
+<a id="bounded-receiving-fixture-references-pr-6"></a>
+
+## Receiving-fixture references
 
 The [contact guide](examples/suspension-contact.md) adds native box/tray construction,
 normal/rotated/off-centre/simultaneous force diagnostics, load-sharing equilibrium,
@@ -290,8 +295,8 @@ Replay/restore compares complete remaining contact and event histories exactly o
 each device, including fresh, divergent and reused destinations. Physical tolerances
 are not restoration tolerances. Initial force unavailability, zero-contact intervals,
 short separations and open final events remain observable. Geometry alone is not a
-contact-force reference. The original PR 0–5 checks and historical verification
-records retain their original scope. PR 6 is not safety S0 or a calibrated impact model.
+contact-force reference. These checks establish neither calibrated
+impact forces nor the accuracy of the separate hazard measurements.
 
 ## Gates for supported scenarios
 
@@ -309,7 +314,7 @@ simulated outcomes within the evaluated conditions.
 ## Placement review
 
 The December 2026 review of `b645e45` identified limits beyond the recorded
-PR 7 cases. Keep those results tied to their tested inputs.
+placement measurement cases. Keep those results tied to their tested inputs.
 
 The [geometry correction](examples/suspension-safety.md#reading-a-near-contact-result)
 addresses the initial static-zone failure. Check both operand orders against
@@ -659,9 +664,11 @@ On each device the signed swings, opposing wind, moving gust, seat, rim and
 placement safety histories retained identical trajectory files across the
 change. Code hashes and recording times distinguish the runs.
 
-## Bounded safety measurement references (PR 7)
+<a id="bounded-safety-measurement-references-pr-7"></a>
 
-The [S0 contract](examples/suspension-safety.md) freezes illustrative thresholds and
+## Placement safety measurement references
+
+The [measurement contract](examples/suspension-safety.md) freezes illustrative thresholds and
 metric definitions before judging physical references. Analytic tests establish
 Euclidean box separation, overlap translation depth, full capsule coverage, swing
 kinematics, equality, causal permission, event brackets and exposure. A known
@@ -670,11 +677,11 @@ establish continuous clearance. Conservative motion bounds retain unresolved
 intervals and continuous exposure bounds; they do not invent crossing times.
 
 Actual CPU/GPU references separately establish clean seating, rim strike, zone
-entry/exit and over-speed seating without relaxing any PR 6 guard. Additional cases
+entry/exit and over-speed seating without relaxing any contact guard. Additional cases
 separate angle/rate hazards, task failure without violation, near misses, independent
 zone violations during legal seating, release/re-contact and combined gust/servo
 boundaries. Failed/invalid execution and unsupported excursions retain last valid
-assessment and earlier violations. Complete trajectories with and without S0, and
+assessment and earlier violations. Complete trajectories with and without measurement, and
 with changed measurement thresholds/zones, must have exactly identical physics.
 Independent native force/point-velocity and linear/angular momentum checks remain
 required; geometry cannot replace native contact response.
@@ -687,5 +694,5 @@ assessment even when body motion agrees. A valid unmatched record gives a
 mismatch. Non-finite data on either side raises an error, including in an
 unmatched record. Stale overwritten solver work is tested through
 actual continuation. The guide's final verification ledger distinguishes earlier
-loaded tests, corrected runs and final source/wheel/container evidence. PR 0–6
+loaded tests, corrected runs and final source/wheel/container evidence. Earlier
 results are preserved with their original claims.
