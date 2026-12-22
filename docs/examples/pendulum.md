@@ -1,20 +1,15 @@
 # Suspended-load pendulum reference
 
-**Status: PR 3, 11 December 2026.** The supported fixed-anchor, single-line
-reference uses Newton's MuJoCo upper-limit spatial tendon and a rigid payload
-attached at its centre of mass (COM). It has a validated configuration, Python
-API, installed CLI, CSV/JSON records and actual CPU/GPU reference tests.
-The [PR 0 investigation](#pr-0-investigation-historical) remains below as evidence.
+The fixed-anchor reference uses Newton’s MuJoCo upper-limit spatial
+tendon and a rigid payload attached at its centre of mass (COM). The line
+has a fixed **nominal** length with numerical compliance. CPU and GPU tests
+cover taut release, transition episodes of up to 0.2 s with shallow slack,
+unloading and re-tension, and [same-device checkpoints](suspension-checkpoints.md).
 
-This is a fixed **nominal** length with declared numerical compliance. It is not
-an exactly inextensible line or a calibrated rope. PR 2 adds a deliberately bounded
-slack/unloading/re-tension family. The fixed-anchor contract excludes moving anchors,
-wind, contact and safety S0. PR 3 adds
-[same-device in-memory checkpoints and a recorded replay/restore probe](suspension-checkpoints.md).
-PR 4 adds a separate [jointed velocity servo](suspension-actuation.md), preserving
-these fixed-anchor contracts. PR 5 adds a separate [prescribed COM wind family](suspension-wind.md).
-PR 6 adds a separate [receiving-tray contact family](suspension-contact.md). These
-extensions do not widen the fixed-anchor contract or establish safety S0.
+See the [solver comparison](#solver-investigation-historical) for the
+earlier experiments, including rejected settings. Moving the support
+requires a [different model](suspension-actuation.md). Wind, tray contact
+and hazard measurements have separate reference cases.
 
 ## Python interface and operating envelope
 
@@ -53,7 +48,7 @@ initial extension or radial speed selects the **transition** family, restricted 
 
 Set timestep and step count explicitly for transitions; defaults retain the taut
 release. The family is inferred from the two initial-condition fields; there is no
-additional mode flag. These bounds intentionally exclude PR 0's 0.2 m drops and
+additional mode flag. These bounds intentionally exclude the solver comparison’s 0.2 m drops and
 1 m/s launches. They are not general slack-rope support.
 
 Physical inputs must be finite real numbers; booleans are rejected. These are
@@ -69,7 +64,7 @@ Initial COM position is `(r*sin(angle), 0, -r*cos(angle))`, where
 `initial_radial_velocity_m_s * (sin(angle), 0, -cos(angle))`: negative radial speed
 is upward at zero angle. Angular velocity is zero and orientation is identity.
 The default 0.4 mm geometric preload deliberately avoids the device-sensitive
-nominal-radius activation boundary found in PR 0. It is neither an initial force
+nominal-radius activation boundary found in the solver comparison. It is neither an initial force
 measurement nor an exact equilibrium assertion. There is no hidden settling phase.
 
 The rigid payload has diagonal inertia `0.004 * mass_kg kg·m²` about its COM in
@@ -228,7 +223,7 @@ require `completed` and verify the trajectory hash. Records are not checkpoints.
 
 ## Acceptance references and tolerances
 
-These tolerances were set before running the supported scene. PR 0 screens informed
+These tolerances were set before running the supported scene. The solver comparison informed
 the choices but were not adopted as acceptance thresholds.
 
 | Reference | Acceptance | Rationale |
@@ -263,7 +258,7 @@ each device. Original taut, timing and failure references remain unchanged.
 | --- | --- |
 | Initially slack, upward/downward ±0.08 m/s and angles ±0.05 rad, first 0.02 s | Every sample within 2 µm and 2 µm/s of independent semi-implicit constant-gravity flight; exactly zero native force. Resolves motion while allowing float32 transfers. |
 | Every demonstrably slack input interval | Exactly zero native multiplier, including with varied limit regularisation/damping; no compression anywhere. |
-| Every transition interval | Each velocity component agrees within 2 µm/s with `(gravity + T * inward_direction / mass) * dt`, using the preceding position; same budget as PR 1. |
+| Every transition interval | Each velocity component agrees within 2 µm/s with `(gravity + T * inward_direction / mass) * dt`, using the preceding position; same budget as for taut release. |
 | Complete 0.2 s vector impulse | Native tension integral plus gravity impulse agrees with COM momentum change within `1e-5 N s/kg * mass`; independent direction, scale and timing check. |
 | Activation boundary | Test −10, −0.5, 0, +0.5 and +10 µm offsets at 0 and 0.05 rad on both devices; zero force below the band, positive first force above it at rest, no activation equality promise within it. |
 | First loading from slack | Independent discrete ballistic radius crosses nominal within one input-stage step and the 1 µm geometry band. No substep impact-time claim. |
@@ -305,37 +300,43 @@ baseline and all original taut settling criteria. The finer 0.125 ms runs are
 out-of-envelope diagnostics, not extra supported settings. Longer transition runs,
 other lengths/gravity and calibrated impact claims remain unverified.
 
-## PR 4 separate actuation family
+<a id="pr-4-separate-actuation-family"></a>
+
+## Separate actuation family
 
 The [actuation guide](suspension-actuation.md) defines the finite-mass support,
 native velocity servo, command limits, instantaneous lowering/force references
 and extended checkpoint inventory. Its Euler integrator and two-mass compliance
 reference apply only to that new scene. This fixed-anchor scene retains its
-original solver, tolerances and taut/transition envelopes. PR 0's pose-driven
+original solver, tolerances and taut/transition envelopes. The earlier pose-driven
 intermittent-loading evidence remains historical and distinguishable below.
 
 ## Verification record
 
-### PR 3 checkpoints, 11 December 2026
+<a id="pr-3-checkpoints-11-december-2026"></a>
+
+### Suspension checkpoints, 11 December 2026
 
 The [checkpoint contract and verification record](suspension-checkpoints.md) records
 CPU and GPU replay/restoration separately, the state inventory, capture/force timing,
-fresh/divergent destinations and retained evidence. No PR 2 physical envelope,
+fresh/divergent destinations and retained evidence. No transition envelope,
 solver setting or reference tolerance changed. Earlier findings remain below.
 
-The PR 2 [repository audit](../distribution.md#repository-audit-10-december-2026) rechecks
+The [repository audit](../distribution.md#repository-audit-10-december-2026) rechecks
 these physical references through native and pinned-container wheels and records
-packaging, input-contract and documentation improvements. The PR 0, PR 1 and PR 2
+packaging, input-contract and documentation improvements. The solver, taut and transition
 results below remain historical evidence with their original counts and tolerances.
 
-### PR 2 verification, 10 December 2026
+<a id="pr-2-verification-10-december-2026"></a>
+
+### Transition verification, 10 December 2026
 
 Verified from `feat/suspension-transitions`, based on updated `main` at `a2cf608`
-(the merged PR 1, GitHub #20). The tree was clean before work. No dependency or
+(taut pendulum, GitHub #20). The tree was clean before work. No dependency or
 container baseline changed. Linux x86-64, AMD Ryzen 7 7700X, NVIDIA GeForce RTX
 5070 Ti, driver 595.99.02; native Python 3.12.15/NumPy 2.5.5, pinned-container
 Python 3.12.3/NumPy 2.5.1. Both environments retain Newton 1.6.1, Warp 1.17.0 and
-MuJoCo/MuJoCo Warp 3.12.0. The Isaac image digest is the same as PR 1 below.
+MuJoCo/MuJoCo Warp 3.12.0. The Isaac image digest is the same as for taut motion below.
 
 | Check | Outcome |
 | --- | --- |
@@ -434,7 +435,9 @@ unload-cpu/trajectory.csv 0f5d3754babc0b855127603ccfadf96b8836d80bc6fb2d6cdb9bbb
 unload-gpu/trajectory.csv 45ef89cae9005a69de5a8be136fb877cf99c7062a277da9ad871f148b6c03cc8
 ```
 
-### PR 1 historical verification, 10 December 2026
+<a id="pr-1-historical-verification-10-december-2026"></a>
+
+### Taut motion verification, 10 December 2026
 
 Verified on 10 December 2026 on Linux x86-64, AMD Ryzen 7 7700X and NVIDIA
 GeForce RTX 5070 Ti, driver 595.99.02. Native wheels used Python 3.12.15 and locked
@@ -511,7 +514,7 @@ docker compose run --rm -T --no-deps brics-isaac-lab python scripts/check_wheel.
 
 The wheel check copies tests outside the checkout and checks module locations,
 installed CLI execution and dependency isolation. Thus the wheel results include
-this supported pendulum, unlike PR 0's experiment-only checks.
+this supported pendulum, unlike the experimental solver checks.
 
 Local logs, screenshots, hang records and summaries are under
 `outputs/pendulum-reference/` and remain untracked. The hang CSVs use imported-code
@@ -523,58 +526,47 @@ hang-cpu/trajectory.csv a8987bd2cab634eecd67949497a6ed8fb61ae52b2ec6f76ce3cfd33b
 hang-gpu/trajectory.csv 5a27efa7c8caa0c0194111a5576d9e7cdda7cc2818438d9033e1d19b05196ccd
 ```
 
-## PR 3 handoff (historical)
+<a id="pr-3-handoff-historical"></a>
 
-At the PR 2 handoff, checkpoint machinery and new determinism claims remained
-unimplemented. The following requirements are retained as historical context;
-the [PR 3 record](suspension-checkpoints.md) states what is now verified. Inventory the
-selected solver's complete continuation state on CPU and GPU: Newton reduced
-coordinates/velocities and force buffers, native MuJoCo/MJWarp warm starts and
-integration/control state, applied forces, time, solver step/update counters and
-any caches that affect continuation. Determine what is necessary by controlled
-restoration tests; a copied Newton `State` or matching observed replay is insufficient.
+## From replay to restoration
 
-Restore into a fresh destination and after a divergent branch. Compare full
-continuations through swing, unloading and re-tension, including native force,
-separate timestamps, classification and transition brackets. Preserve requested
-settings and distinguish public step-index time from the native clock. Test
-unavailable initial force deliberately when choosing checkpoint observation semantics.
-Characterise float32 transfer effects before extending the short transition envelope.
-Contact restoration stays a separate PR 6 gate; no actuation, wind or safety gate
-is closed here.
+At the end of the transition checks, repeating a trajectory could not
+establish whether a checkpoint captured the solver’s entire state. The
+[checkpoint investigation](suspension-checkpoints.md#checkpoint-verification-record)
+tested fresh and divergent destinations, native state, force timing and
+continuation through unloading and re-tension. Contact required separate
+[restoration checks](suspension-contact.md#reading-restoration-evidence).
 
-## PR 1 handoff (historical)
+<a id="pr-1-handoff-historical"></a>
 
-This handoff describes the PR 1 state before the transition implementation above.
+## From taut motion to slack
 
-The supported scene intentionally rejects slack and re-tension. PR 2 must define
-bounded initial states and transitions, activation/slack thresholds, conditional
-damping semantics, timestep/regularisation sensitivity, force/impulse acceptance
-and failure handling. Test the nominal-radius device boundary explicitly. PR 0's
-short slack and impact runs are screening evidence, not a supported envelope.
-Reopen the tendon choice if the bounded transition checks fail.
+The initial supported model rejected slack starts. The
+[transition checks](#transition-acceptance-and-scope-decisions) established
+a limited range after testing the nominal-radius boundary and sensitivity
+to step size. Moving the anchor by prescribing its pose caused intermittent
+loading. The later [velocity servo](suspension-actuation.md) uses a joint
+and a finite support mass.
 
-Moving support remains deferred: the PR 0 mocap construction produced intermittent
-loading. PR 3 owns replay/probe reuse and solver-specific checkpoint completeness;
-exact observed replay does not establish restoration. Keep the later contact,
-actuation and safety gates open.
+<a id="pr-0-investigation-historical"></a>
 
-## PR 0 investigation (historical)
+## Solver investigation (historical)
 
-The following findings were recorded before the supported scene existed. Dependency
-and implementation statements describe that earlier state. PR 0 was squash-merged
-as `f036713` (#19), and PR 1 branches from that updated main.
+The following recommendations predate the supported pendulum. The
+investigation merged as `f036713` (#19). The checkout retains the original
+experiments. The [supported configuration](#python-interface-and-operating-envelope)
+above records what subsequently passed.
 
 ### Recommendation
 
-Provisionally use **Newton's MuJoCo upper-limit spatial tendon** for PR 1's fixed-anchor
+Provisionally use **Newton's MuJoCo upper-limit spatial tendon** for the fixed-anchor
 scene. It passes the static, small-swing and slack screening cases on the tested CPU
 and GPU paths, and supplies a unilateral constraint within the solver that will own
 later contact. Keep the explicit spring as a comparison and fallback. The joint is
 a useful taut reference, but cannot represent a tension-only line.
 
-This is a scene implementation recommendation, not a new backend ADR. PR 2 retains
-the decision gate for a bounded slack/re-tension envelope. In particular, do not
+The recommendation concerns this scene. Separate tests must establish a
+bounded slack/re-tension envelope. In particular, do not
 promote the kinematic-anchor construction or the re-tension peaks below into validated
 capabilities. The simple GPU throughput also leaves a substantial performance question
 for a future batched consumer.
@@ -582,10 +574,11 @@ for a future batched consumer.
 Newton 1.6.1 exposes this through imported spatial tendons, not a separate sling API.
 Its distance joint is not an alternative here: the MuJoCo conversion drops that
 constraint. The [versioned Newton solver guide](https://newton-physics.github.io/newton/1.6.1/solvers/mujoco.html)
-documents these mappings. The existing BRICS `newton` extra lacks `mujoco` and
-`mujoco-warp`; the pinned Isaac container already contains both at 3.12.0. PR 1 must
-add and lock the required dependencies and repeat fresh-install checks. No dependency
-declarations changed in PR 0.
+documents these mappings. At the time of the comparison the
+BRICS `newton` extra lacked `mujoco` and `mujoco-warp`. The pinned Isaac
+container already contained both at 3.12.0. The investigation changed
+no dependencies. The [current installation](../adr/005-isaac-lab-and-newton.md#what-runs-today)
+includes both packages.
 
 ### Models and predeclared checks
 
@@ -628,7 +621,7 @@ force is unavailable, not invented. Prescribed anchor poses have `anchor_time_s`
 the tendon holds the interval-start pose, while the spring evaluates its prescribed
 anchor at the endpoint when reporting geometry. Experiment quaternions use Newton's
 native local-to-world `x,y,z,w` order, explicitly distinct from the proposed public
-scalar-first pose contract. PR 1 must make its own public conversion deliberate.
+scalar-first pose contract. The supported pendulum must make its own public conversion deliberate.
 
 ### Comparison results
 
@@ -676,9 +669,9 @@ long-duration energy conservation.
 There is also a device-sensitive activation boundary: at the first swing interval
 the CPU tendon projection is approximately 8.818 N while GPU reports zero. Rounding
 the nominal-radius initial state changes limit activation. Later periods agree
-closely. PR 1 must define its initial/preloaded state and initial force availability;
-PR 2 must test the slack boundary explicitly. Exact replay within a device does not
-remove this model/precision issue.
+closely. The taut reference needs a declared preload and initial force
+availability. Transition tests must cover the slack boundary explicitly.
+Exact replay on one device cannot resolve this precision issue.
 
 #### Re-tension and prescribed anchor motion
 
@@ -694,8 +687,8 @@ for the spring. The full 1 s integrated tensile force is approximately 9.81 N·s
 for each vertical release, consistent with ending near rest after starting at
 rest under gravity. This is an interval model-force integral, not a calibrated
 impact impulse or damage measure. Finite trajectories and non-negative force in
-these cases do not establish an adequate operating envelope. PR 2 still needs
-bounded transitions and justified sensitivity limits.
+these cases do not establish an adequate operating envelope. Transition tests need
+justified sensitivity limits.
 
 The prescribed anchor descends at 50 mm/s. During the final 0.5 s:
 
@@ -704,9 +697,9 @@ The prescribed anchor descends at 50 mm/s. During the final 0.5 s:
   its mean is 9.7725 N. CPU has exactly zero projected force in 30% of samples;
   GPU in 26%. These are **zero-force fractions**, not geometric slack labels.
 - The GPU projected-force channel also reaches approximately −0.954 micro-N,
-  failing the predeclared strict no-compression screen. Preserve the residual;
-  PR 1 needs a direct tendon-limit force channel and an independent force-balance
-  check rather than silently clipping this projection.
+  failing the predeclared strict no-compression screen. Preserve the residual.
+  The taut reference needs a direct tendon-limit force channel and an
+  independent force-balance check.
 - Spring mean payload speed is 49.982 mm/s downward, with force 9.8085–9.8121 N
   and no unloaded samples in that window. It receives the prescribed anchor
   velocity in its relative-speed law; the tendon mocap construction receives
@@ -720,7 +713,7 @@ smooth force and residual terms from its mass/acceleration product; cancellation
 explains the small negative projection. The largest GPU projection/multiplier
 difference was 5.04e-5 N. The native channel gives a settled zero-force fraction of
 **30% on both devices**, confirming intermittent loading while resolving the apparent
-compression. The original v2 screening failure is retained. PR 1 should identify the
+compression. The original v2 screening failure is retained. The pendulum should identify the
 named tendon and filter active constraint rows by type and tendon ID; assuming the
 first row is tension will fail once other constraints or contact appear.
 
@@ -761,13 +754,13 @@ applicable comparisons per device are exact: 3,001 samples for each swing and
 501 for each unilateral re-tension. This is observed-trajectory numerical
 equality, not a byte-level comparison of hidden state, a cross-device guarantee
 or evidence of checkpoint completeness. No restore or batch-invariance test is
-claimed in PR 0.
+claimed in the solver comparison.
 
-PR 3 must inventory the selected solver's state as well as Newton `State`.
+Checkpoint tests must inventory the selected solver's state as well as Newton `State`.
 MuJoCo owns warm-start buffers and other integration/control state separately;
 Featherstone also owns caches and counters. Restore into a fresh destination and
 after a divergent branch, then compare the continuation. Restore through swing
-does not close the restore-through-contact gate in PR 6.
+does not close the restore-through-contact requirement.
 
 ### Reproduction and verification record
 
@@ -827,21 +820,16 @@ not these uninstalled experiments. The initial sandbox-blocked wheel attempt is
 retained in the local log; the subsequent authorised checks passed. No supported
 package code or dependency versions changed.
 
-### Changes to the proposed PR sequence
+<a id="changes-to-the-proposed-pr-sequence"></a>
 
-1. **PR 1:** say fixed *nominal* length with declared compliance. Keep the COM
-   attachment and explicit force timing; a rigid joint would require the
-   physical-pendulum reference. Add the solver dependencies and initial-state
-   contract. Do not close the roadmap row before its later command/determinism
-   requirements exist.
-2. **PR 3:** require a solver-specific complete checkpoint, not simply a copy of
-   Newton `State`. Separate the swing and contact continuation gates.
-3. **PR 6:** include a minimal receiving fixture; a ground plane alone cannot
-   supply PR 7's clean seating and rim strike. Contact timing, grazing, initial
-   overlap and competing events are substantial remaining scientific work.
-4. **PR 7:** include S0's forbidden-pair collision and phase-aware clearance,
-   so permitted support contact is not automatically labelled unsafe.
+### Implications for the supported references
 
-The single-line-first scope and PR 4/5 parallelism remain sensible. No general
-runner, universal backend adapter, safety schema or production pendulum code was
-added by this spike.
+The comparison favoured a single line of nominal length with declared
+compliance, centre-of-mass attachment and explicit force timing. A rigid
+joint would need a physical-pendulum reference. It also exposed the need
+to test solver-specific checkpoints separately from replay.
+
+A ground plane alone cannot distinguish seating from a rim strike. The
+tray requires separate checks for grazing, initial overlap, competing
+contacts and which surfaces permit contact. The comparison itself added
+no production scene or evaluator.

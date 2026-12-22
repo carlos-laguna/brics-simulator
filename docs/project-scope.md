@@ -1,10 +1,8 @@
 # Project scope
 
-> **Status:** proposed platform scope. The development environment, free-fall
-> reference, fixed-anchor suspension (taut release and bounded transitions),
-> bounded jointed velocity-servo support, prescribed COM wind, receiving-tray
-> contact and bounded S0 measurement slices are implemented. The broader
-> construction scenarios below are planned.
+> [Supported examples](index.md#read-in-this-order) cover free fall,
+> suspension, vertical motion, prescribed loads, tray contact and hazard
+> measurements. The complete placement task below remains planned.
 
 ## Purpose
 
@@ -47,16 +45,16 @@ rig described in SwingRL is not automatically a calibrated digital twin.
 | Controlled wind forces and moments | Full fluid simulation and automatic shielding prediction |
 | State observations with explicit timing, noise and loss; a bounded camera reference scene | Broad photorealistic sensor and training pipelines |
 | A few inspected collision geometries | General BIM and point-cloud import pipelines |
-| Local headless execution and run records | Distributed services, cluster scheduling and exact checkpoints |
+| Local headless execution and run records | Distributed services, cluster scheduling and portable checkpoints |
 
-The current [wind slice](examples/suspension-wind.md) is a prescribed horizontal
-force at the payload COM, bounded to ±0.2 N, with one deterministic rectangular gust.
+The current [wind reference](examples/suspension-wind.md) is a prescribed horizontal
+force at the payload’s centre of mass, bounded to ±0.2 N, with one deterministic rectangular gust.
 It has no aerodynamic calibration, shielding, flow field or off-centre public load.
 The fixed-anchor and zero-wind servo envelopes remain separate. The
-[contact slice](examples/suspension-contact.md) adds one box collision proxy and
+[contact reference](examples/suspension-contact.md) adds one box collision proxy and
 one shallow tray, partial load-sharing seating, unsuccessful rim strikes and
 same-process contact continuation. It excludes frictional stability and tendon
-unloading. [PR 7 S0](examples/suspension-safety.md) adds explicit hazard declarations,
+unloading. [Placement safety measurements](examples/suspension-safety.md) include explicit hazard declarations,
 phase-aware geometric margins, native landing speeds, swing, static zones,
 per-hazard exposure and evaluator continuation. Full payload/capsule coverage has
 explicit exclusions and conservative possible-crossing records; it is not continuous
@@ -64,16 +62,15 @@ zone protection. The bounded CPU and GPU reference results and the
 [subsequent review](validation.md#placement-review) delimit the current evidence.
 A complete reusable placement task remains unimplemented.
 
-The free-fall packaging milestone is complete. A camera investigation can
-accompany further suspended-load work: one inspected rig or crane asset,
-one component and receiving fixture, and a calibrated camera. Existing articulated
-models are candidate assets, subject to inspection and checks with the selected
-backend. The [roadmap](roadmap.md) separates this scene, a reference perception
-pipeline and perception-driven placement into verifiable stages.
+The [roadmap](roadmap.md) separates rig verification, camera calibration,
+pose estimation and perception-driven placement. First verify that the
+selected backend preserves the rig, component and fixture geometry and
+their intended motion. A static scene alone cannot establish that.
 
 Mixed-engine dynamics within one interacting world are outside the initial
-architecture. Kit-less Isaac Lab is the first target. Add full Isaac Sim when a task
-needs RTX LiDAR or ROS 2.
+architecture. BRICS calls [Newton directly](adr/005-isaac-lab-and-newton.md).
+Isaac Lab tasks remain planned. Consider full Isaac Sim if a task needs
+RTX LiDAR or the ROS 2 bridge.
 Excavation, deformable materials and broader construction workflows remain
 longer-term possibilities; their models need separate evidence of validity.
 

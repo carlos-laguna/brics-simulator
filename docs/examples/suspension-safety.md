@@ -1,10 +1,13 @@
-# Bounded placement safety S0
+<a id="bounded-placement-safety-s0"></a>
 
-PR 7 adds **measurement**, without enforcement, to the
-[PR 6 receiving-tray world](suspension-contact.md). The public contract is
-`placement-s0-v1`: explicit hazards, phase-aware margins, native landing-point
-measurements, reproducible events, per-hazard exposure and continuation of evaluator
-history. It is a bounded application of [ADR 006](../adr/006-safety-as-measured-platform-capability.md),
+# Placement safety measurements
+
+`brics safety` measures hazards in the [receiving tray](suspension-contact.md)
+without enforcing hazard thresholds. Physical guards still apply.
+**S0** in help and records names this measurement
+capability. The `placement-s0-v1` contract covers explicit hazards,
+phase-aware margins, native landing-point measurements, reproducible
+events, per-hazard exposure and continuation of evaluator history. It is a bounded application of [ADR 006](../adr/006-safety-as-measured-platform-capability.md),
 not a general hazard language or a reusable placement benchmark.
 
 Passing these checks establishes only this simulated measurement capability. It
@@ -44,7 +47,7 @@ Physical validity still requires positive native tendon tension, line length
 strictly between 1 and 1.005 m, support speed ≤0.2 m/s, payload COM speed ≤0.3 m/s,
 polar excursion ≤0.1 rad, body orientation ≤0.5 rad, angular speed ≤5 rad/s,
 penetration ≤2 mm and aggregate normal load ≤100 N. These are execution guards,
-**not** safety thresholds or equipment ratings. Contact-free PR 0–5 retain their
+**not** safety thresholds or equipment ratings. Contact-free references retain their
 original settings and interfaces.
 
 Clean seating remains partial load sharing. Away from a slide limit, stationary
@@ -314,7 +317,7 @@ record fields on samples and in-memory checkpoint representation are unchanged.
 Rounded values, tied witnesses and boundary classifications may differ across
 revisions. Pin the code and compare within one revision for exact replay.
 
-The [PR 6 axis gaps](suspension-contact.md#timing-forces-and-events) and native
+The [contact axis gaps](suspension-contact.md#timing-forces-and-events) and native
 collision response remain separate. MuJoCo's `mj_geomDistance` reads cached
 `geom_xpos`/`geom_xmat`. After the Euler step those arrays describe the preceding
 force stage. With the contact family's NATIVECCD disable bit it also follows the
@@ -412,7 +415,7 @@ tangential_speed = norm(v_relative - v_normal * normal_towards_payload)
 ```
 
 Native COM velocities are obtained from MuJoCo's angular-first `cvel`, whose linear
-part is referenced to subtree COM, with the existing PR 6 translation to body COM.
+part is referenced to subtree COM, with the contact model’s translation to body COM.
 Newton body velocities are COM/world quantities. Payload rotation contributes to
 point speed independently of suspension swing. A static fixture has zero point
 velocity but both-body subtraction is retained. Neither requested servo speed,
@@ -490,7 +493,7 @@ impact time is invented. Events retain preceding, first, last, minimum and remov
 margins, open status, version and event-local exposure. All concurrent events remain
 in the record. Event counts count channel events: geometric and native views of
 one pair can both create records, so this count is not a count of physical impacts.
-The original PR 6 positively loaded pair events remain separate. Final open events
+The original positively loaded pair events remain separate. Final open events
 stay open; no synthetic exit is added.
 
 ### Reconstructing sampled runs
@@ -652,7 +655,7 @@ A reduced failure record can lack the backend definition or construction.
 | Execution status | `running`, `completed`, `unsupported excursion`, `invalid run`, `failed` |
 | Per-hazard outcome | `violation`; `no violation` only if complete and applicable; `None` otherwise |
 | Assessment completeness | Original assessment window completed and required observations available; unresolved zone intervals remain incomplete |
-| Task outcome | Unchanged PR 6 `pending` before final, then `seated`, `rim-strike`, `unsuccessful` |
+| Task outcome | As in contact, `pending` before final, then `seated`, `rim-strike`, `unsuccessful` |
 | Comparison | Separate replay/restore `identical`; aggregate `passed`; a completed mismatch is not execution failure |
 
 `violated` preserves observed history even if assessment is incomplete. An absent
@@ -749,9 +752,9 @@ pickling/persistence and cross-process/device portability are rejected.
 
 | State | Treatment |
 | --- | --- |
-| Native state | Integration/warm start, Newton reduced state and controls captured by PR 3–6 inventory; same solver-specific qualification |
+| Native state | Integration/warm start, Newton reduced state and controls captured by the contact checkpoint; same solver-specific qualification |
 | Servo and wind | Captured servo cursor, commands, clocks and wind observations; next stateless gust derives from immutable profile and absolute index |
-| Contact history | Raw contact sample/events, dwell and task outcome captured unchanged by PR 6 |
+| Contact history | Raw contact sample/events, dwell and task outcome captured by the contact scene |
 | Phase | Current phase and next-interval permission captured as causal history |
 | Previous margins | Values, availability, stage times and geometry in captured SafetySample; never re-evaluated on restore |
 | Landing history | Prior raw contact loading plus all landing records captured |
@@ -935,7 +938,7 @@ Additional independently selected profiles establish:
   0.0201223027 m/s on CPU and 0.0201226138 m/s on GPU.
 
 The tests compare complete physical/contact trajectories against the unchanged
-PR 6 scene, including commands/effort, wind and native wrenches, tendon/slide
+contact scene, including commands/effort, wind and native wrenches, tendon/slide
 reactions, poses/velocities, contacts/forces/moments/clocks, events/dwell and task
 outcome. Separate changed-threshold/zone runs require exact physical equality.
 Independent linear/angular momentum and contact impulse checks also run through
@@ -1023,26 +1026,25 @@ variable records and subtraction overflow. No tolerance substitutes for equality
 
 ### Verification record and retained failures
 
-The original PR 7 evidence predates [geometry revision 2](#geometry-revision-and-checks).
+The original measurement evidence predates [geometry revision 2](#geometry-revision-and-checks).
 It lives under ignored `outputs/suspension-safety/`; supported code
-and test collection never depend on it. PR 0–6 evidence retains its historical
+and test collection never depend on it. Earlier physical evidence retains its historical
 scope. The final ledger below records completed native, artifact and documentation
 checks, with the interrupted outer launcher distinguished from its completed
 container test run.
 
-The branch starts at updated main `3c03d00`, the PR 6 squash merge #25. Its tree
-exactly matches the verified `feat/suspension-contact` tip `d8a3a94`; no stacked
-dependency remains. That feature branch and all earlier branches are preserved.
+The checks started from `3c03d00`, the contact squash merge (#25).
+Its tree matched the verified `feat/suspension-contact` tip `d8a3a94`.
 The final runtime change is `3df5d77` (zero-budget probe validation); subsequent
 documentation commits do not change artifact inputs.
 
 Measured on 14 December 2026: Linux x86-64, kernel 7.0.0-48, host Python 3.12.15,
-glibc 2.43, an NVIDIA GeForce RTX 5070 Ti and driver 595.112.07. The GPU UUID is
-`GPU-5b74da99-e284-47f2-6cbf-8178fe9b65dc`. Newton 1.6.1, Warp 1.17.0 and
+glibc 2.43, an NVIDIA GeForce RTX 5070 Ti and driver 595.112.07.
+Newton 1.6.1, Warp 1.17.0 and
 MuJoCo/MuJoCo Warp 3.12.0 remain unchanged. Host NumPy is 2.5.5; the pinned image has
 Python 3.12.3, glibc 2.39 and NumPy 2.5.1. Both use pytest 9.1.1. Host tools are
-Ruff 0.17.1, mypy 1.19.0 and MkDocs 1.6.1. These are current observations, not copied
-PR 6 environment claims. The unchanged image is:
+Ruff 0.17.1, mypy 1.19.0 and MkDocs 1.6.1.
+The unchanged image is:
 
 ```text
 nvcr.io/nvidia/isaac-lab@sha256:d47169952b55effb46dba8f79761d381532b521561ecba38a3019adc7648884b
@@ -1059,7 +1061,7 @@ sdist: 226b84538422e248f39fa0ace011b229f154081ba7deb9aabd61b58c188c385e
 
 Rebuilding the wheel from that source archive gives the identical wheel hash.
 All 22 runtime modules match source bytes, and wheel metadata contains the exact
-final README. Artifact-content checks exclude tests, detailed guides, `.local/`,
+final README. Artifact-content checks exclude tests, detailed guides,
 generated outputs, checkpoint dumps and exploratory scripts. The independent
 engine-free installed typing consumer follows imports normally: valid hazard,
 margin/event, exposure, assessment and checkpoint use passes; seven intentionally
@@ -1184,8 +1186,7 @@ records do not turn an interrupted launcher into a passing aggregate check.
 The full pinned source GPU test process completed with all 287 selected tests
 passing, but its outer launcher returned 143 before writing a supervisor completion
 record. Unlike the earlier CLI interruption, independent Docker events establish
-completion: container `54c95dcd2a32`, named
-`brics-simulator-brics-isaac-lab-run-18cb25a6d881` in the test log, emitted a `die`
+completion. The matching test container emitted a `die`
 event with exit code zero at 20:25:42 UTC. Its create/start/die/destroy events are
 retained in `release-pinned-source-gpu-docker-events.jsonl`. The ledger counts the
 complete native pytest run, not a successful outer launcher. The signal source is
@@ -1217,8 +1218,7 @@ exposure remain unestablished: conservative possible crossings and exposure boun
 are supported results, and affected zone assessments remain explicitly incomplete.
 This qualification does not convert those intervals into no-violation findings.
 
-This slice does not complete reusable placement, camera/perception, S1 crane-rated
-limits or suspension integrity, S2 benchmark suites, controllers or RL interfaces.
-The bounded follow-on is to review reusable-placement requirements against the
-[roadmap](../roadmap.md), preserving this contract and its exclusions. No commitment
-to later safety phases or perception follows automatically from S0.
+Reusable placement, camera perception, crane ratings, suspension integrity,
+benchmark suites and controller interfaces remain outside this reference.
+See the [safety framework](../safety.md#implementation-strategy) and
+[roadmap](../roadmap.md).

@@ -1,7 +1,7 @@
 # Jointed suspension actuation
 
-PR 4 adds a separate bounded, contact-free velocity-servo scene. The
-[fixed-anchor pendulum](pendulum.md) and its [PR 3 checkpoints](suspension-checkpoints.md)
+A velocity servo moves the support vertically without contact. The
+[fixed-anchor pendulum](pendulum.md) and its [checkpoints](suspension-checkpoints.md)
 retain their interfaces, integrator and physical envelopes. A moving, finite-mass
 support has different dynamics and compliance, so it has its own configuration,
 samples, references and checkpoint representation. No general runner or controller
@@ -153,7 +153,7 @@ supplies Cartesian forces and is cleared before each step. Direct edits to nativ
 `ctrl` are overwritten by Newton transfer. Tests exercise these distinctions through
 actual effort and motion for target/direct-control priority and support-velocity
 transfer. Applied-force inputs remain zero in this scene; the separate
-[PR 5 wind path](suspension-wind.md#native-force-path) establishes non-zero loading.
+[wind reference](suspension-wind.md#native-force-path) establishes non-zero loading.
 Public APIs expose no native mutation handles.
 
 Native gain, bias and limit parameters pass through float32 construction. For
@@ -270,9 +270,9 @@ because its instantaneous motion and loading checks passed, not only its means.
 ## Checkpoint inventory and continuation
 
 `capture_actuation(config, step_index)` and `continue_actuation(checkpoint, steps=None)`
-follow the PR 3 lifetime: immutable copied host state, originating process, same
-explicit device/identity, engine versions, original configuration and immutable
-compiled construction. Capture follows the completed sample and precedes the next
+use immutable copies of host state. As for fixed-anchor checkpoints, restore
+requires the originating process, device identity, engine versions, original
+configuration and immutable compiled construction. Capture follows the completed sample and precedes the next
 command selection. No forward evaluation, warm-up or event consumption is inserted.
 Continuation includes the captured boundary and retains the original absolute clock,
 schedule and remaining budget. The public API has no alternate-future schedule.
@@ -356,8 +356,9 @@ brics determinism --scene actuation --device cuda:0 --snapshot-step 1000 --desti
 ```
 
 CLI sequence choices are `hold`, `motion` (default), `lower-limit` and `upper-limit`.
-Default duration is 5 s; `--steps` truncates the reference sequence at the original
-horizon and records that exact schedule. The CLI also accepts `--time-step-s`,
+The default duration is 5 s. `--steps` sets the budget from zero to 6 s.
+Only commands before the end of the budget enter the recorded schedule.
+The CLI also accepts `--time-step-s`,
 `--initial-angle-rad` and `--effort-limit-n`; physical fields fixed by this scene are
 rejected. Free-fall and fixed-anchor CLI defaults remain unchanged. Help needs no
 engine. Actuation probe comparisons require zero tolerance.
@@ -383,11 +384,9 @@ and wheel/source-archive checks.
 The predeclared protocol, audit/source hashes, rejected candidates, TDD failures,
 raw experimental trajectories and verification logs are retained untracked under
 `outputs/suspension-actuation/`. Supported execution does not depend on those files.
-The baseline is fetched main `d3a099b` (PR 3 merged as GitHub #22), tree-identical to
-the supplied local `85d3cb8`; the earlier branch is preserved.
-
-PR 0/1/2, repository audit and PR 3 evidence retain their original meaning and are
-not relabelled as PR 4 results. The PR 4 host used Python 3.12.15, NumPy 2.5.5,
+The baseline was `d3a099b` (suspension checkpoints, GitHub #22), with the
+same tree as `85d3cb8`. Earlier solver, pendulum, audit and checkpoint
+results retain their original scope. The host used Python 3.12.15, NumPy 2.5.5,
 RTX 5070 Ti and driver **595.112.07**. The pinned Isaac container used Python 3.12.3
 and NumPy 2.5.1. Engine versions above are unchanged. The container digest remains
 `sha256:d47169952b55effb46dba8f79761d381532b521561ecba38a3019adc7648884b`;
@@ -434,7 +433,7 @@ is not an absolute-position hold. Swing contributes about 3.92 mm/s peak vertica
 payload motion; its vector balance and continuous loading pass without substituting
 the vertical tracking criterion.
 
-PR 0's approximately 30% zero-tension settled-lowering result is not reproduced in
+The solver comparison’s approximately 30% zero-tension settled-lowering result is not reproduced in
 these jointed-servo references: **every raw interval remains positively loaded**,
 including starts, stops, reversal, saturation and limit recovery. The settled
 instantaneous force ranges and velocity errors above, rather than their means alone,
@@ -583,46 +582,31 @@ string step count. Physical/restoration thresholds and engine pins were unchange
 
 `PROTOCOL.md`, `audit.json`, `matrix-*.json`, expected-failure logs, complete raw
 probe directories and final check logs remain under `outputs/suspension-actuation/`.
-The wheel and source archive exclude that directory, `.local/`, experiments,
+The wheel and source archive exclude that directory, experiments,
 checkpoint dumps and generated documentation. Installed execution needs none of
 the retained evidence.
 
-## PR 5 and PR 6 handoffs
+<a id="pr-5-and-pr-6-handoffs"></a>
 
-PR 5 now provides a separate [bounded wind guide](suspension-wind.md): a prescribed
-world-X payload-COM force, constant baseline and one deterministic gust, applied after
-the ordinary force clear and before the sole solver step. Requested/applied, Newton
-and native inputs retain their separate meanings and force-stage timestamps. The
-native wrench is an applied input, not an aerodynamic force sensor. Actual momentum,
-offset-COM diagnostics and full disturbed continuation establish the path. PR 4's
-zero external channels alone established no wind checkpoint completeness. Its
-original zero-wind operating envelope and references remain unchanged.
+## External forces
 
-The PR 5 handoff called for separate evidence on contact constraints, collision
-caches, friction, warm starts, fixture state, event history and sleeping or islands
-if enabled. Continuation through travel limits and wind boundaries alone could
-only establish the contact-free case. The extensions below describe the subsequent
-contact and safety work and its limits.
+[Prescribed wind](suspension-wind.md#native-force-path) applies a horizontal
+force at the payload’s centre of mass after clearing the force buffers.
+Its momentum and continuation checks exercise non-zero inputs that these
+servo tests leave at zero.
 
-## Bounded contact extension (PR 6)
+<a id="bounded-contact-extension-pr-6"></a>
 
-The separate [receiving-tray contact guide](suspension-contact.md) adds one explicit
-payload collision proxy and a shallow static fixture, native force/moment records,
-partial load-sharing seating, rim strikes and continuation through contact. The
-contact-free contracts and historical results in this guide remain unchanged.
-The contact family retains taut tendon guards but adds rotation, penetration,
-contact timing and event/dwell history. It has a separately declared collision path
-and solver accuracy setting. Zero command still does not transfer all weight to a
-fixture. Off-centre contact can rotate the payload; PR 5's zero-angular-response
-COM-load reference does not apply to it. Contact checkpoints extend the inventory
-with cached raw observations and event history, without forward evaluation on restore.
-See the contact guide for PR 6 verification and PR 7 S0 prerequisites.
+## Tray contact
 
-## PR 7 measurement-only continuation
+[Tray contact](suspension-contact.md#load-sharing-seating-and-the-unchanged-servo)
+keeps the servo and travel limits. The fixture can share the weight while
+the line stays taut. Off-centre contact can rotate the payload.
 
-The [bounded S0 guide](suspension-safety.md) adds evaluator history around the contact
-family. The affine servo, saturation, effort and travel limits remain unchanged.
-Landing speed comes from actual native point velocities, not requested or realised
-support speed. Original commands and total budget remain immutable checkpoint
-compatibility data. S0 cannot veto commands, change gains or select another future.
-The PR 4 contact-free interface and verification retain their original scope.
+<a id="pr-7-measurement-only-continuation"></a>
+
+## Placement measurements
+
+The [landing speed](suspension-safety.md#native-landing-and-forbidden-contact)
+comes from the relative velocities of the contacting points. Support speed
+alone cannot give this measurement. The evaluator leaves commands unchanged.

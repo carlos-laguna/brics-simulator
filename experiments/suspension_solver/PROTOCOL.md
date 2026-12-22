@@ -21,7 +21,7 @@ path must be identified separately. No dependency upgrades.
 | Re-tension | (0,0,-0.8), at rest, 1 s | Finite state, no negative tensile force; report peak force, impulse and maximum extension without a calibrated impact claim |
 | Unload | (0,0,-1), upward 1 m/s, 1 s | Same as re-tension; inspect zero-force interval |
 | Reversed gravity | (0,0,-1), gravity +9.81 m/s², 0.1 s | Unilateral constructions must unload; joint control should expose compression |
-| Moving anchor | Anchor descends at 0.05 m/s, load initially at rest, 2 s | Last 0.5 s: realised load speed, zero-force fraction, force range; kinematic diagnostic only, not PR 4's actuator implementation |
+| Moving anchor | Anchor descends at 0.05 m/s, load initially at rest, 2 s | Last 0.5 s: realised load speed, zero-force fraction, force range; kinematic diagnostic only, without an actuator |
 
 Hang, swing, re-tension and unload use 4, 2 and 1 ms timesteps; other cases use
 2 ms. Spring: k=20,000 N/m, c=100 N·s/m. A second stiffness of 40,000 N/m at
@@ -33,8 +33,9 @@ then clamp tensile force at zero. An unavailable quantity is null, never zero.
 Replay swing and re-tension twice at 2 ms with fresh models on each device.
 Compare every recorded pose, velocity and line-force field with zero numerical
 tolerance. This is a quick observed-trajectory replay check, **not** complete
-checkpoint verification, batch invariance or cross-device equality. PR 3 owns
-solver-specific checkpoint completeness, including state outside Newton State.
+checkpoint verification, batch invariance or cross-device equality. The later
+[checkpoint checks](../../docs/examples/suspension-checkpoints.md) cover
+solver-specific state outside Newton State.
 
 Throughput uses one world, sequential Python stepping, no CUDA graphs: warm the
 solver, synchronise the device at timed boundaries, measure stepping and

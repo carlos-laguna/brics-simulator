@@ -2,6 +2,8 @@
 
 **19/11/2026** · Supporting evidence for [ADR 005](005-isaac-lab-and-newton.md).
 Versions, capabilities and terms below are those reviewed for this decision.
+For the current implementation and the distinction between running Newton
+and integrating Isaac Lab tasks, see [what runs today](005-isaac-lab-and-newton.md#what-runs-today).
 
 Recommendation: start with a minimum implementation on Isaac Lab 3.0 with Newton
 physics; add full Isaac Sim when a task needs features such as RTX LiDAR or ROS 2. It
@@ -31,7 +33,7 @@ a programming library, not a third physics engine.
 | Offline engineering reference<br>Project Chrono 10 | Specialist soil, cable, steel and water models: SCM and [CRM terrain](<https://arxiv.org/abs/2507.05643>), FEA cables, plasticity, fluid–structure coupling. BSD-3. | Thin RL tooling. CRM soil and ray-traced sensors need an NVIDIA GPU. [No excavator or bulldozer templates](<https://groups.google.com/g/projectchrono/c/rekdSgLdOas>). | We need to calibrate or validate Isaac’s soil, cable or contact settings. |
 | BIM and asset pipeline<br>Blender with Bonsai (IFC) | Clean IFC models, prepare site geometry, render reference images and labelled datasets. Newton’s [converter](<https://pypi.org/project/mujoco-usd-converter/>) turns MJCF into USD. | MuJoCo’s [USD import is experimental](<https://mujoco.readthedocs.io/en/4.0.0/OpenUSD/index.html>) and the converter is alpha. Each IFC route drops some BIM data. | We import real site or BIM models; until then we use existing USD assets. |
 | Visuals and scenery<br>Unreal Engine 5 with URLab | Best editable scenery and scan viewing, with Lumen and path tracing. [Free](<https://www.unrealengine.com/license>) for schools and firms under US$1 million revenue. | Extra C++ and editor skills. [URLab](<https://github.com/URLab-Sim/UnrealRoboticsLab>) has no tagged releases and supports only Unreal 5.7. Fab assets cannot be republished alone. | Stakeholders need high-end visuals, or a task needs Unreal scenery. |
-| Captured sites<br>Gaussian splats (OpenUSD) | Photoreal real sites for camera training, from phone or drone footage; Newton’s [renderer](<https://newton-physics.github.io/newton/latest/api/_generated/newton.Gaussian.html>) and OVRTX already draw them. | Appearance only: [splat scenes have no physics](<https://isaac-for-healthcare.github.io/data-generation/hospital_digital_twin/bring_your_own_or/reconstruct_or_from_video/>), so add a collision mesh. Lighting is baked in; NuRec replay gives RGB only. | A camera task needs a real site; pilot one captured site first. |
+| Captured sites<br>Gaussian splats (OpenUSD) | Photoreal real sites for camera training, from phone or drone footage; Newton’s [renderer](<https://newton-physics.github.io/newton/latest/api/_generated/newton.Gaussian.html>) and OVRTX already draw them. | [NuRec splats alone provide no collision geometry](<https://isaac-for-healthcare.github.io/digital-twin-pipelines/hospital-digital-twin/reconstruct_from_video/#step-4-deploy-in-isaacsim>). Add a collision mesh. Lighting is baked in; NuRec replay gives RGB only. | A camera task needs a real site; pilot one captured site first. |
 
 Ruled out: AGX Dynamics, Vortex Studio and Gazebo (reasons under Main takeaways).
 
@@ -117,7 +119,7 @@ Concrete damage: for example, OpenSees
 [ASDConcrete3D](<https://opensees.github.io/OpenSeesDocumentation/user/manual/material/ndMaterials/ASDConcrete3D.html>)
 models cracking-related damage and permanent deformation. Fit stiffness, tensile and
 compressive response, and fracture energy to measurements. For masonry, also model
-[mortar-joint opening and slip](<https://www.oofem.org/resources/doc/matlibmanual/html/pages/plasticity-based-material-models.html>). This is a possible specialist integration, not an existing Isaac feature.
+[mortar-joint opening and slip](<https://github.com/oofem/oofem/blob/ae27341c26a03593b848e0c6d5d3be125b6ed0c4/doc/matlibmanual/pages/plasticity-based-material-models.rst#composite-plasticity-model-for-masonry---masonry02>). This is a possible specialist integration, not an existing Isaac feature.
 
 ## Site images and robot training
 

@@ -19,12 +19,11 @@ consumer publishes named internal quantities during an episode, which BRICS
 records aligned with physics state and can overlay on the scene in replay or
 live view.
 
-The scientific value comes from alignment, not visualisation alone. Because the
-evaluator holds exact truth, any published belief channel can be scored
-automatically against reality at matched timestamps; because episodes are
-seeded, internal signals can be compared across repeated, controlled
-conditions. That turns interpretability
-questions into controlled simulation experiments:
+To score a belief, the evaluator would need an independent simulated reference
+for the same quantity at the same time. Repeated comparisons would also need
+reproducible inputs, including seeds for any random draws, and checks that
+recording leaves the simulation unchanged. That would let us ask questions
+such as these.
 
 - Does this activation track true swing phase, or the delayed observation of
   it?

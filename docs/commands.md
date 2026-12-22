@@ -6,6 +6,10 @@ For a replay and restoration check, use `brics determinism --scene NAME`.
 Omitting `--scene` selects `free-fall`. The same commands work with
 `python -m brics` in the [installed environment](distribution.md).
 
+In a checkout, [install the engine](index.md#try-free-fall-on-cpu) once,
+then prefix the examples with `uv run --no-sync`. For example, use
+`uv run --no-sync brics safety --help` to see the available references.
+
 Every experiment needs a **new** `--output-dir`. Choose `--device cpu` or
 an explicit CUDA device such as the default `cuda:0`. An unavailable device
 fails at execution without switching to another device. Help and argument
@@ -111,8 +115,17 @@ A malformed comparison sample raises an execution error and cannot establish
 a completed difference. An error displaying a returned report can occur
 after publication.
 
-For a completed placement run, [inspect the recording offline](examples/suspension-safety.md#inspect-one-completed-recording-offline)
-with the base Python package.
+## Inspect a saved run
+
+The base package can [inspect one completed recording offline](examples/suspension-safety.md#inspect-one-completed-recording-offline)
+from an ordinary `brics safety` run. Keep `run.json`, `trajectory.jsonl` and
+`trajectory.csv` together. The reader checks supported schema 1 records,
+including the metric and geometry versions, without loading Newton. It
+rejects contact-only runs, probes and failed exports. In help and records,
+**S0** means placement safety measurements.
+
+Review metadata before sharing a recording. GPU provenance can include
+device identifiers. Keep the original files intact for verification.
 
 Never infer completion from a directory or a trajectory alone. Check
 `status`, the advertised files, counts and hashes. Existing directories are

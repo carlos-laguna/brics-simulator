@@ -1,28 +1,22 @@
 # Safety framework
 
-> **Status:** bounded placement S0 is implemented and verified under the
-> [PR 7 contract](examples/suspension-safety.md) for the recorded references.
-> The [placement review](validation.md#placement-review) identifies further limits.
-> The wider catalogue, S1, S2 and research interfaces
-> below remain planned. [ADR 006](adr/006-safety-as-measured-platform-capability.md)
-> records the underlying decision.
+> **Implemented for one tray.** [Placement safety measurements](examples/suspension-safety.md)
+> cover landing speed, clearance, forbidden contact, swing and static zones.
+> The [placement review](validation.md#placement-review) describes the limits.
+> [ADR 006](adr/006-safety-as-measured-platform-capability.md) explains why the
+> evaluator measures hazards without intervening.
 
 ## Purpose
 
-BRICS should let researchers expose robots to construction hazards and evaluate
-their behaviour scientifically. The first consumer is suspended-load placement:
-landing speed, clearance, swing, collision and exclusion-zone hazards decide the
-outcome of a placement. Broader site hazards — people, powered cables, unsecured
-objects — are recorded below only as candidate ideas; modelling and evaluating
-them credibly is hard, and none is scheduled until a concrete use case
-justifies it.
+BRICS records what the load did and which limits it crossed. These answer
+different questions. In `overspeed` the load seats but exceeds the assumed
+landing speed. In `hold` the task is `unsuccessful` with no measured
+violation. Without a landing, the speed limits are inapplicable.
 
-The platform's job is to **represent hazards explicitly, measure margins
-continuously and record safety events reproducibly**. What risk level is
-acceptable, how a controller should trade completion against risk, and which
-statistical procedure certifies a claim are research questions. BRICS supplies
-the hazard models, measurements and records those questions need; it does not
-decide them.
+The evaluator samples margins at physics rate and records events. A possible
+zone crossing between samples can remain unresolved. Researchers decide how
+to weigh completion against risk. Broader site hazards, crane ratings and
+scenario suites remain proposals.
 
 ## Principles
 
@@ -57,8 +51,10 @@ decide them.
 
 ## Position in the architecture
 
-The framework adds responsibilities to existing components rather than new
-owners. See the [architecture guide](architecture.md) for the component table.
+The placement evaluator works on copied poses, geometry and native contact
+observations. It owns hazard phase and event history. The table describes
+the [proposed wider architecture](architecture.md#component-boundaries),
+including a general episode runner and observation pipeline.
 
 | Component | Added safety responsibility |
 | --- | --- |
@@ -105,14 +101,15 @@ competing events need a deterministic selection rule, as for contact detection.
 
 ### Exposure and outcome
 
-Per episode, the recorder reports: minimum margin per hazard; time spent below
-each declared threshold (exposure); counts and records of events; and an outcome
-label from a closed taxonomy — *no violation*, *violation (per hazard)*,
-*unsupported excursion*, *invalid run* — plus task outcome. Episode outcome
-labels never aggregate across hazards by default; a combined score is a research
-choice layered on the per-hazard records.
+Read the [outcomes](examples/suspension-safety.md#outcomes-and-incomplete-observations)
+separately. The recording can fail after execution finishes. A hazard can
+have a known violation even with incomplete coverage. A missing observation
+does not count as zero exposure. Check the task result, each hazard’s
+applicability, margin, events and exposure, and any unresolved intervals.
 
-## Implemented bounded S0 contract
+<a id="implemented-bounded-s0-contract"></a>
+
+## Placement safety measurements
 
 `placement-s0-v1` measures landing normal/tangential speed, clearance, forbidden
 contact, polar swing/total direction rate and named static zones. Its
@@ -137,7 +134,7 @@ For zones, full instantaneous geometry is supplemented by conservative per-inter
 motion bounds. Possible between-sample passage/grazing is reported as unresolved,
 with continuous exposure bounds, rather than labelled clear. Exact continuous
 crossing time and exposure are not established. This qualification is part of the
-bounded S0 contract, not a claim of continuous exclusion-zone protection.
+measurement contract.
 
 Execution, task outcome, assessment completeness and per-hazard violations are
 separate. Known violations survive incomplete execution. A
@@ -148,7 +145,7 @@ score or real-world safety claim follows from a no-violation record.
 Replay/restoration binds the immutable declarations and preserves phase,
 events, extrema and exposure.
 The [completion evidence](examples/suspension-safety.md#completion-boundary-and-follow-on)
-meets S0's documented criteria for this family on CPU and GPU, including inspected
+meets the documented measurement criteria for this family on CPU and GPU, including inspected
 successful/failing episodes, metric sensitivity and exact evaluator continuation.
 Its temporal qualification does not establish exact continuous zone protection.
 
@@ -156,27 +153,25 @@ Its temporal qualification does not establish exact continuous zone protection.
 
 ### Core catalogue — suspended-load placement
 
-The first five rows have a bounded implementation in PR 7. Operating-envelope
-and suspension-integrity rows remain S1 work. These hazards are designed with the
-suspended-load scene. They are the framework's
-scope for the foreseeable future.
+The evaluator covers the first five rows for this tray. Rated operating
+limits and suspension integrity are proposed extensions.
 
 | Hazard | Margin / event | Initial model | Documented limitation |
 | --- | --- | --- | --- |
-| Excessive landing speed | Signed relative normal and tangential velocity at the first resolved contact; threshold crossing is the event | Evaluator computation from contact records at physics rate | Velocity is not force or damage; impact response depends on contact parameters and timestep, so report sensitivity |
+| Excessive landing speed | Maximum approaching normal and tangential speeds at the first positively loaded points of each pair | Evaluator computation from contact records at physics rate | Velocity is not force or damage; impact response depends on contact parameters and timestep, so report sensitivity |
 | Insufficient clearance | Minimum signed distance between declared payload/rigging geometry and declared obstacle or fixture surfaces | Geometric queries on collision geometry, phase-aware (support contact is permitted only in the declared landing phase and region) | A blanket clearance threshold would forbid landing; phase semantics are part of the contract |
 | Collision | Contact between a declared forbidden pair | Backend contact records plus the geometric event detector | First resolved contact approximates the continuous-time impact; record brackets and resolution |
 | Uncontrolled swing | Swing angle and angular rate against a declared envelope; excursion event | Evaluator computation from payload and suspension state | A small angle at high rate can be dangerous; envelope definition is scenario-specific and must state its frame |
-| Exclusion zone | Signed distance of swept payload/rigging geometry to named static keep-out volumes; entry/exit events with exposure time | Static volumes first; time-windowed activation later | Volumes are declared geometry, not perception; no claim about how a real site marks zones |
+| Exclusion zone | Sampled payload and rigging distances, entry and exit events, and conservative bounds on exposure between samples | Static volumes first; time-windowed activation later | Volumes are declared geometry, not perception; no claim about how a real site marks zones |
 | Operating envelope | Workspace position, commanded and realised velocity/acceleration against rated limits | Configured limits recorded with provenance (rated values are imported, never learned or overridden) | A load-chart radius and a lateral swing radius are different quantities; both need definitions |
 | Suspension integrity | Line slack/taut state, re-tension events, line force where the model makes it meaningful | Model outputs of the chosen suspension construction | With four lines on a rigid payload, individual tensions are indeterminate; report only what the model supports, and label post-slack dynamics as outside validated claims until checked |
 
 ### Candidate extensions — ideas, not commitments
 
-One wind-related hazard is a near-certain addition because the placement task
-already produces its inputs: an **environmental envelope** check (wind intensity
-against the declared operating limits, with out-of-envelope exposure recorded,
-and no claim about structural consequences).
+An environmental limit on wind speed would need both a wind field or speed
+measurement and a declared operating limit. The [wind reference](examples/suspension-wind.md)
+prescribes a force in newtons at the payload’s centre of mass. It supplies
+neither wind speed nor a structural rating.
 
 The remaining site hazards are recorded here only so the contracts above are
 designed with them in mind. Each is genuinely hard to model and evaluate
@@ -239,13 +234,12 @@ regimes and both successful and failing reference behaviours.
 
 ## Implementation strategy
 
-Phases are ordered by dependency on the roadmap, not by calendar promises.
-Each phase has completion evidence in the roadmap's style; none starts before
-the suspended-load reference scene exists, but S0's contracts shape that scene.
+The CLI and recording identifiers use **S0** for the implemented placement
+measurements. The later phases below are proposals.
 
 | Phase | Builds | Depends on | Completion evidence |
 | --- | --- | --- | --- |
-| S0 — margins and events for placement | Hazard entity and margin/event record schema; landing-speed, clearance, collision, swing and static exclusion-zone measurement; phase-aware clearance; outcome taxonomy in run records | Suspended-load reference scene; disturbance and contact cases | Complete for the bounded PR 7 contract: clean seating, rim strike, zone entry and over-speed landing pass on CPU/GPU; sensitivity recorded; successful and failing episodes inspected; exact evaluator replay/continuation verified |
+| S0 — margins and events for placement | Hazard entity and margin/event record schema; landing-speed, clearance, collision, swing and static exclusion-zone measurement; phase-aware clearance; outcome taxonomy in run records | Suspended-load reference scene; disturbance and contact cases | For the tray, clean seating, rim strike, zone entry and over-speed landing pass on CPU/GPU; sensitivity recorded; successful and failing episodes inspected; exact evaluator replay/continuation verified |
 | S1 — crane-specific integrity | Operating-envelope checks with imported rated limits (including the wind envelope); suspension slack/re-tension events | S0; verified suspension model | Envelope excursions detected and labelled, never silently recovered; limitations documented per the model table |
 | S2 — safety scenario suite | Versioned suite over the core catalogue; reference guard/fallback controllers as documented consumers; suite-level reporting (per-hazard rates, margin distributions, exposure) | S0–S1; reusable placement scenario | Suite is versioned and frozen; a baseline controller's full report is reproducible from the recorded configuration; invalid and unsupported episodes appear in the report |
 
@@ -258,7 +252,7 @@ contract, reference tests, documented assumptions and a maintainer.
 
 ## Planned research ecosystem interfaces
 
-The following are future consumer directions, not PR 7 interfaces or commitments.
+These interfaces are possible uses of the measured data.
 The safe-robot-learning community already maintains benchmarks, constraint
 APIs, algorithm libraries and testing methodology. BRICS should adopt and adapt
 before inventing:

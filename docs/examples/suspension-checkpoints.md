@@ -1,13 +1,11 @@
 # Suspension replay and checkpoints
 
-**PR 3, 11 December 2026.** The [fixed-anchor suspension](pendulum.md) supports
-bounded, solver-specific in-memory continuation on CPU and GPU. This extends the
-PR 2 scene without changing its physics, numerical settings or operating envelope.
-Replay and restoration are separate checks. PR 3 does not establish actuation,
-wind, contact, batching, persistence or portability. The later
-[PR 4 actuated continuation](suspension-actuation.md) has a separate construction,
-non-zero control inventory and reference matrix. The [PR 5 wind continuation](suspension-wind.md)
-adds non-zero external force evidence; this guide retains the PR 3 record.
+The [fixed-anchor suspension](pendulum.md) supports in-memory continuation
+on CPU and GPU. A replay starts again from the beginning. A restore resumes
+at a captured boundary in the same process, on the same device, with the
+original settings. The 11 December 2026 checks below establish these two
+results separately. Checkpoints cannot be saved to disk or moved to another
+device.
 
 ## Python and CLI contracts
 
@@ -143,7 +141,7 @@ of this scene checkpoint, not proof of a complete generic checkpoint.
 | Native clock, solver counter | Capture native time, Newton `_step` and application `previous_native_time`; preserve all three on restore. `_step` selects update cadence (always every step here). Exact final accumulated clocks are checked in addition to public trajectories. |
 | Application history | Captured immutable sample supplies absolute step/time, cached force and the preceding endpoint geometry used by the next slack-force guard. Classification has no hysteresis; no longer history is required. Original config retains family and elapsed-budget authority. |
 | Immutable model | Topology, mass/inertia, anchor, tendon, gravity, regularisation, integration/solver settings, timestep and construction mappings. Compatibility binds the original config and compiled model/settings; supported code never mutates them. |
-| Excluded mechanisms | No contact geometry, sensors, random input, actuator dynamics, sleep state, batching or CUDA graph replay. Sleeping was already disabled in PR 2. It was not disabled to obtain passing checkpoints. |
+| Excluded mechanisms | No contact geometry, sensors, random input, actuator dynamics, sleep state, batching or CUDA graph replay. Sleeping was already disabled for the transition references. |
 | Outside an instance | Engine versions, device identity and scoped Warp determinism are part of compatibility. Global MuJoCo callbacks are rejected. Compilation caches contain code, not a scene's dynamic state. No concurrent/global-input restoration is promised. |
 
 The native model has seven position coordinates, six velocity coordinates, three
@@ -216,10 +214,12 @@ For a [failed probe](../commands.md#inspect-a-failed-probe), distinguish
 the requested capture from a returned checkpoint. Check the role and
 step range before interpreting any advertised file.
 
-## PR 3 verification record
+<a id="pr-3-verification-record"></a>
+
+## Checkpoint verification record
 
 Evidence is retained untracked under `outputs/suspension-checkpoints/`, separately
-from PR 0, PR 1, PR 2 and the repository audit. The predeclared protocol, exploratory
+from the solver comparison, pendulum checks and repository audit. The predeclared protocol, exploratory
 script/results, TDD failures, source hashes, full recorded trajectories and verification
 logs live there. CPU and GPU observations are separate; equality on each device is
 not cross-device compatibility. The pinned dependency baseline is unchanged.
@@ -233,7 +233,7 @@ input-stage force and was not adopted. Supported restore has no forward call.
 The baseline was fetched `main` at `b29a074` (GitHub #21), including the repository
 audit. Verification uses Linux x86-64, native Python 3.12.15/NumPy 2.5.5 and pinned
 Isaac-container Python 3.12.3/NumPy 2.5.1, with NVIDIA RTX 5070 Ti and driver
-595.112.07. This driver differs from the historical PR 2/audit record (595.99.02);
+595.112.07. This driver differs from the earlier transition record (595.99.02);
 the new provenance records the actual environment, without a portability claim.
 Engines remain Newton 1.6.1, Warp 1.17.0 and MuJoCo/MuJoCo Warp 3.12.0.
 The Isaac image digest remains
@@ -369,49 +369,31 @@ These are local results; no remote CI, push or publication is implied. Per-step 
 transfers and whole-trajectory memory remain deliberate limitations. Checkpoints
 provide no cross-process, cross-device, cross-hardware or cross-version guarantee.
 
-## PR 4/5 and PR 6 handoffs
+<a id="pr-45-and-pr-6-handoffs"></a>
 
-PR 4 now provides a separate [jointed servo and commanded checkpoint](suspension-actuation.md).
-Its direct native control and schedule state extend the inventory with actual
-non-zero inputs. There is no moving-anchor mocap in that construction. The original
-handoff below remains the requirement for any newly introduced mechanisms.
+## Restoring commands and forces
 
-The [PR 5 inventory](suspension-wind.md#checkpoint-inventory) now verifies non-zero
-payload `body_f` to native `xfrc_applied`, with cached force/application-point times,
-immutable original wind profile and complete disturbed continuation. Body-force work
-buffers are cleared before next ordinary use; native applied inputs are captured
-but overwritten by the next transfer. The stateless gust needs no cursor or clock.
-It adds no activation, delay, moving-anchor mocap or random state. Those absent
-mechanisms still require their own inventory if introduced. Captured zero channels
-in PR 3/4 alone were not evidence for non-zero wind completeness.
+The [jointed servo](suspension-actuation.md#checkpoint-inventory-and-continuation)
+adds native control and schedule state. [Wind checkpoints](suspension-wind.md#checkpoint-inventory)
+also preserve the prescribed profile, applied inputs and cached observations.
+An unchanged channel at zero cannot demonstrate restoration under load.
+The gust uses absolute step indices and needs no random state or cursor.
 
-PR 6 must inventory contact manifolds/constraints, collision caches, friction and
-contact warm starts, sleeping/islands if enabled, fixture state and contact-event
-history. Restore before/during/after contact in fresh and divergent destinations,
-including grazing, initial overlap, clean seating and rim strikes. Verify event
-brackets, momentum/impulse and timestep/settings sensitivity. This PR's contact-free
-result does not establish restore-through-contact. The full suspended-load milestone
-and all later roadmap gates remain open.
+<a id="bounded-contact-extension-pr-6"></a>
 
+## Restoring through contact
 
-## Bounded contact extension (PR 6)
+[Tray contact](suspension-contact.md#contact-checkpoint-inventory) adds rotation,
+contact observations, events and dwell history. The guide records which
+solver data are captured or reconstructed and how continuation was tested
+before, during and after contact. Those checks apply to the frictionless tray.
 
-The separate [receiving-tray contact guide](suspension-contact.md) adds one explicit
-payload collision proxy and a shallow static fixture, native force/moment records,
-partial load-sharing seating, rim strikes and continuation through contact. The
-contact-free contracts and historical results in this guide remain unchanged.
-The contact family retains taut tendon guards but adds rotation, penetration,
-contact timing and event/dwell history. It has a separately declared collision path
-and solver accuracy setting. Zero command still does not transfer all weight to a
-fixture. Off-centre contact can rotate the payload; PR 5's zero-angular-response
-COM-load reference does not apply to it. Contact checkpoints extend the inventory
-with cached raw observations and event history, without forward evaluation on restore.
-See the contact guide for PR 6 verification and PR 7 S0 prerequisites.
+<a id="pr-7-safety-history-inventory"></a>
 
-## PR 7 safety history inventory
+## Restoring measurement history
 
-The [S0 checkpoint inventory](suspension-safety.md#checkpoint-inventory-and-lifetime)
-wraps PR 6 physical/contact state with causal phase, prior margins, native landing
+The [safety checkpoint inventory](suspension-safety.md#checkpoint-inventory-and-lifetime)
+wraps the contact state with causal phase, prior margins, native landing
 history, open/closed events, extrema, cumulative/continuous exposure and per-hazard
 assessment completeness. The completed observation is restored without processing
 it again. Thresholds, proxy/zone geometry, provenance and policy/metric definitions

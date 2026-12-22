@@ -1,12 +1,12 @@
 # Bounded suspension wind loading
 
-PR 5 adds a **prescribed load in newtons**, with a constant baseline and one
+The wind reference applies a **prescribed load in newtons**, with a constant baseline and one
 optional deterministic rectangular gust. It is not air velocity, calibrated drag,
 a pressure distribution, shielding, wakes or a resolved flow field. Only the payload
 receives the load, at its centre of mass (COM). No new damping, settling phase,
 warm-up, random generator or second physics authority is introduced.
 
-The [PR 4 jointed servo](suspension-actuation.md) supplies the physical construction
+The [jointed servo](suspension-actuation.md) supplies the physical construction
 and scene lifecycle. `WindConfig` contains its unchanged `ActuationConfig` and adds
 one immutable load profile. A private after-clear/before-step force hook is the only
 change to ordinary actuation stepping. `WindSample.actuation` retains every original
@@ -22,7 +22,7 @@ actuation retain their interfaces, numerical settings and original envelopes.
 | Model | 1 kg Z-slide support and 1 kg free payload, each diagonal COM inertia `(0.004, 0.004, 0.004)` kg m²; COM-to-COM upper-limit spatial tendon |
 | Line and gravity | Nominal 1 m; numerical `solref=(0.02,1)`, `solimp=(0.9,0.95,0.001,0.5,2)`; zero material stiffness and unconditional damping; gravity `(0,0,-9.81)` m/s² |
 | Initial state | Support position/velocity zero; payload radius 1.0004 m, identity orientation and zero velocities; no warm-up |
-| Initial angle | Non-zero baseline or increment: within ±0.01 rad towards +X from downward vertical; entirely zero wind retains the PR 4 ±0.05 rad contract |
+| Initial angle | Non-zero baseline or increment: within ±0.01 rad towards +X from downward vertical; entirely zero wind retains the servo’s ±0.05 rad limit |
 | Load | Signed world-X force, +N towards +X, −N towards −X; zero Y/Z components |
 | Application point | Payload COM, also its body origin in this model, body-local `(0,0,0)` m; follows the interval-start pose; zero world moment about COM |
 | Force bounds | Baseline, gust increment **and their sum** each within ±0.2 N; invalid configurations are rejected, never saturated |
@@ -34,7 +34,7 @@ actuation retain their interfaces, numerical settings and original envelopes.
 
 The force bounds were investigated with a nontrivial 0.2 N candidate before adoption.
 The finite reference matrix below justifies this bounded slice; it is not exhaustive
-coverage of every combination of command events and gust times. Original PR 4 integer
+coverage of every combination of command events and gust times. The servo’s integer
 command schedules remain admitted subject to runtime guards. A schedule that leaves
 the supported state fails execution; configuration validation is not a proof that
 arbitrary switching will stay inside the physical envelope. Wind-loaded slack,
@@ -59,7 +59,7 @@ No cursor, elapsed gust clock, integral, delay or random state exists.
 Onset must be a non-negative integer and duration a positive integer. Fractional
 values and booleans are rejected rather than rounded; the end cannot exceed the
 original episode. One gust object cannot encode duplicate/out-of-order events;
-a list or multiple-gust script is unsupported. Servo events retain PR 4's strict
+a list or multiple-gust script is unsupported. Servo events retain the servo’s strict
 ordering, duplicate rejection and original-episode bounds. Zero amplitude still has
 an observable timed phase. Zero wind follows the same path with zero force and has
 exact original actuation observations. A zero-step episode returns only the initial
@@ -162,7 +162,7 @@ are `command_time_s`, `actuator_time_s` and `tension_time_s`; endpoint `time_s` 
 | Newton force/torque | Values read from actual float32 `body_f` after assignment | Input |
 | Native force/torque | Actual `xfrc_applied` after transfer, input rather than sensor | Input |
 | Application point | Prior Newton payload COM and native force-stage `xipos`, separately recorded | Input |
-| Servo request/applied/native control | Original distinct PR 4 channels | Input |
+| Servo request/applied/native control | Separate servo channels | Input |
 | Actuator/generalised effort | Actual native affine-servo effort | Input |
 | Tendon/slide-limit force | Active native rows filtered by type and named tendon/joint ID | Input |
 | Pose, velocities, geometry | Completed endpoint, including rigid-body angular state | Endpoint |
@@ -400,7 +400,7 @@ brics determinism --scene wind --device cpu --force-x-world-n 0 --gust-start-ste
 
 Python defaults to zero wind; the explicitly named `wind` CLI defaults to a +0.2 N
 constant load and `hold`. The existing `actuation` CLI still defaults to `motion`.
-`motion`, `lower-limit` and `upper-limit` reuse PR 4's small deterministic command
+`motion`, `lower-limit` and `upper-limit` reuse the servo’s deterministic command
 sequences, cut at the original episode end. All three gust flags are required
 together. There is no disturbance scripting language or configuration file format.
 Exact suspension probes require zero comparison tolerance. Existing CLI defaults
@@ -431,12 +431,10 @@ or included in distribution artifacts.
 
 ## Verification record
 
-PR 5 development began from fetched main `fb15d9053203ec8d895fd39c8bd9542873adf029`,
-the merged PR 4 squash (#23), whose tree exactly matched the verified PR 4 tip
-`44482bfb43fbe29517b4574f97deb75f2ec0757a`; its parent was `d3a099b`, including PR 3
-(#22). The original feature branch was preserved. `feat/suspension-wind` is based on
-updated main, not an unmerged feature-branch assumption. PR 0–4 evidence in the older
-guides remains historical and is not counted as PR 5 verification.
+Wind development began from the actuation squash (#23),
+`fb15d9053203ec8d895fd39c8bd9542873adf029`. Its tree matched the tested tip
+`44482bfb43fbe29517b4574f97deb75f2ec0757a`. Its parent was the checkpoint
+merge `d3a099b` (#22). The results below cover the wind reference.
 
 The actual host was Linux x86-64, kernel 7.0.0-48, glibc 2.43, Python 3.12.15,
 RTX 5070 Ti and driver 595.112.07. These were measured for this work. Newton 1.6.1,
@@ -594,7 +592,7 @@ observations remain unavailable and extending the original zero budget is reject
 | Source rebuild/runtime/README equivalence | Passed; only generated WHEEL/RECORD differ; final review matches current files | `artifact-verified-build`, `artifact-final-review` |
 | Supplemental torque-frame diagnostic, CPU/GPU | 12 passed, unchanged force/angular budgets | `torque-frame-followup` |
 | Zero-step native construction/capture/restore, CPU/GPU | 4 cases passed | `zero-episode` |
-| Native timestep/impulse precision, CPU/GPU at 1/2 ms | 4 cases passed, unchanged impulse budget | `native-timestep` |
+| Native timestep/impulse precision, CPU/GPU at 1 and 2 ms | 4 cases passed, unchanged impulse budget | `native-timestep` |
 | Strict docs and rendered desktop/mobile review | Passed for contract, clocks, physics, inventory and final results | `docs-final`, `docs-browser-final` |
 | Development image and Compose | Build/help and configuration passed | `development-image-verified`, `compose` |
 
@@ -647,7 +645,7 @@ The source archive rebuild has identical runtime code, typing marker, licence an
 metadata; README and normalised TOML match the final checkout. Documentation/evidence
 are outside the distribution boundary. No private plan, experiment or checkpoint
 state is packaged. Full source/installed checks retain the prior free-fall,
-fixed-anchor and PR 3/4 physical, command, failure and continuation references.
+fixed-anchor and actuated physical, command, failure and continuation references.
 
 The TDD record retains expected missing-API failures for configuration/runtime,
 checkpoint, comparison and recording/CLI increments. Fault injection first exposed
@@ -708,64 +706,33 @@ it is retained as an earlier-loaded failure. The final corrected artifacts are i
 expanded tests, with separate final CLI/source follow-ups. Earlier in-flight wheel
 GPU checks were stopped as superseded rather than presented as final passes.
 
-## PR 6 handoff and remaining gates
+<a id="pr-6-handoff-and-remaining-gates"></a>
 
-PR 6 must add a minimal receiving fixture that supports both **clean seating and
-rim-strike** references; a ground plane alone is insufficient. Declare fixture and
-payload collision geometry, transforms, material/friction/compliance parameters,
-initial gaps/overlaps, approach direction/speed, allowable contact and seating/dwell
-criteria. Retain successful and failed placement attempts, grazing and initial-overlap
-cases. Do not reinterpret this prescribed wind load as calibrated aerodynamics.
+## Wind and contact forces
 
-Force records must distinguish wind/servo/tendon/slide reactions from actual native
-contact constraints and any independently available contact force/impulse. Specify
-body/geometry pair IDs, world/body frames, point and normal, normal/tangential signs,
-force evaluation stages, aggregation over simultaneous contacts and whether a value
-is force or impulse divided by timestep. Momentum windows must include contact,
-gravity, actuation, wind and suspension consistently. Preserve peak loads and raw
-zero/failed intervals; test timestep and contact-parameter sensitivity.
+Use the [tray force records](suspension-contact.md#timing-forces-and-events)
+to distinguish prescribed inputs from contact forces. Compare momentum
+over matching intervals and keep native force times separate from endpoint
+poses. The applied load alone cannot describe impact or establish aerodynamic
+calibration.
 
-Event records need the last non-contact and first resolved contact samples, one-step
-timing brackets, contact duration, points/normals, relative approach velocity, event
-merging rules and seating/rim-strike outcomes. Endpoint state and contact-stage data
-must retain separate clocks. Compatibility must bind fixture geometry/state, contact
-and friction settings, solver configuration and any new event/controller history.
+<a id="bounded-contact-extension-pr-6"></a>
 
-Contact constraints/manifolds/caches, friction state, contact warm starts, fixture
-state and any sleeping/island state require their own captured/reconstructed/
-overwritten/immutable inventory. Establish synchronisation and ownership, then exact
-same-environment replay and full continuation **before, during and after contact**
-into fresh, contact-divergent, command/wind-divergent and reused destinations. Recheck
-force, impulse and event brackets across restored seating and rim strikes; do not
-infer contact completeness from PR 5's non-zero external-force inventory.
+## Tray contact
 
-Passing PR 5 does **not** implement contact or safety S0, establish
-restore-through-contact, or complete the suspended-load, disturbance/contact,
-placement or safety milestones. Batching, persistent checkpoints and portability
-remain unsupported. Rope, actuator, aerodynamic and impact calibration remain
-separate evidence requirements.
+The [contact reference](suspension-contact.md) covers load-sharing seating
+and rim strikes. Off-centre contact can rotate the payload even though the
+wind force acts through its centre of mass. [Contact checkpoints](suspension-contact.md#contact-checkpoint-inventory)
+also preserve event and dwell history. The disturbed continuation checks
+above cover only contact-free motion.
 
+<a id="pr-7-measured-placement-hazards"></a>
 
-## Bounded contact extension (PR 6)
+## Placement measurements
 
-The separate [receiving-tray contact guide](suspension-contact.md) adds one explicit
-payload collision proxy and a shallow static fixture, native force/moment records,
-partial load-sharing seating, rim strikes and continuation through contact. The
-contact-free contracts and historical results in this guide remain unchanged.
-The contact family retains taut tendon guards but adds rotation, penetration,
-contact timing and event/dwell history. It has a separately declared collision path
-and solver accuracy setting. Zero command still does not transfer all weight to a
-fixture. Off-centre contact can rotate the payload; PR 5's zero-angular-response
-COM-load reference does not apply to it. Contact checkpoints extend the inventory
-with cached raw observations and event history, without forward evaluation on restore.
-See the contact guide for PR 6 verification and PR 7 S0 prerequisites.
-
-## PR 7 measured placement hazards
-
-The [S0 extension](suspension-safety.md) preserves original prescribed wind profiles,
+The [placement evaluator](suspension-safety.md) preserves original prescribed wind profiles,
 absolute gust selection and actual applied/native wrench observations through
 contact and safety transitions. Its release reference combines a gust removal with
 a servo change, and separates other boundaries. Safety measurements do not clamp
-loads, select future inputs or enlarge this physical envelope. S0 snapshots bind the
-original wind profile and add evaluator phase/events/exposure; this guide's PR 5
-verification remains distinct from that later evidence.
+loads, select future inputs or enlarge this physical envelope. Safety checkpoints retain
+the original wind profile, evaluator phase, events and exposure.

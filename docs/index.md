@@ -1,50 +1,69 @@
 # BRICS documentation
 
-BRICS means **Building Robotics Intelligence & Construction Simulator**.
-It is an open-source construction robotics project, currently focused on
-simulation of suspended-load handling and placement.
+BRICS (Building Robotics Intelligence & Construction Simulator) is a Python
+package for headless construction robotics experiments. You can simulate a
+suspended box approaching a tray and measure a rim strike. The examples run
+on CPU and GPU. Cameras, an integrated crane and a reusable placement task
+remain [planned](roadmap.md).
 
-> **Implementation status:** BRICS packages headless Newton free-fall and fixed-anchor
-> suspension APIs and CLIs, including taut release and bounded slack/unloading/re-tension.
-> It provides CSV/JSON records and scene-specific replay/restore probes. Suspension
-> checkpoints preserve bounded same-device continuation in memory. A separate
-> [jointed servo](examples/suspension-actuation.md) adds bounded actuation and commanded
-> continuation. [Bounded wind loading](examples/suspension-wind.md) adds a prescribed
-> horizontal COM load, one deterministic gust and disturbed continuation. A
-> [bounded receiving tray](examples/suspension-contact.md) adds load-sharing seating,
-> rim response and contact continuation. [Bounded safety S0](examples/suspension-safety.md)
-> measures hazards in that scene and preserves assessment history on restoration.
-> Persistent and portable checkpoints remain outside the verified scope.
+## Try free fall on CPU
 
-The [roadmap](roadmap.md) extends the mechanical reference cases towards
-photorealistic camera scenes, reference perception pipelines and perception-driven
-placement. These capabilities remain planned.
+From the [checkout](https://github.com/carlos-laguna/brics-simulator) root
+on Linux x86-64 with Python 3.12 and uv, install the engine once and
+run the example. Use a new output directory for each run.
+
+```bash
+uv sync --locked --python 3.12 \
+  --extra newton
+uv run --no-sync brics free-fall \
+  --device cpu \
+  --output-dir outputs/first-fall
+```
+
+Check `outputs/first-fall/run.json` for status `completed`. The 41 samples
+in `trajectory.csv` start at 1 m and end near 0.196 m at 0.4 s.
+[Free fall](examples/free-fall.md#reference-calculation) has no ground.
+See the [README](https://github.com/carlos-laguna/brics-simulator#getting-started)
+for other setups. Simulation requires engine packages even on CPU.
+Specify `--device cpu` to override the default `cuda:0`.
 
 ## Read in this order
 
-| Page | Question it answers |
-|---|---|
-| [Project scope](project-scope.md) | What does the platform serve first, and how can its scope grow? |
-| [Architecture](architecture.md) | Who owns physics, time, observations and integration boundaries? |
-| [Validation and limitations](validation.md) | What evidence supports a result, and what can the simulator not establish? |
-| [Safety framework](safety.md) | Which hazards can BRICS measure and which remain proposals? |
-| [Interpretability bridge](interpretability.md) | How could model internals be recorded and shown with the scene? (exploratory) |
-| [Reference commands](commands.md) | Which scene accepts an option and what does the exit status mean? |
-| [Free-fall reference example](examples/free-fall.md) | What does the first working example do and how is it verified? |
-| [Pendulum reference](examples/pendulum.md) | How are taut motion, bounded transitions, native tension and compliance verified? |
-| [Suspension checkpoints](examples/suspension-checkpoints.md) | What native state and timing are preserved, and what remains unverified? |
-| [Suspension actuation](examples/suspension-actuation.md) | What does the bounded velocity servo establish? |
-| [Suspension wind](examples/suspension-wind.md) | How do prescribed loads reach dynamics and survive disturbed continuation? |
-| [Receiving-fixture contact](examples/suspension-contact.md) | How are bounded seating, rim response, native contact records and continuation verified? |
-| [Placement safety S0](examples/suspension-safety.md) | What do landing, clearance, forbidden contact, swing and zone measurements establish? |
-| [Distribution](distribution.md) | What do the artifacts contain, and which installation and tooling checks apply? |
-| [Platform roadmap](roadmap.md) | What should we build next, and what must wait? |
-| [Architecture decisions](adr/README.md) | Which choices have been made and which are still open? |
-| [References](references.md) | Which external documents and research informed this plan? |
+1. [Choose a command](commands.md) and learn how to recognise a completed
+   run, a difference on replay or a failed probe.
+2. Start with [free fall](examples/free-fall.md) or a
+   [fixed-anchor pendulum](examples/pendulum.md). Check
+   [replay and restoration](examples/suspension-checkpoints.md) in memory
+   on the same device and in the same process.
+3. Add [vertical support motion](examples/suspension-actuation.md) or
+   [prescribed wind](examples/suspension-wind.md). Wind is a force in
+   newtons at the load’s centre of mass.
+4. Compare [tray contact](examples/suspension-contact.md) with
+   [placement safety measurements](examples/suspension-safety.md).
+   The line still carries part of the seated load. The evaluator
+   records hazards without changing the motion.
 
-The repository README owns installation instructions. CONTRIBUTING.md owns the
-contribution workflow. This documentation describes the platform scope and technical
-design without duplicating their setup commands.
+**Already have a recording?** The [base package](distribution.md) can
+[inspect a completed `brics safety` run](examples/suspension-safety.md#inspect-one-completed-recording-offline)
+without Newton. A successful seat can still have a speed violation.
+A possible zone crossing can remain unresolved between samples.
+
+## Experiments and plans
+
+The checkout includes an experimental
+[solver comparison](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/suspension_solver/PROTOCOL.md)
+and [hook, sling and block](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/hook_load/README.md).
+Neither ships in the package. The hook example checks static geometry only.
+The articulation list omitted the hook and CPU import stopped at the fixed
+support before simulation.
+
+See the [scope](project-scope.md), [architecture](architecture.md) and
+[decisions](adr/README.md) for the distinction between Newton execution,
+the pinned Isaac Lab image and planned task integration. The
+[validation guide](validation.md) and [safety framework](safety.md) explain
+what the results can support. See also the [exploratory interpretability
+proposal](interpretability.md), [references](references.md) and
+[contribution guide](https://github.com/carlos-laguna/brics-simulator/blob/main/CONTRIBUTING.md).
 
 ## How to interpret these pages
 

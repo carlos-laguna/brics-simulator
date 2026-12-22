@@ -1,4 +1,6 @@
-# 003: Use Unreal for rendering and sensors
+<a id="003-use-unreal-for-rendering-and-sensors"></a>
+
+# ADR 003 · Use Unreal for rendering and sensors
 
 **Status:** Rejected on 2026-11-19 in favour of [ADR 005](005-isaac-lab-and-newton.md).
 
@@ -25,4 +27,6 @@ Develop headless reference cases first. Add sensors through the selected Isaac
 environment and full Isaac Sim where required by a task. Any integration must follow
 the physics ownership rule in [ADR 002](002-single-physics-authority.md) and the
 [timing and observation contract](../architecture.md#time-commands-and-observations).
-The current GPU simulation baseline does not retain the original CPU-only promise.
+The original GPU workflow left CPU-only operation open. Today the
+[headless references](../architecture.md#dependencies-and-execution-devices)
+also run on CPU. Future sensors need their own hardware checks.
