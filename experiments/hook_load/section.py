@@ -3,8 +3,10 @@
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 
-from .reference import Vec3
+from .fit import RECEIVER, block_design
+from .reference import Vec3, check_values
 
 X_M = 0.700
 
@@ -52,3 +54,48 @@ def cut(edges_m: Iterable[tuple[Vec3, Vec3]]) -> Rectangle | None:
         return None
     ys, zs = zip(*points)
     return Rectangle(min(ys), max(ys), min(zs), max(zs))
+
+
+@dataclass(frozen=True)
+class Section:
+    """Block revision, source pose and a fresh map of parts cut at home X."""
+
+    revision: int
+    pose: str
+    parts: dict[str, Rectangle]
+
+
+def measure(source: Path) -> Section:
+    """Measure a saved receiver layer at home X = 0.700 m without judging fit.
+
+    Args:
+        source: Standalone USDA of either depth at home or moved.
+
+    Raises:
+        ValueError: The design or measured section differs from the reference.
+        Tf.ErrorException: OpenUSD could not open the layer.
+    """
+    from .check_receiver import read_sample
+
+    sample = read_sample(source)
+    parts = {}
+    for name, edges in sample.edges_m.items():
+        part = cut(edges)
+        if part is not None:
+            parts[name] = part
+
+    # Only here do all eight cuts span their full design Y and Z ranges.
+    # Verify the measured result against the independent home elevations.
+    _, block = block_design(sample.revision)
+    reference = {**RECEIVER, **block, "Proxy": block["Casting"]}
+    expected = {name for name, (lo, hi) in reference.items() if lo[0] < X_M < hi[0]}
+    if parts.keys() != expected:
+        raise ValueError(f"Unexpected section parts: {sorted(parts.keys() ^ expected)}")
+    for name, part in parts.items():
+        lo, hi = reference[name]
+        check_values(
+            name + " section",
+            (part.front_m, part.rear_m, part.bottom_m, part.top_m),
+            (lo[1], hi[1], lo[2], hi[2]),
+        )
+    return Section(sample.revision, sample.pose, parts)

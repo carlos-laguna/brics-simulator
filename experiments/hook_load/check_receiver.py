@@ -2,7 +2,8 @@
 
 import argparse
 import math
-from itertools import product
+from dataclasses import dataclass
+from itertools import pairwise, product
 from pathlib import Path
 
 from pxr import Gf, Usd, UsdGeom, UsdPhysics, UsdUtils
@@ -20,6 +21,22 @@ from .reference import (
 
 _BAY = "/Lift/Receiver"
 _PROXY = BLOCK + "/Proxy"
+
+
+type Edges = list[tuple[Vec3, Vec3]]
+
+
+@dataclass(frozen=True)
+class Sample:
+    """Block revision, source pose and copied edges in home metres by part.
+
+    The fit report is empty unless the caller also required clearance.
+    """
+
+    revision: int
+    pose: str
+    edges_m: dict[str, Edges]
+    fit_report: str
 
 
 def _bounds(points: list[Gf.Vec3d]) -> Bounds:
@@ -66,13 +83,15 @@ def _check_vertices(name: str, points: list[Gf.Vec3d], bounds: Bounds) -> None:
         expected.remove(match)
 
 
-def _check_solid(mesh: UsdGeom.Mesh, points: list[Gf.Vec3d], bounds: Bounds) -> None:
-    """Check the vertex set and outward supporting planes of each convex solid."""
+def _check_solid(mesh: UsdGeom.Mesh, points: list[Gf.Vec3d], bounds: Bounds) -> Edges:
+    """Check each convex solid and retain its measured polygon edges."""
+    edges: Edges = []
     name = mesh.GetPrim().GetName()
     _check_vertices(name, points, bounds)
     indices = iter(mesh.GetFaceVertexIndicesAttr().Get())
     for count in mesh.GetFaceVertexCountsAttr().Get():
         face = [points[next(indices)] for _ in range(count)]
+        edges.extend((tuple(p), tuple(q)) for p, q in pairwise(face + face[:1]))
         a, b, c = face[:3]
         normal = Gf.Cross(b - a, c - a).GetNormalized()
         _require(
@@ -81,6 +100,7 @@ def _check_solid(mesh: UsdGeom.Mesh, points: list[Gf.Vec3d], bounds: Bounds) -> 
             and all(Gf.Dot(normal, p - a) <= TOLERANCE for p in points),
             f"{name} facing or planarity",
         )
+    return edges
 
 
 def _frames(stage: Usd.Stage) -> Gf.Matrix4d:
@@ -119,14 +139,16 @@ def _frames(stage: Usd.Stage) -> Gf.Matrix4d:
     return transform
 
 
-def check(source: Path) -> str:
-    """Read the default pose from a standalone USDA and report signed gaps.
+def read_sample(source: Path, *, require_fit: bool = False) -> Sample:
+    """Read the complete receiver design, including solids outside the cut.
 
     Args:
-        source: Layer written by the receiver example.
+        source: Standalone USDA written by the receiver example.
+        require_fit: Also check seating and guide clearance, preserving the
+            original diagnostic order for each revision.
 
     Raises:
-        ValueError: Invalid design or failed fit.
+        ValueError: Invalid design or a required fit check failed.
         Tf.ErrorException: OpenUSD could not open the layer.
     """
     stage = Usd.Stage.Open(str(source))
@@ -167,6 +189,7 @@ def check(source: Path) -> str:
     inverse = transform.GetInverse()
     measured = {}
     vertices = {}
+    edges = {}
     for path in meshes:
         mesh = UsdGeom.Mesh.Get(stage, path)
         _require(
@@ -177,7 +200,7 @@ def check(source: Path) -> str:
         measured[path] = _bounds(points)
         # A skewed guide can project a corner onto a rivet it never touches.
         # Require a flat box before using its measured inner face for clearance.
-        _check_solid(mesh, points, measured[path])
+        edges[mesh.GetPrim().GetName()] = _check_solid(mesh, points, measured[path])
     cube = UsdGeom.Cube.Get(stage, _PROXY)
     matrix = _world(cube.GetPrim()) * inverse
     half = cube.GetSizeAttr().Get() / 2
@@ -188,7 +211,9 @@ def check(source: Path) -> str:
     solids = {name: measured[f"{BLOCK}/Visual/{name}"] for name in design}
     # The r1 fault examples deliberately move a part. Report the measured
     # clash first there. The r2 clash must never mask a stale design feature.
-    result = check_fit(receiver, solids, proxy) if revision == 1 else None
+    report = ""
+    if require_fit and revision == 1:
+        report = check_fit(receiver, solids, proxy)
     _transform(
         "Block",
         UsdGeom.Xform.Get(stage, BLOCK).GetLocalTransformation(),
@@ -196,17 +221,40 @@ def check(source: Path) -> str:
         body.rotation_world_wxyz,
     )
     eye = _world(stage.GetPrimAtPath(BLOCK + "/Eye")).ExtractTranslation()
-    expected_eye = EYE
-    if stage.GetDefaultPrim().GetCustomDataByKey("pose") == "moved":
+    expected_eye: Vec3 = EYE
+    pose = stage.GetDefaultPrim().GetCustomDataByKey("pose")
+    if pose == "moved":
         expected_eye = (0.30 + 0.49 * math.sqrt(3) / 2, 0.045, 1.10)
     check_values("Eye world", tuple(eye), expected_eye)
     _check_vertices("Proxy", corners, design["Casting"])
     for path, bounds in meshes.items():
         # Measured extrema alone can hide a bevel error plus a mesh offset.
         _check_vertices(path.split("/")[-1], vertices[path], bounds)
-    if result is None:
-        return check_fit(receiver, solids, proxy, report_all=True)
-    return result
+    if require_fit and revision == 2:
+        report = check_fit(receiver, solids, proxy, report_all=True)
+
+    # The cube has no authored faces. In product order changing one sign
+    # changes just one bit of the corner index, even after transformation.
+    edges["Proxy"] = [
+        (tuple(point), tuple(corners[i + bit]))
+        for i, point in enumerate(corners)
+        for bit in (1, 2, 4)
+        if not i & bit
+    ]
+    return Sample(revision, pose, edges, report)
+
+
+def check(source: Path) -> str:
+    """Read the default pose from a standalone USDA and report signed gaps.
+
+    Args:
+        source: Layer written by the receiver example.
+
+    Raises:
+        ValueError: Invalid design or failed fit.
+        Tf.ErrorException: OpenUSD could not open the layer.
+    """
+    return read_sample(source, require_fit=True).fit_report
 
 
 if __name__ == "__main__":
