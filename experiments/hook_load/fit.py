@@ -1,8 +1,9 @@
 """Independent receiver dimensions and signed gaps at the seated sample."""
 
 import math
+from dataclasses import replace
 
-from .reference import TOLERANCE, Vec3
+from .reference import BLOCK, BODIES, TOLERANCE, WORLD_BOUNDS, Body, Vec3
 
 type Bounds = tuple[Vec3, Vec3]
 
@@ -24,6 +25,48 @@ _FACES = {
 }
 # Guard the inclusive boundary against binary64 subtraction at metre scale.
 GAP_TOLERANCE_M = 2 * TOLERANCE + 1e-15
+
+
+def block_design(revision: int) -> tuple[Body, dict[str, Bounds]]:
+    """Return the reference body and fresh solid bounds in the home frame.
+
+    Args:
+        revision: Integer block.lug revision, 1 or 2.
+
+    Raises:
+        ValueError: Unknown block revision.
+    """
+    if type(revision) is not int or revision not in (1, 2):
+        raise ValueError("Expected block.lug revision 1 or 2")
+    body = BODIES[BLOCK]
+    solids = {
+        path.split("/")[-1]: bounds
+        for path, bounds in WORLD_BOUNDS.items()
+        if path.startswith(BLOCK + "/")
+    }
+    solids["Pin"] = ((0.466, -0.055, 0.976), (0.514, 0.055, 1.024))
+    if revision == 2:
+        body = replace(
+            body,
+            size_m=(0.496, 0.720, 0.300),
+            inertia_body_kg_m2=(0.6084, 0.336016, 0.764416),
+        )
+        # Only home Y changes. Read the end planes directly from the section.
+        for name, ((x0, _, z0), (x1, _, z1)) in solids.items():
+            if name == "Casting":
+                front, rear = -0.248, 0.248
+            elif name.startswith("Band"):
+                front, rear = -0.251, 0.251
+            elif name.startswith("Rivet"):
+                front, rear = -0.256, -0.251
+            elif name == "Plate":
+                front, rear = -0.252, -0.248
+            elif name.startswith("Mark"):
+                front, rear = -0.254, -0.252
+            else:
+                continue
+            solids[name] = ((x0, front, z0), (x1, rear, z1))
+    return body, solids
 
 
 def gap_m(face: str, receiver: Bounds, solid: Bounds) -> float | None:

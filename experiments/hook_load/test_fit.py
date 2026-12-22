@@ -1,8 +1,8 @@
-"""Falsify box-only clearance using the independent r1 landmarks in metres."""
+"""Falsify box-only clearance using the independent block landmarks in metres."""
 
 import pytest
 
-from .fit import RECEIVER, Bounds, check_fit, gap_m
+from .fit import RECEIVER, Bounds, block_design, check_fit, gap_m
 from .reference import BLOCK, WORLD_BOUNDS
 
 CASTING = WORLD_BOUNDS[BLOCK + "/Visual/Casting"]
@@ -88,3 +88,34 @@ def test_no_translation_can_fit_the_trim_in_a_488_mm_opening() -> None:
         check_fit(
             {**RECEIVER, "Front": front, "Rear": rear}, {"Rivet0_0": RIVET}, CASTING
         )
+
+
+@pytest.mark.parametrize(
+    "revision, depth, front_mm, rear_mm",
+    [(1, 0.480, 4, 9), (2, 0.496, -4, 1)],
+)
+def test_box_clears_both_depths_but_trim_needs_an_extra_11_mm(
+    revision: int, depth: float, front_mm: int, rear_mm: int
+) -> None:
+    body, solids = block_design(revision)
+    assert body.size_m == (depth, 0.72, 0.30)
+    assert body.mass_kg == 12
+    assert body.inertia_body_kg_m2 == pytest.approx(
+        (0.72**2 + 0.30**2, depth**2 + 0.30**2, depth**2 + 0.72**2)
+    )
+    box = solids["Casting"]
+    for face in ("Front", "Rear"):
+        assert gap_m(face, RECEIVER[face], box) == pytest.approx((0.504 - depth) / 2)
+
+    front = gap_m("Front", FRONT, solids["Rivet0_0"])
+    rear = gap_m("Rear", RECEIVER["Rear"], solids["Band1"])
+    assert front is not None and rear is not None
+    assert front == pytest.approx(front_mm / 1000)
+    assert rear == pytest.approx(rear_mm / 1000)
+    # Translating along Y adds to one gap and subtracts from the other.
+    assert front + rear == pytest.approx(0.504 - (depth + 0.011))
+    if revision == 1:
+        check_fit(RECEIVER, solids, box)
+    else:
+        with pytest.raises(ValueError, match=r"Front: Rivet0_0.*-4.000 mm"):
+            check_fit(RECEIVER, solids, box)
