@@ -10,6 +10,7 @@ type Triple = tuple[float, float, float]
 
 HOOK = "/Lift/Rig/Hook"
 BLOCK = "/Lift/Block"
+R1_DEPTH_M = 0.480
 MOUNT = (0, 0, 0.18)
 SEAT = (0.04, 0, -0.20)
 EYE = (0, -0.06, 0.20)
@@ -155,30 +156,48 @@ def _hook(stage: Usd.Stage) -> None:
     _shaft(stage, path + "PinCap", (x, -0.059, z), (x, -0.055, z), 0.013, PALE)
 
 
-def _block(stage: Usd.Stage) -> None:
+def _block(stage: Usd.Stage, depth_m: float = R1_DEPTH_M) -> None:
+    """Build outwards from the casting faces, keeping the lifting point fixed."""
     node = _frame(stage, BLOCK, (0.43, 0, 0.80))
     half_angle_cos = math.sqrt(0.5)
     node.AddOrientOp().Set(Gf.Quatf(half_angle_cos, 0, 0, half_angle_cos))
-    size = (0.48, 0.72, 0.30)
+    size = (depth_m, 0.72, 0.30)
     _body(node, 12, size, ZERO)
     _frame(stage, BLOCK + "/Eye", EYE)
     UsdGeom.Scope.Define(stage, BLOCK + "/Visual")
     path = BLOCK + "/Visual/"
     _box(stage, path + "Casting", ZERO, size, (0.025, 0.335, 0.395), 0.020)
+    front = -depth_m / 2
+    band_front = front - 0.003
     for i, y in enumerate((-0.27, 0.27)):
-        _box(stage, path + f"Band{i}", (0, y, 0), (0.486, 0.052, 0.306), STEEL, 0.005)
+        _box(
+            stage,
+            path + f"Band{i}",
+            (0, y, 0),
+            (-2 * band_front, 0.052, 0.306),
+            STEEL,
+            0.005,
+        )
         for j, z in enumerate((-0.104, 0.104)):
             _shaft(
                 stage,
                 path + f"Rivet{i}_{j}",
-                (-0.248, y, z),
-                (-0.243, y, z),
+                (band_front - 0.005, y, z),
+                (band_front, y, z),
                 0.012,
                 PALE,
             )
-    _box(stage, path + "Plate", (-0.242, 0, 0), (0.004, 0.288, 0.090), DARK)
+    plate_thickness = 0.004
+    _box(
+        stage,
+        path + "Plate",
+        (front - plate_thickness / 2, 0, 0),
+        (plate_thickness, 0.288, 0.090),
+        DARK,
+    )
+    mark_x = front - plate_thickness - 0.001
     for i, y in enumerate((0.074, 0, -0.074)):
-        _box(stage, path + f"Mark{i}", (-0.245, y, 0), (0.002, 0.042, 0.044), AMBER)
+        _box(stage, path + f"Mark{i}", (mark_x, y, 0), (0.002, 0.042, 0.044), AMBER)
     _, y, z = EYE
     _box(stage, path + "Foot", (0, y, 0.157), (0.16, 0.19, 0.014), STEEL, 0.015)
     _box(stage, path + "Lug", (0, y, 0.197), (0.060, 0.108, 0.080), AMBER, 0.009)

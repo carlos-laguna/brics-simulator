@@ -8,27 +8,18 @@ from pathlib import Path
 from pxr import Gf, Usd, UsdGeom, UsdPhysics, UsdUtils
 
 from .check import _body_properties, _mesh_vertices, _require, _transform, _world
-from .fit import RECEIVER, Bounds, check_fit
+from .fit import RECEIVER, Bounds, block_design, check_fit
 from .reference import (
     BLOCK,
-    BODIES,
     EYE,
     IDENTITY,
     TOLERANCE,
-    WORLD_BOUNDS,
     Vec3,
     check_values,
 )
 
 _BAY = "/Lift/Receiver"
 _PROXY = BLOCK + "/Proxy"
-_BLOCK = {
-    path: bounds
-    for path, bounds in WORLD_BOUNDS.items()
-    if path.startswith(BLOCK + "/")
-}
-_BLOCK[BLOCK + "/Visual/Pin"] = ((0.466, -0.055, 0.976), (0.514, 0.055, 1.024))
-_MESHES = {**_BLOCK, **{f"{_BAY}/{name}": box for name, box in RECEIVER.items()}}
 
 
 def _bounds(points: list[Gf.Vec3d]) -> Bounds:
@@ -66,15 +57,19 @@ def _reference_points(name: str, bounds: Bounds) -> list[Vec3]:
     ]
 
 
-def _check_solid(mesh: UsdGeom.Mesh, points: list[Gf.Vec3d], bounds: Bounds) -> None:
-    """Check the vertex set and outward supporting planes of each convex solid."""
-    name = mesh.GetPrim().GetName()
+def _check_vertices(name: str, points: list[Gf.Vec3d], bounds: Bounds) -> None:
     expected = _reference_points(name, bounds)
     _require(len(points) == len(expected), f"{name} vertex count")
     for point in points:
         match = min(expected, key=lambda p: math.dist(point, p))
         check_values(name + " vertex", tuple(point), match)
         expected.remove(match)
+
+
+def _check_solid(mesh: UsdGeom.Mesh, points: list[Gf.Vec3d], bounds: Bounds) -> None:
+    """Check the vertex set and outward supporting planes of each convex solid."""
+    name = mesh.GetPrim().GetName()
+    _check_vertices(name, points, bounds)
     indices = iter(mesh.GetFaceVertexIndicesAttr().Get())
     for count in mesh.GetFaceVertexCountsAttr().Get():
         face = [points[next(indices)] for _ in range(count)]
@@ -109,14 +104,15 @@ def _frames(stage: Usd.Stage) -> Gf.Matrix4d:
             prim.IsA(UsdGeom.Xform) and not UsdGeom.Xform(prim).GetResetXformStack(),
             path + " detached",
         )
-        for key, value in (("partId", part), ("revision", 1), ("instanceId", instance)):
+        for key, value in (("partId", part), ("instanceId", instance)):
             _require(prim.GetCustomDataByKey(key) == value, f"{path} {key}")
+    revision = stage.GetPrimAtPath(_BAY).GetCustomDataByKey("revision")
+    _require(type(revision) is int and revision == 1, _BAY + " revision")
     _transform(
         "Receiver",
         UsdGeom.Xform.Get(stage, _BAY).GetLocalTransformation(),
         (0.43, 0, 0.647),
     )
-    _body_properties(stage.GetPrimAtPath(BLOCK), BODIES[BLOCK])
     eye = UsdGeom.Xform.Get(stage, BLOCK + "/Eye")
     _require(bool(eye) and not eye.GetResetXformStack(), "Eye missing or detached")
     _transform("Eye", eye.GetLocalTransformation(), (0, -0.06, 0.20))
@@ -157,17 +153,27 @@ def check(source: Path) -> str:
             {str(p.GetPath()) for p in prims if p.HasAPI(api)} == expected,
             f"Unexpected {label}",
         )
+    block = stage.GetPrimAtPath(BLOCK)
+    revision = block.GetCustomDataByKey("revision")
+    body, design = block_design(revision)
+    _body_properties(block, body)
+    meshes = {
+        **{f"{BLOCK}/Visual/{name}": bounds for name, bounds in design.items()},
+        **{f"{_BAY}/{name}": bounds for name, bounds in RECEIVER.items()},
+    }
     shapes = {str(p.GetPath()) for p in prims if p.IsA(UsdGeom.Gprim)}
-    _require(shapes == set(_MESHES) | {_PROXY}, "Unexpected or missing geometry")
+    _require(shapes == set(meshes) | {_PROXY}, "Unexpected or missing geometry")
     transform = _frames(stage)
     inverse = transform.GetInverse()
     measured = {}
-    for path in _MESHES:
+    vertices = {}
+    for path in meshes:
         mesh = UsdGeom.Mesh.Get(stage, path)
         _require(
             bool(mesh) and not mesh.GetResetXformStack(), path + " missing or detached"
         )
         points = [inverse.Transform(p) for p in _mesh_vertices(mesh.GetPrim())]
+        vertices[path] = points
         measured[path] = _bounds(points)
         # A skewed guide can project a corner onto a rivet it never touches.
         # Require a flat box before using its measured inner face for clearance.
@@ -175,15 +181,14 @@ def check(source: Path) -> str:
     cube = UsdGeom.Cube.Get(stage, _PROXY)
     matrix = _world(cube.GetPrim()) * inverse
     half = cube.GetSizeAttr().Get() / 2
-    proxy = _bounds(
-        [matrix.Transform(Gf.Vec3d(*p)) for p in product((-half, half), repeat=3)]
-    )
+    corners = [matrix.Transform(Gf.Vec3d(*p)) for p in product((-half, half), repeat=3)]
+    proxy = _bounds(corners)
 
-    # Report a real clash before rejecting the deliberately misplaced guide.
     receiver = {name: measured[f"{_BAY}/{name}"] for name in RECEIVER}
-    solids = {path.split("/")[-1]: measured[path] for path in _BLOCK}
-    result = check_fit(receiver, solids, proxy)
-    body = BODIES[BLOCK]
+    solids = {name: measured[f"{BLOCK}/Visual/{name}"] for name in design}
+    # The r1 fault examples deliberately move a part. Report the measured
+    # clash first there. The r2 clash must never mask a stale design feature.
+    result = check_fit(receiver, solids, proxy) if revision == 1 else None
     _transform(
         "Block",
         UsdGeom.Xform.Get(stage, BLOCK).GetLocalTransformation(),
@@ -195,11 +200,12 @@ def check(source: Path) -> str:
     if stage.GetDefaultPrim().GetCustomDataByKey("pose") == "moved":
         expected_eye = (0.30 + 0.49 * math.sqrt(3) / 2, 0.045, 1.10)
     check_values("Eye world", tuple(eye), expected_eye)
-    for actual, expected in zip(proxy, WORLD_BOUNDS[BLOCK + "/Visual/Casting"]):
-        check_values("Proxy corner", actual, expected)
-    for path, bounds in _MESHES.items():
-        for actual, expected in zip(measured[path], bounds):
-            check_values(path + " vertex bounds", actual, expected)
+    _check_vertices("Proxy", corners, design["Casting"])
+    for path, bounds in meshes.items():
+        # Measured extrema alone can hide a bevel error plus a mesh offset.
+        _check_vertices(path.split("/")[-1], vertices[path], bounds)
+    if result is None:
+        return check_fit(receiver, solids, proxy, report_all=True)
     return result
 
 

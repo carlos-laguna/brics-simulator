@@ -6,7 +6,8 @@ on CPU with SchemaResolverPhysx stopped at the fixed Support before returning
 a model. The imported bodies, pins and limit remain unverified. No simulation,
 force, equilibrium or physical fit is claimed.
 
-To check the block on its own, see the [static receiver](#static-receiver-reference).
+To check the block on its own, see the [static receiver](#static-receiver-reference)
+or [compare two casting depths](#compare-two-casting-depths).
 
 ## Build and check
 
@@ -88,7 +89,7 @@ error only.
 
 ## Static receiver reference
 
-The [independent fit calculation](fit.py) uses the seated block at the design
+The [independent fit calculation](fit.py) uses the seated r1 block at the design
 pose above. A flat seat at Z = 0.647 m meets the undersides of both bands.
 The casting and its proxy still have 3 mm below them. The 0.740 × 0.504 m
 opening is centred at (0.430, 0) in plan. The front guide at Y = −0.252 m
@@ -129,6 +130,8 @@ The last command exits 1. The front rivets overlap by 4 mm while the proxy
 clears by 4 mm. A negative result here is intentional.
 
 ### Dimensions and checks
+
+The drawing and gaps below show the original 480 mm block (r1).
 
 ![Plan of the 740 by 504 mm opening, section through the front rivet and one band touching the seat 3 mm below the casting.](receiver.svg)
 
@@ -173,3 +176,54 @@ The dimensionless basis entries use the same absolute 5 × 10⁻⁶ limit.
 The receiver and drawing are original BRICS designs under the same
 contribution terms as the block. No surveyed dimensions or external assets
 are used. The experiment author maintains the design and its reference.
+
+### Compare two casting depths
+
+Use the environment from [Build and check](#build-and-check). These commands
+change only the casting depth along block X, which points along home +Y.
+Both samples use the same seat and the same 740 × 504 mm opening.
+
+```bash
+"$python" -m experiments.hook_load.receiver --depth-m 0.480 "$work/shallow.usda"
+"$python" -m experiments.hook_load.check_receiver "$work/shallow.usda"
+"$python" -m experiments.hook_load.receiver --depth-m 0.496 "$work/deep.usda"
+"$python" -m experiments.hook_load.check_receiver "$work/deep.usda"
+```
+
+Both builds succeed. The first check passes. **The last check exits 1**
+with `Insufficient guide clearance` and all five gaps. The deeper block
+matches its design but the rivets overlap the front guide by 4 mm.
+Adding `--moved` to either build preserves its gaps. The separate
+`--obstructed` example moves the front guide and accepts only r1.
+
+| Home measurement (mm) | r1 · 480 | r2 · 496 |
+| --- | ---: | ---: |
+| Casting and proxy, Y | −240 to +240 | −248 to +248 |
+| Rivet fronts, Y | −248 | −256 |
+| Band backs, Y | +243 | +251 |
+| Span including trim | 491 | 507 |
+| Proxy gap at each end | +12 | +4 |
+| Front gap at rivets | +4 | −4 |
+| Rear gap at bands | +9 | +1 |
+
+At this yaw the rivets add 8 mm at the front and the bands add 3 mm at
+the rear. Sliding r2 along Y trades one gap for the other. Their sum
+stays at 504 − 507 = −3 mm, so no such shift fits it between the guides.
+The r2 plate touches the front guide and the marks overlap by 2 mm.
+Both sizes retain 10 mm on each side and meet the seat only on the bands.
+
+The [writer](build.py) moves each end out by 8 mm for r2. It extends the
+casting, bands and hidden box together. The four rivets, plate and marks
+follow the front face. Their thicknesses and the bevels stay fixed.
+The foot, lug and pin stay centred at local X = 0, Y = −0.060 m. Eye
+keeps its local frame at (0, −0.060, 0.200) m. The uniform box still
+represents 12 kg. Its r2 local principal moments are (0.6084, 0.336016,
+0.764416) kg m². This is a design assumption about the mass.
+
+Only these two depths are available. The default and the suspension
+example retain r1. The receiver example records the integer revision on
+`block.lug` at `block.01`. The bay stays `receiver.box` r1 at `bay.01`.
+Before reporting r2 clearance, the checker compares the saved vertices,
+proxy corners, inertia and frames with the [independent design](fit.py).
+A stale feature or a wider opening fails that check even if the rivets
+still overlap. See the [edited examples](test_receiver.py).
