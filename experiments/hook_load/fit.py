@@ -104,7 +104,11 @@ def gap_m(face: str, receiver: Bounds, solid: Bounds) -> float | None:
 
 
 def check_fit(
-    receiver: dict[str, Bounds], solids: dict[str, Bounds], proxy: Bounds
+    receiver: dict[str, Bounds],
+    solids: dict[str, Bounds],
+    proxy: Bounds,
+    *,
+    report_all: bool = False,
 ) -> str:
     """Report the limiting solid and independent proxy gap at each receiver face.
 
@@ -112,11 +116,13 @@ def check_fit(
         receiver: Measured bounds of all five boxes, keyed by name.
         solids: Measured bounds of the block meshes, keyed by name.
         proxy: Measured block proxy bounds. All inputs use home axes and metres.
+        report_all: Include all five gaps in a guide failure after checking seating.
 
     Raises:
         ValueError: Incomplete coverage, interference or incorrect seating.
     """
     rows = []
+    failed = False
     for face in RECEIVER:
         wall = receiver[face]
         gaps = {}
@@ -143,6 +149,11 @@ def check_fit(
             if minimum < -GAP_TOLERANCE_M or contacts != {"Band0", "Band1"}:
                 raise ValueError(f"Expected only both bands on {row}")
         elif minimum <= GAP_TOLERANCE_M:
-            raise ValueError(f"Insufficient guide clearance at {row}")
+            if not report_all:
+                raise ValueError(f"Insufficient guide clearance at {row}")
+            failed = True
         rows.append(row)
-    return "\n".join(rows)
+    report = "\n".join(rows)
+    if failed:
+        raise ValueError(f"Insufficient guide clearance\n{report}")
+    return report
