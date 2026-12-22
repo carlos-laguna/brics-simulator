@@ -6,6 +6,8 @@ on CPU with SchemaResolverPhysx stopped at the fixed Support before returning
 a model. The imported bodies, pins and limit remain unverified. No simulation,
 force, equilibrium or physical fit is claimed.
 
+To check the block on its own, see the [static receiver](#static-receiver-reference).
+
 ## Build and check
 
 From the checkout root on Linux x86-64 with uv and Python 3.12, use a fresh
@@ -83,3 +85,91 @@ the centre of mass start at m(b² + c²)/12 and cycle through the axes. See
 per scalar in its SI unit or quaternion component. Near 2 m this covers about
 20 float32 spacings for casts and short transforms. It measures representation
 error only.
+
+## Static receiver reference
+
+The [independent fit calculation](fit.py) uses the seated block at the design
+pose above. A flat seat at Z = 0.647 m meets the undersides of both bands.
+The casting and its proxy still have 3 mm below them. The 0.740 × 0.504 m
+opening is centred at (0.430, 0) in plan. The front guide at Y = −0.252 m
+leaves 12 mm to the proxy but only 4 mm to the rivets.
+
+Each gap is measured along the inward normal from the finite face to the
+nearest solid. Positive means clear, zero means touch and negative means
+overlap. Each face must cover the solid's projection. Partial coverage
+needs a different calculation. Two coordinates at 5 µm each give a 10 µm
+error budget for their difference. Require more than that at every guide.
+Only the band bases may meet the seat and both must be within ±10 µm.
+These are numerical checks on invented dimensions, without manufacturing
+or placement tolerances.
+
+### Reopen a fit sample
+
+Use the same shell and OpenUSD environment as [Build and check](#build-and-check).
+The separate layer reuses the r1 block and its hidden proxy. It contains no
+hook or sling. The result covers one static pose, without an insertion sweep,
+suspension reach, contact forces or a physics import.
+
+```bash
+"$python" -m experiments.hook_load.receiver "$work/fit.usda"
+"$python" -m experiments.hook_load.check_receiver "$work/fit.usda"
+"$python" -m experiments.hook_load.receiver --moved "$work/moved.usda"
+"$python" -m experiments.hook_load.check_receiver "$work/moved.usda"
+```
+
+Expect the same five gaps from both files. To see why the box alone is
+insufficient, move only the front guide 8 mm inwards.
+
+```bash
+"$python" -m experiments.hook_load.receiver --obstructed "$work/clash.usda"
+"$python" -m experiments.hook_load.check_receiver "$work/clash.usda"
+```
+
+The last command exits 1. The front rivets overlap by 4 mm while the proxy
+clears by 4 mm. A negative result here is intentional.
+
+### Dimensions and checks
+
+![Plan of the 740 by 504 mm opening, section through the front rivet and one band touching the seat 3 mm below the casting.](receiver.svg)
+
+Open the [editable drawing](receiver.svg) in a browser to enlarge it.
+It uses millimetres and the home axes. The details use different scales.
+The four guides span Z = 647 to 1067 mm. The front and rear cover X = 60
+to 800 mm, the sides cover Y = −272 to 272 mm. All are 20 mm thick.
+The 780 × 544 × 20 mm seat meets both bands at Z = 647 mm.
+Insertion would be along −Z. The receiver has no lifting point.
+
+| Face | Inner plane (mm) | Limiting feature | Gap (mm) | Proxy gap (mm) |
+| --- | --- | --- | ---: | ---: |
+| Front | Y = −252 | Four rivets | +4 | +12 |
+| Rear | Y = 252 | Both bands | +9 | +12 |
+| Left | X = 60 | Casting | +10 | +10 |
+| Right | X = 800 | Casting | +10 | +10 |
+| Seat | Z = 647 | Both bands | 0 | +3 |
+
+At X = 700 and Z = 696 mm the front of `Rivet0_0` reaches Y = −248 mm.
+Subtract the guide coordinate to get the gap. With the shifted guide at
+−244 mm this gives −4 mm. The proxy starts at −240 mm and gives +4 mm.
+The guide covers the entire rivet cap. The [numerical tests](test_fit.py)
+also cover guides that miss the cap and a 488 mm opening. At this yaw the
+solids need 491 mm between front and rear even before allowing clearance.
+
+The [writer](receiver.py) places `receiver.box` revision 1, instance `bay.01`,
+at `/Lift/Receiver`. Its axes match `/Lift` and its origin is the centre of
+the seat top at (0.430, 0, 0.647) m. The block keeps its r1 instance, yaw,
+Eye and proxy. At home `/Lift` is the world frame. With `--moved` it rotates
+both parts by +π/6 about Z then translates by (0.30, −0.20, 0.10) m.
+Eye moves to approximately (0.724352, 0.045, 1.100) m.
+
+The [checker](check_receiver.py) verifies the composed pose and lifting
+point and expresses world vertices in the home axes. It checks closed
+meshes, their outward faces and the attached box proxy. Each inner plane
+covers every solid at this sample, so the extreme vertex along its normal
+gives the gap even for clipped corners and polygonal rivets. Features within
+10 µm of the minimum are listed together. The existing 5 µm coordinate
+budget also covers the short common transform and its inverse at this scale.
+The dimensionless basis entries use the same absolute 5 × 10⁻⁶ limit.
+
+The receiver and drawing are original BRICS designs under the same
+contribution terms as the block. No surveyed dimensions or external assets
+are used. The experiment author maintains the design and its reference.

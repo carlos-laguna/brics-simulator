@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 850"
+     width="1080" height="850" role="img" aria-labelledby="title description">
+  <title id="title">Block and receiver r1 at the seated pose, in millimetres</title>
+  <desc id="description">Plan with X right and Y up. A 720 by 480 casting sits
+    in a 740 by 504 opening. At X 700 and Z 696 the guide clearance is
+    4 to the rivet and 12 to the proxy. Moving the guide in by 8 cuts into the rivet
+    by 4. The band bases touch the seat at Z 647, 3 below the casting.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" markerWidth="6" markerHeight="6"
+            refX="8" refY="4" orient="auto-start-reverse">
+      <path d="M0 0 8 4 0 8Z" fill="#183449"/>
+    </marker>
+    <style>
+      text { font: 18px sans-serif; fill: #183449 }
+      .title { font-size: 30px; font-weight: bold }
+      .label { font-size: 19px; font-weight: bold }
+      .small { font-size: 16px }
+      .light { fill: #fff }
+      .guide { fill: #f0b678; stroke: #955221 }
+      .casting { fill: #13716f }
+      .band { fill: #395369 }
+      .rivet { fill: #bddee8; stroke: #183449 }
+      .datum, .dim, .axis { fill: none; stroke: #183449; stroke-width: 1.6 }
+      .axis, .dim { marker-end: url(#arrow) }
+      .dim { marker-start: url(#arrow) }
+      .fault { fill: #a52a33; font-weight: bold }
+      .proxy { stroke: #fff; stroke-width: 2; stroke-dasharray: 7 5; fill: none }
+    </style>
+  </defs>
+  <rect width="1080" height="850" fill="#f6f8f9"/>
+  <text class="title" x="36" y="46">Block and receiver</text>
+  <text x="1044" y="44" text-anchor="end">receiver.box r1   ·   block.lug r1   ·   home   /   mm</text>
+  <path d="M36 66H1044M695 86V814M36 621H666" stroke="#9fb4c2"/>
+  <text class="label" x="36" y="101">Plan   /   opening between inner faces</text>
+  <path class="datum" d="M93 160V120M648 160V120M74 180H36M74 558H36"/>
+  <path class="dim" d="M93 132H648M46 180V558"/>
+  <rect x="340" y="118" width="61" height="28" fill="#f6f8f9"/>
+  <text class="label" x="370" y="139" text-anchor="middle">740</text>
+  <rect x="30" y="341" width="31" height="56" fill="#f6f8f9"/>
+  <text class="label" transform="translate(53 369) rotate(-90)" text-anchor="middle">504</text>
+  <!-- Plan origin at the outer left rear corner. The drawing uses X−40 and 272−Y. -->
+  <g transform="translate(78 165) scale(.75)">
+    <rect width="780" height="544" fill="white"/>
+    <g class="guide" stroke-width="2">
+      <rect width="20" height="544"/>
+      <rect x="760" width="20" height="544"/>
+      <rect x="20" width="740" height="20"/>
+      <rect x="20" y="524" width="740" height="20"/>
+    </g>
+    <path class="casting" d="M50 32H730L750 52V492L730 512H50L30 492V52Z"/>
+    <path class="band" d="M99 29H141L146 34V510L141 515H99L94 510V34Z
+                         M639 29H681L686 34V510L681 515H639L634 510V34Z"/>
+    <path class="rivet" d="M108 515h24v5h-24Z M648 515h24v5h-24Z"/>
+    <rect x="246" y="512" width="288" height="4" fill="#183449"/>
+    <path d="M295 516h42v2h-42Z M369 516h42v2h-42Z M443 516h42v2h-42Z" fill="#f0b678"/>
+    <path class="band" d="M370 192H530L545 207V337L530 352H370L355 337V207Z"/>
+    <path fill="#183449" d="M426 217h48v110h-48Z M437 327h26v4h-26Z"/>
+    <path fill="#f0b678" d="M405 242H495L504 251V293L495 302H405L396 293V251Z"/>
+    <path class="proxy" style="stroke: #10283e; stroke-width: 3" d="M30 32H750V512H30Z"/>
+    <path class="datum" d="M426 272H474M450 248V296"/>
+    <circle cx="450" cy="272" r="11" class="datum"/>
+    <circle cx="660" cy="518" r="21" fill="none" stroke="#a52a33" stroke-width="4"/>
+  </g>
+  <g>
+    <text class="label light" x="370" y="248" text-anchor="middle">Casting   720 × 480</text>
+    <text class="light" x="370" y="277" text-anchor="middle">10 each side   ·   9 at rear bands</text>
+    <text class="light" x="216" y="361">Eye at X 490</text>
+    <text class="light" x="216" y="387">Y 0, Z 1000</text>
+    <path stroke="white" d="M337 369H398"/>
+    <text class="light" x="370" y="497" text-anchor="middle">Dashed outline   /   proxy</text>
+  </g>
+  <text class="small" x="78" y="602">Front   /   Y −252</text>
+  <path class="axis" d="M337 601h46M337 601v-23"/>
+  <text class="small" x="390" y="606">+X</text>
+  <text class="small" x="305" y="592">+Y</text>
+  <path d="M581 567l20 26h35" fill="none" stroke="#a52a33" stroke-width="2"/>
+  <text class="fault" x="642" y="600">A</text>
+
+  <text class="label" x="722" y="101">A   /   lower rivet at X 700</text>
+  <text x="722" y="131">YZ section · centre Z 696</text>
+  <!-- Front section. The guide is cropped. Scale 13 pixels per mm. -->
+  <rect class="guide" x="729" y="168" width="67" height="312"/>
+  <rect class="band" x="913" y="168" width="131" height="312"/>
+  <rect class="rivet" x="848" y="168" width="65" height="312"/>
+  <path class="proxy" d="M952 168V480"/>
+  <path d="M900 153V493" stroke="#a52a33" stroke-width="3" stroke-dasharray="10 5"/>
+  <path class="dim" d="M796 209H848"/>
+  <text class="label" x="822" y="198" text-anchor="middle">4</text>
+  <text transform="translate(769 325) rotate(-90)" text-anchor="middle">Guide   −252</text>
+  <text transform="translate(881 325) rotate(-90)" text-anchor="middle">Rivet   −248</text>
+  <text class="light" transform="translate(1000 325) rotate(-90)" text-anchor="middle">Proxy   −240</text>
+  <path class="datum" d="M796 486V533M952 486V533"/>
+  <path class="dim" d="M796 521H952"/>
+  <text class="label" x="874" y="550" text-anchor="middle">12 to proxy</text>
+  <path class="axis" d="M744 544v-43M744 544h37"/>
+  <text class="small" x="722" y="495">+Z</text>
+  <text class="small" x="756" y="565">+Y</text>
+  <text class="fault" x="722" y="605">Shifted guide   /   Y −244</text>
+  <text x="722" y="636">Move the guide 8 towards +Y.</text>
+  <text x="722" y="667">Rivet gap −4   ·   proxy gap +4</text>
+  <path d="M722 699H1044" stroke="#9fb4c2"/>
+  <text class="label" x="722" y="738">Vertical insertion   /   −Z</text>
+  <text x="722" y="771">Guide height 420 above seat</text>
+  <text x="722" y="801">Seat and guide thickness 20</text>
+
+  <text class="label" x="36" y="657">Seat detail   /   front elevation, guide hidden</text>
+  <!-- Z 647 at y 755. Band1 is 52 wide. Scale 3 pixels per mm. -->
+  <rect class="casting" x="78" y="681" width="585" height="65"/>
+  <rect class="band" x="173" y="681" width="156" height="74"/>
+  <rect x="78" y="755" width="585" height="60" fill="#c9d6df"/>
+  <text class="light" x="251" y="723" text-anchor="middle">Band</text>
+  <text class="light" x="451" y="721">Casting Z 650</text>
+  <text x="251" y="793" text-anchor="middle">Seat Z 647</text>
+  <path class="axis" d="M402 704V746M402 797V755"/>
+  <text x="451" y="793">3 below casting</text>
+  <path class="axis" d="M46 777v-45"/>
+  <text class="small" x="34" y="720">+Z</text>
+</svg>

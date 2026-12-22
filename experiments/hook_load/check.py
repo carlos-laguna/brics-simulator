@@ -75,6 +75,13 @@ def _body(stage: Usd.Stage, path: str, expected: Body) -> None:
     prim = stage.GetPrimAtPath(path)
     matrix = _world(prim)
     _transform(path, matrix, expected.position_world_m, expected.rotation_world_wxyz)
+    _body_properties(prim, expected)
+
+
+def _body_properties(prim: Usd.Prim, expected: Body) -> None:
+    """Check the body and its attached proxy independently of the parent pose."""
+    path = str(prim.GetPath())
+    stage = prim.GetStage()
     orient = prim.GetAttribute("xformOp:orient")
     if orient:
         _orientation(path + " rotation", orient.Get(), expected.rotation_world_wxyz)
@@ -179,7 +186,8 @@ def _connections(stage: Usd.Stage) -> None:
     check_sling(seat, eye, minimum, maximum)
 
 
-def _visual(prim: Usd.Prim) -> None:
+def _mesh_vertices(prim: Usd.Prim) -> list[Gf.Vec3d]:
+    """Require a visible, closed polygon mesh and return its world vertices."""
     path = str(prim.GetPath())
     mesh = UsdGeom.Mesh(prim)
     _require(
@@ -213,6 +221,12 @@ def _visual(prim: Usd.Prim) -> None:
     _require(
         all(math.isfinite(x) for p in vertices for x in p), path + " non-finite vertex"
     )
+    return vertices
+
+
+def _visual(prim: Usd.Prim) -> None:
+    path = str(prim.GetPath())
+    vertices = _mesh_vertices(prim)
     if path in WORLD_BOUNDS:
         low, high = WORLD_BOUNDS[path]
         check_values(path + " lower bound", tuple(map(min, zip(*vertices))), low)

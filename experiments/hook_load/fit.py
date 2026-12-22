@@ -1,0 +1,105 @@
+"""Independent receiver dimensions and signed gaps at the seated sample."""
+
+import math
+
+from .reference import TOLERANCE, Vec3
+
+type Bounds = tuple[Vec3, Vec3]
+
+# Absolute low and high corners in home axes (m), independent of the writer.
+RECEIVER: dict[str, Bounds] = {
+    "Front": ((0.060, -0.272, 0.647), (0.800, -0.252, 1.067)),
+    "Rear": ((0.060, 0.252, 0.647), (0.800, 0.272, 1.067)),
+    "Left": ((0.040, -0.272, 0.647), (0.060, 0.272, 1.067)),
+    "Right": ((0.800, -0.272, 0.647), (0.820, 0.272, 1.067)),
+    "Seat": ((0.040, -0.272, 0.627), (0.820, 0.272, 0.647)),
+}
+# Axis index and inward normal sign. Each gap subtracts two checked coordinates.
+_FACES = {
+    "Front": (1, 1),
+    "Rear": (1, -1),
+    "Left": (0, 1),
+    "Right": (0, -1),
+    "Seat": (2, 1),
+}
+# Guard the inclusive boundary against binary64 subtraction at metre scale.
+GAP_TOLERANCE_M = 2 * TOLERANCE + 1e-15
+
+
+def gap_m(face: str, receiver: Bounds, solid: Bounds) -> float | None:
+    """Return inward clearance in metres, negative for overlap, None for a miss.
+
+    Args:
+        face: Named guide or Seat.
+        receiver: Low and high corners of its box in home axes, in metres.
+        solid: Extrema of actual vertices in the same frame.
+
+    Raises:
+        ValueError: Invalid bounds, a part beyond the wall or partial coverage.
+            A box cannot decide which part of a curved cap meets a short guide.
+    """
+    for low, high in (receiver, solid):
+        if not all(
+            math.isfinite(a) and math.isfinite(b) and a < b
+            for a, b in zip(low, high, strict=True)
+        ):
+            raise ValueError(f"{face} invalid bounds")
+    axis, sign = _FACES[face]
+    lo, hi = receiver
+    first, last = solid
+    across = [i for i in range(3) if i != axis]
+    if any(last[i] < lo[i] or first[i] > hi[i] for i in across):
+        return None
+    if any(
+        first[i] < lo[i] - GAP_TOLERANCE_M or last[i] > hi[i] + GAP_TOLERANCE_M
+        for i in across
+    ):
+        raise ValueError(f"{face} partial coverage")
+    if (sign > 0 and last[axis] < lo[axis]) or (sign < 0 and first[axis] > hi[axis]):
+        raise ValueError(f"Solid outside {face}")
+    return first[axis] - hi[axis] if sign > 0 else lo[axis] - last[axis]
+
+
+def check_fit(
+    receiver: dict[str, Bounds], solids: dict[str, Bounds], proxy: Bounds
+) -> str:
+    """Report the limiting solid and independent proxy gap at each receiver face.
+
+    Args:
+        receiver: Measured bounds of all five boxes, keyed by name.
+        solids: Measured bounds of the block meshes, keyed by name.
+        proxy: Measured block proxy bounds. All inputs use home axes and metres.
+
+    Raises:
+        ValueError: Incomplete coverage, interference or incorrect seating.
+    """
+    rows = []
+    for face in RECEIVER:
+        wall = receiver[face]
+        gaps = {}
+        for name, box in solids.items():
+            value = gap_m(face, wall, box)
+            if value is None:
+                raise ValueError(f"{face} misses {name}")
+            gaps[name] = value
+        nominal = gap_m(face, wall, proxy)
+        if nominal is None or not gaps:
+            raise ValueError(f"{face} does not cover the seated sample")
+        minimum = min(gaps.values())
+        limiting = sorted(
+            name for name, value in gaps.items() if value - minimum <= GAP_TOLERANCE_M
+        )
+        row = (
+            f"{face}: {', '.join(limiting)} {minimum * 1000:+.3f} mm"
+            f" (proxy {nominal * 1000:+.3f} mm)"
+        )
+        if face == "Seat":
+            contacts = {
+                name for name, value in gaps.items() if value <= GAP_TOLERANCE_M
+            }
+            if minimum < -GAP_TOLERANCE_M or contacts != {"Band0", "Band1"}:
+                raise ValueError(f"Expected only both bands on {row}")
+        elif minimum <= GAP_TOLERANCE_M:
+            raise ValueError(f"Insufficient guide clearance at {row}")
+        rows.append(row)
+    return "\n".join(rows)
