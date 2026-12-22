@@ -100,3 +100,28 @@ error budget for their difference. Require more than that at every guide.
 Only the band bases may meet the seat and both must be within ±10 µm.
 These are numerical checks on invented dimensions, without manufacturing
 or placement tolerances.
+
+### Reopen a fit sample
+
+Use the same shell and OpenUSD environment as [Build and check](#build-and-check).
+The separate layer reuses the r1 block and its hidden proxy. It contains no
+hook or sling. The result covers one static pose, without an insertion sweep,
+suspension reach, contact forces or a physics import.
+
+```bash
+"$python" -m experiments.hook_load.receiver "$work/fit.usda"
+"$python" -m experiments.hook_load.check_receiver "$work/fit.usda"
+"$python" -m experiments.hook_load.receiver --moved "$work/moved.usda"
+"$python" -m experiments.hook_load.check_receiver "$work/moved.usda"
+```
+
+Expect the same five gaps from both files. To see why the box alone is
+insufficient, move only the front guide 8 mm inwards.
+
+```bash
+"$python" -m experiments.hook_load.receiver --obstructed "$work/clash.usda"
+"$python" -m experiments.hook_load.check_receiver "$work/clash.usda"
+```
+
+The last command exits 1. The front rivets overlap by 4 mm while the proxy
+clears by 4 mm. A negative result here is intentional.
