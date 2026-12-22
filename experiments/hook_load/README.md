@@ -6,10 +6,10 @@ on CPU with SchemaResolverPhysx stopped at the fixed Support before returning
 a model. The imported bodies, pins and limit remain unverified. No simulation,
 force, equilibrium or physical fit is claimed.
 
-## Build and inspect
+## Build and check
 
 From the checkout root on Linux x86-64 with uv and Python 3.12, use a fresh
-directory. The writer needs only usd-core. It refuses to overwrite a file.
+directory. The experiment needs only usd-core. It refuses to overwrite a file.
 
 ```bash
 work=$(mktemp -d /tmp/brics-hook-XXXXXXXX)
@@ -17,7 +17,26 @@ uv venv --python 3.12 "$work/env"
 python="$work/env/bin/python"
 uv pip install --python "$python" usd-core==26.5
 "$python" -m experiments.hook_load.build "$work/lift.usda"
+"$python" -m experiments.hook_load.check "$work/lift.usda"
 ```
+
+The second process opens the saved layer. Exit 0 covers only the composed
+default pose, mesh landmarks and USD declarations. It checks the named bodies,
+proxy ownership, joint targets, local frames, world points and both distance
+bounds. It does not run a physics parser or establish articulation membership.
+A mismatch exits non-zero. For example, change `physics:maxDistance` to `-1`
+on a copy and check it again. Expect a `Sling maximum` error.
+
+To run the adjacent tests in the same shell, add pytest. The ordinary host
+suite exercises the numerical reference without OpenUSD. Setting the flag
+makes missing bindings a failure.
+
+```bash
+uv pip install --python "$python" pytest==9.1.1
+BRICS_RUN_USD_TESTS=1 "$python" -m pytest -q experiments/hook_load
+```
+
+## Inspect the solids
 
 Open `$work/lift.usda` in a USD viewer. Frame `/Lift` from the front and
 orbit to see the amber hook, red line and teal casting. Expand each body's
@@ -43,7 +62,7 @@ Use metres, kilograms and seconds in a right-handed world. Look along +Y with
 | --- | --- | --- |
 | hook.pin · hook.01 | `/Lift/Rig/Hook` | Shank datum (0, 0, 1.8), identity. Mount (0, 0, 0.18) fixes to world at (0, 0, 1.98). |
 | block.lug · block.01 | `/Lift/Block` | Casting centre (0.43, 0, 0.8), yaw +π/2 about Z, quaternion (√½, 0, 0, √½). |
-| sling.single · line.01 | `/Lift/Sling` | Massless distance joint outside the support articulation. Negative minimum disables the lower bound. Maximum 0.75 m. |
+| sling.single · line.01 | `/Lift/Sling` | Massless distance joint authored with articulation exclusion enabled. Negative minimum disables the lower bound. Maximum 0.75 m. |
 
 The local frames share their body's axes. Add the rotated offset to each datum.
 
