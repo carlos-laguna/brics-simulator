@@ -94,3 +94,94 @@ def test_section_requires_the_complete_receiver_design(
         assert stage.GetRootLayer().Export(str(source))
     with pytest.raises(ValueError, match=diagnostic):
         measure(source)
+
+
+@pytest.mark.parametrize(
+    "depth_m, front_mm, rear_mm, box_mm", [(0.480, 4, 9, 12), (0.496, -4, 1, 4)]
+)
+def test_svg_shows_signed_gaps_and_a_common_scale(
+    tmp_path: Path, depth_m: float, front_mm: int, rear_mm: int, box_mm: int
+) -> None:
+    import hashlib
+    from xml.etree import ElementTree
+
+    from .receiver import build
+    from .section import write
+
+    source = tmp_path / "layer.usda"
+    build(source, depth_m=depth_m, moved=True)
+    original = source.read_bytes()
+    target = tmp_path / "view.svg"
+    write(source, target)
+    assert source.read_bytes() == original
+    svg = ElementTree.parse(target).getroot()
+    assert svg.get("role") == "img"
+    assert "moved" in svg.findtext("{*}title", "")
+    description = svg.findtext("{*}desc", "")
+    assert "X = 700 mm" in description and "check_receiver" in description
+    assert hashlib.sha256(original).hexdigest() in description
+    views = svg.findall("{*}svg")
+    assert len(views) == 3
+    for view, scale in zip(views, (1, 8, 8), strict=True):
+        _, _, width, height = map(float, view.attrib["viewBox"].split())
+        assert float(view.attrib["width"]) == width * scale
+        assert float(view.attrib["height"]) == height * scale
+        assert view.find("{*}use[@href='#profile']") is not None
+    labels = " ".join(svg.itertext())
+    assert f"{front_mm:+.3f} mm" in labels and f"{rear_mm:+.3f} mm" in labels
+    assert f"Proxy gap {box_mm:+.3f} mm" in labels
+    # Compare the actual drawn edges in the shared YZ coordinates.
+    shapes = {r.attrib["id"]: r for r in svg.findall(".//{*}rect[@id]")}
+    wall = shapes["Front"].attrib
+    rivet = shapes["Rivet0_0"].attrib
+    assert float(wall["width"]) == pytest.approx(20)
+    assert float(rivet["height"]) == pytest.approx(24)
+    gap = float(rivet["x"]) - float(wall["x"]) - float(wall["width"])
+    assert gap == pytest.approx(front_mm, abs=0.01)
+    assert shapes["Proxy"].get("stroke-dasharray")
+    assert ("overlap" in shapes) == (front_mm < 0)
+
+
+def test_svg_uses_the_saved_guide_position_within_budget(tmp_path: Path) -> None:
+    from pxr import Usd, UsdGeom
+
+    from .receiver import build
+    from .section import write
+
+    source = tmp_path / "deep.usda"
+    build(source, depth_m=0.496)
+    stage = Usd.Stage.Open(str(source))
+    front = UsdGeom.Mesh.Get(stage, "/Lift/Receiver/Front")
+    front.AddTranslateOp().Set((0, 3e-6, 0))
+    # Keep the unsaved edit alive. The original file still has the old gap.
+    saved = tmp_path / "saved.svg"
+    write(source, saved)
+    assert "-4.000 mm" in saved.read_text()
+    shifted = tmp_path / "edited.usda"
+    assert stage.GetRootLayer().Export(str(shifted))
+    target = tmp_path / "view.svg"
+    write(shifted, target)
+    svg = target.read_text()
+    assert "-251.997" in svg and "-4.003 mm" in svg
+
+
+def test_write_requires_a_new_svg_and_a_supported_layer(tmp_path: Path) -> None:
+    from .receiver import build
+    from .section import write
+
+    source = tmp_path / "sample.usda"
+    build(source)
+    original = source.read_bytes()
+    with pytest.raises(ValueError, match=".svg"):
+        write(source, source)
+    target = tmp_path / "view.svg"
+    shifted = tmp_path / "shifted.usda"
+    build(shifted, obstructed=True)
+    with pytest.raises(ValueError, match="Front vertex"):
+        write(shifted, target)
+    assert not target.exists()
+    target.write_text("keep")
+    with pytest.raises(FileExistsError):
+        write(source, target)
+    assert target.read_text() == "keep"
+    assert source.read_bytes() == original

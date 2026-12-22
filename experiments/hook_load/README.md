@@ -6,8 +6,9 @@ on CPU with SchemaResolverPhysx stopped at the fixed Support before returning
 a model. The imported bodies, pins and limit remain unverified. No simulation,
 force, equilibrium or physical fit is claimed.
 
-To check the block on its own, see the [static receiver](#static-receiver-reference)
-or [compare two casting depths](#compare-two-casting-depths).
+To check the block on its own, see the [static receiver](#static-receiver-reference),
+[compare two casting depths](#compare-two-casting-depths) or
+[draw a measured section](#draw-a-measured-section).
 
 ## Build and check
 
@@ -227,3 +228,35 @@ Before reporting r2 clearance, the checker compares the saved vertices,
 proxy corners, inertia and frames with the [independent design](fit.py).
 A stale feature or a wider opening fails that check even if the rivets
 still overlap. See the [edited examples](test_receiver.py).
+
+### Draw a measured section
+
+Use the saved layers from [Compare two casting depths](#compare-two-casting-depths)
+in the same shell. Both drawings should succeed, including the one for r2.
+
+```bash
+"$python" -m experiments.hook_load.section "$work/shallow.usda" "$work/shallow.svg"
+"$python" -m experiments.hook_load.section "$work/deep.usda" "$work/deep.svg"
+```
+
+Open the SVGs in a browser. The layer revision, pose and first 12 digits of
+its SHA-256 identify each input. The overview has a 100 mm scale bar. Both
+details enlarge it eight times. At the lower rivet, r1 leaves 4 mm of space.
+In r2 the hatching shows 4 mm of overlap while the dashed proxy still clears
+by 4 mm. At the rear, the gap between Band0 and the guide falls from 9 to
+1 mm. The proxy outline coincides with the casting in this cut.
+
+The [section command](section.py) checks the complete saved design, then cuts
+the polygon edges and the transformed proxy box at home X = 700 mm. Look
+along −X with +Y right and +Z up. The cut bisects both rivets on Band0 at
+Z = 696 and 904 mm. Each measures 24 mm vertically. The band meets the seat
+at Z = 647 mm, 3 mm below the casting. The same cut applies to `--moved`
+after undoing the common transform. The SVG description lists the measured
+Y and Z limits in millimetres. The 5 µm coordinate and 10 µm gap budgets
+apply before rounding.
+
+**Use `check_receiver` for whole-block fit.** The section misses the other
+band, plate, marks, lifting hardware and side guides. Writing the SVG only
+confirms that the section could be drawn. The command rejects the shifted
+guide, a stale part or the suspension layer. It leaves the input unchanged
+and requires a new `.svg` path.

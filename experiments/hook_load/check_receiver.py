@@ -139,25 +139,24 @@ def _frames(stage: Usd.Stage) -> Gf.Matrix4d:
     return transform
 
 
-def read_sample(source: Path, *, require_fit: bool = False) -> Sample:
+def read_sample(stage: Usd.Stage, *, require_fit: bool = False) -> Sample:
     """Read the complete receiver design, including solids outside the cut.
 
     Args:
-        source: Standalone USDA written by the receiver example.
+        stage: Open standalone layer written by the receiver example.
         require_fit: Also check seating and guide clearance, preserving the
             original diagnostic order for each revision.
 
     Raises:
         ValueError: Invalid design or a required fit check failed.
-        Tf.ErrorException: OpenUSD could not open the layer.
     """
-    stage = Usd.Stage.Open(str(source))
-    layers, assets, unresolved = UsdUtils.ComputeAllDependencies(str(source))
+    root = stage.GetRootLayer()
+    layers, assets, unresolved = UsdUtils.ComputeAllDependencies(root.identifier)
     _require(
         len(layers) == 1
         and not assets
         and not unresolved
-        and not stage.GetRootLayer().ListAllTimeSamples(),
+        and not root.ListAllTimeSamples(),
         "Expected one static layer",
     )
     _require(UsdGeom.GetStageMetersPerUnit(stage) == 1, "Expected metersPerUnit 1")
@@ -254,7 +253,8 @@ def check(source: Path) -> str:
         ValueError: Invalid design or failed fit.
         Tf.ErrorException: OpenUSD could not open the layer.
     """
-    return read_sample(source, require_fit=True).fit_report
+    stage = Usd.Stage.Open(str(source))
+    return read_sample(stage, require_fit=True).fit_report
 
 
 if __name__ == "__main__":
