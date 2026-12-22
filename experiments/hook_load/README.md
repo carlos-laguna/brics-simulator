@@ -6,6 +6,28 @@ on CPU with SchemaResolverPhysx stopped at the fixed Support before returning
 a model. The imported bodies, pins and limit remain unverified. No simulation,
 force, equilibrium or physical fit is claimed.
 
+## Build and inspect
+
+From the checkout root on Linux x86-64 with uv and Python 3.12, use a fresh
+directory. The writer needs only usd-core. It refuses to overwrite a file.
+
+```bash
+work=$(mktemp -d /tmp/brics-hook-XXXXXXXX)
+uv venv --python 3.12 "$work/env"
+python="$work/env/bin/python"
+uv pip install --python "$python" usd-core==26.5
+"$python" -m experiments.hook_load.build "$work/lift.usda"
+```
+
+Open `$work/lift.usda` in a USD viewer. Frame `/Lift` from the front and
+orbit to see the amber hook, red line and teal casting. Expand each body's
+`Visual` group for the individual solids. The dark pins have radius 0.024 m.
+The 0.012 m radius line under `/Lift/Visual` runs into the solids to meet
+their centres. It illustrates the initial pose without modelling rope routing.
+The invisible collision boxes bridge the hook opening and omit the block's
+lug and trim. The trim adds no mass. Both bodies start awake at rest with
+gravity set to −9.81 m/s² along Z.
+
 ## Design
 
 Original BRICS procedural design `brics.suspension.offset`, revision 1, pose
