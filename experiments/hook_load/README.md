@@ -1,14 +1,15 @@
 # Hook, sling and block
 
-**Static geometry only.** In a previous test of this design with OpenUSD 26.5,
+**Static suspension geometry only.** In a previous test of this design with OpenUSD 26.5,
 the aggregate articulation listed world and Block but omitted Hook. Newton 1.6.1
 on CPU with SchemaResolverPhysx stopped at the fixed Support before returning
 a model. The imported bodies, pins and limit remain unverified. No simulation,
 force, equilibrium or physical fit is claimed.
 
 To check the block on its own, see the [static receiver](#static-receiver-reference),
-[compare two casting depths](#compare-two-casting-depths) or
-[draw a measured section](#draw-a-measured-section).
+[compare two casting depths](#compare-two-casting-depths),
+[draw a measured section](#draw-a-measured-section) or
+[check a casting finish](#check-a-casting-finish).
 
 ## Build and check
 
@@ -260,3 +261,40 @@ band, plate, marks, lifting hardware and side guides. Writing the SVG only
 confirms that the section could be drawn. The command rejects the shifted
 guide, a stale part or the suspension layer. It leaves the input unchanged
 and requires a new `.svg` path.
+
+### Check a casting finish
+
+A display colour alone cannot tell you which surface a mesh uses or how rough
+it is. Use the unpainted `fit.usda` from [Reopen a fit sample](#reopen-a-fit-sample)
+and the same shell to make two copies. Only the paint roughness differs
+between them. Each `--check` reads the original and one copy without editing either.
+
+```bash
+"$python" -m experiments.hook_load.finish "$work/fit.usda" "$work/a.usda" --roughness 0.25
+"$python" -m experiments.hook_load.finish "$work/fit.usda" "$work/b.usda" --roughness 0.75
+"$python" -m experiments.hook_load.finish "$work/fit.usda" "$work/a.usda" --roughness 0.25 --check
+"$python" -m experiments.hook_load.finish "$work/fit.usda" "$work/b.usda" --roughness 0.75 --check
+```
+
+Expect both checks to print `/Lift/Block/Visual/Casting`, its preview material
+`/Lift/Paint` and the requested roughness. Repeat the last command with
+`0.25` to see a roughness error and exit 1. Writing needs a new `.usda` path.
+
+In either copy, inspect `material:binding:preview` on the casting. The material
+connects to `/Lift/Paint/Surface.outputs:surface` on a `UsdPreviewSurface`
+shader. The linear RGB input `diffuseColor` is (0.025, 0.335, 0.395), matching
+the casting's teal. Metallic is zero. The two dimensionless roughness values
+are exact single-precision floats. These are original synthetic inputs under
+the same terms as the block. No textures or measured paint data are used.
+
+The [finish command](finish.py) resolves the preview binding and checks the
+shader output and literal inputs. It compares the complete layer as written
+back by OpenUSD with the original plus just that finish. A stronger binding
+on a parent, paint on a band or proxy, a physics material or an unrelated
+edit fails the comparison. Use only the standalone, unpainted receiver
+exports at either depth and pose. The shifted wall and suspension are excluded.
+
+A finish can pass on r2 even though the front rivets still overlap by 4 mm.
+Use `check_receiver` for fit. The section keeps its dimensions and identifies
+the new file by its changed digest. Neither the SVG nor the finish check
+shows how the paint would look under lighting.

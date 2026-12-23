@@ -248,3 +248,35 @@ def test_a_band_must_not_inherit_the_new_binding(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Band1"):
         write(source, target, roughness=0.25)
     assert not target.exists()
+
+
+def test_finish_command_checks_a_copy_in_a_fresh_process(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    from .receiver import build
+
+    source, target = tmp_path / "original.usda", tmp_path / "paint.usda"
+    build(source)
+    command = [
+        sys.executable,
+        "-O",
+        "-m",
+        "experiments.hook_load.finish",
+        str(source),
+        str(target),
+        "--roughness",
+    ]
+    subprocess.run([*command, "0.25"], check=True)
+    assert target.is_file()
+    saved = target.read_bytes()
+    result = subprocess.run(
+        [*command, "0.25", "--check"], check=True, capture_output=True, text=True
+    )
+    assert "/Lift/Block/Visual/Casting" in result.stdout
+    assert "roughness 0.25" in result.stdout
+    wrong = subprocess.run(
+        [*command, "0.75", "--check"], check=False, capture_output=True, text=True
+    )
+    assert wrong.returncode == 1 and "roughness" in wrong.stderr
+    assert target.read_bytes() == saved

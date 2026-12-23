@@ -1,7 +1,8 @@
-"""Add a preview finish to the casting in a saved receiver sample."""
+"""Apply or check a preview finish on the casting in a saved receiver sample."""
 
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -12,6 +13,7 @@ _CASTING = "/Lift/Block/Visual/Casting"
 _PAINT = "/Lift/Paint"
 _SURFACE = _PAINT + "/Surface"
 _TEAL = (0.025, 0.335, 0.395)
+_ROUGHNESS = (0.25, 0.75)
 
 
 def _saved(path: Path) -> Usd.Stage:
@@ -31,7 +33,7 @@ def _paint(source: Path, roughness: float) -> str:
 
     from .check_receiver import read_sample
 
-    if roughness not in (0.25, 0.75):
+    if roughness not in _ROUGHNESS:
         raise ValueError("Choose roughness 0.25 or 0.75")
     stage = _saved(source)
     read_sample(stage)
@@ -151,3 +153,23 @@ def check(source: Path, target: Path, *, roughness: float) -> None:
     # retains even metadata and small geometry changes below the fit budget.
     if stage.GetRootLayer().ExportToString() != _paint(source, roughness):
         raise ValueError("Unexpected changes outside the finish")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, help="original unpainted receiver USDA")
+    parser.add_argument("target", type=Path, help="painted USDA to create or check")
+    parser.add_argument("--roughness", required=True, type=float, choices=_ROUGHNESS)
+    parser.add_argument("--check", action="store_true", help="check an existing copy")
+    args = parser.parse_args()
+
+    from pxr import Tf
+
+    try:
+        if args.check:
+            check(args.source, args.target, roughness=args.roughness)
+            print(f"{_CASTING} preview {_PAINT}, roughness {args.roughness}")
+        else:
+            write(args.source, args.target, roughness=args.roughness)
+    except (ValueError, OSError, Tf.ErrorException) as error:
+        parser.exit(1, f"{error}\n")
