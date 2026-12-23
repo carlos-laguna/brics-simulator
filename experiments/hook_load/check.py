@@ -138,6 +138,7 @@ def _end(
     expected = [owner] if owner else []
     _require(targets == expected, f"{name} expected {expected}, got {targets}")
     point = prim.GetAttribute(f"physics:localPos{side}").Get()
+    _require(point is not None, f"{name} {frame} local position missing")
     check_values(f"{name} {frame} local", tuple(point), local)
     _orientation(
         name + " local rotation", prim.GetAttribute(f"physics:localRot{side}").Get()

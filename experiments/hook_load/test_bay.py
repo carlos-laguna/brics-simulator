@@ -99,6 +99,9 @@ def test_check_measures_the_lowest_band_above_the_highest_guide(bay: Path) -> No
         ("proxy-extent", "Proxy extent"),
         ("instancer", "PointInstancer"),
         ("line", "Line end plane"),
+        ("twist", "Line ring"),
+        ("cap", "Cap ring"),
+        ("blocked", "Sling body1 Eye local"),
         ("pose", "suspended pose"),
         ("time", "static pose"),
     ],
@@ -183,6 +186,25 @@ def test_bad_bay_cannot_report_clearance(bay: Path, fault: str, reason: str) -> 
             cube.CreateExtentAttr([(-1, -1, -1), (1, 1, 1)])
         case "instancer":
             UsdGeom.PointInstancer.Define(stage, "/Lift/More")
+        case "blocked":
+            sling.GetAttribute("physics:localPos1").Block()
+        case "cap" | "twist":
+            # The bottom cap ring still spans the original extent even
+            # when the entire top ring misses Mount. A half turn of just
+            # one sling ring preserves both ends but collapses the middle.
+            path = "Rig/Hook/Visual/Cap" if fault == "cap" else "Visual/Line"
+            mesh = UsdGeom.Mesh.Get(stage, "/Lift/" + path)
+            attr = mesh.GetPointsAttr()
+            points = attr.Get()
+            ring = list(points)[32:]
+            for i, (x, y, z) in enumerate(ring):
+                points[i + 32] = (
+                    (0.04 + x / 10, y / 10, z)
+                    if fault == "cap"
+                    else ring[(i + 16) % 32]
+                )
+            attr.Set(points)
+            mesh.GetExtentAttr().Set(UsdGeom.PointBased.ComputeExtent(points))
         case "line":
             # Opposite points keep their mean and radius, but leave the pin plane.
             line = UsdGeom.Mesh.Get(stage, "/Lift/Visual/Line")

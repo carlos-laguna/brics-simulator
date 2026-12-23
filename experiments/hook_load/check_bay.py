@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import math
 from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
@@ -11,7 +12,7 @@ from pxr import Gf, Sdf, Tf, Usd, UsdGeom
 from .check import SLING, SUPPORT, _check_suspension, _require, _transform, _world
 from .check_receiver import _bounds, _check_solid, _check_vertices
 from .fit import GAP_TOLERANCE_M, RECEIVER, Bounds, block_design
-from .reference import BLOCK, CYLINDERS, HOOK, check_values
+from .reference import BLOCK, CYLINDERS, HOOK, MOUNT, check_values
 
 _RECEIVER = "/Lift/Receiver"
 _FRAME = "/Lift/Frame"
@@ -86,6 +87,27 @@ def _frames(stage: Usd.Stage) -> None:
         _require(bool(node), f"Expected Xform at {path}")
         _transform(path, node.GetLocalTransformation(), position)
         _transform(path, _world(node.GetPrim()), position)
+
+
+def _shaft(path: str, points: list[Gf.Vec3d]) -> None:
+    """Require matching regular end rings, including the cap at Mount."""
+    if path == HOOK + "/Visual/Cap":
+        start, end, radius = (0, 0, 1.958), MOUNT, 0.054
+    else:
+        start, end, radius = CYLINDERS[path]
+    _require(len(points) == 64, path + " ring count")
+    axis = (Gf.Vec3d(*end) - Gf.Vec3d(*start)).GetNormalized()
+    # Phase may vary, but corresponding vertices must have the same
+    # radial offset at both ends. A twisted shaft can pass both bounds.
+    u = points[0] - Gf.Vec3d(*start)
+    check_values(path + " end plane", (Gf.Dot(u, axis),), (0,))
+    check_values(path + " radius", (u.GetLength(),), (radius,))
+    v = Gf.Cross(axis, u)
+    for i, point in enumerate(points):
+        centre = Gf.Vec3d(*(start if i < 32 else end))
+        angle = math.tau * (i % 32) / 32
+        expected = centre + math.cos(angle) * u + math.sin(angle) * v
+        check_values(path + " ring", tuple(point), tuple(expected))
 
 
 def _proxy(stage: Usd.Stage, path: str, design: Bounds) -> Bounds:
@@ -165,13 +187,8 @@ def measure(source: Path) -> Bay:
         extent = mesh.GetExtentAttr().Get()
         computed = UsdGeom.PointBased.ComputeExtent(mesh.GetPointsAttr().Get())
         _require(extent == computed, path + " extent")
-        if path in CYLINDERS:
-            start, end, _ = CYLINDERS[path]
-            axis = (Gf.Vec3d(*end) - Gf.Vec3d(*start)).GetNormalized()
-            for ring, centre in ((points[:32], start), (points[32:], end)):
-                for point in ring:
-                    offset = Gf.Dot(point - Gf.Vec3d(*centre), axis)
-                    check_values(path + " end plane", (offset,), (0,))
+        if path in CYLINDERS or path == HOOK + "/Visual/Cap":
+            _shaft(path, points)
         if path in boxes:
             _check_solid(mesh, points, boxes[path])
 
