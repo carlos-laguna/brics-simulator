@@ -48,3 +48,193 @@ def test_bay_keeps_one_suspension_and_lowers_only_the_receiver(tmp_path: Path) -
     assert source.read_bytes() == original
     with pytest.raises(ValueError, match="usda"):
         write_layer(tmp_path / "bay.svg")
+
+
+@pytest.fixture
+def bay(tmp_path: Path) -> Path:
+    from .bay import write_layer
+
+    source = tmp_path / "bay.usda"
+    write_layer(source)
+    return source
+
+
+def test_check_measures_the_lowest_band_above_the_highest_guide(bay: Path) -> None:
+    from .check_bay import measure
+
+    result = measure(bay)
+    assert result.load_bottom_m == pytest.approx(0.647, abs=5e-6)
+    assert result.guide_top_m == pytest.approx(0.567, abs=5e-6)
+    assert result.gap_m == pytest.approx(0.080, abs=10e-6)
+
+
+@pytest.mark.parametrize(
+    "fault, reason",
+    [
+        ("stale", "Receiver position"),
+        ("twice", "Receiver position"),
+        ("mount", "Support body0 world local"),
+        ("empty", "Support body0"),
+        ("pin", "Sling body1 Eye local"),
+        ("world", "Sling body1.*Block"),
+        ("missing", "Sling body1.*Block"),
+        ("unlimited", "Sling maximum"),
+        ("included", "Sling exclusion"),
+        ("swapped", "Receiver partId"),
+        ("revision", "Block revision"),
+        ("instance", "Hook instanceId"),
+        ("extent", "Post extent"),
+        ("inside", "Front vertex"),
+        ("post", "Post vertex"),
+        ("hidden", "Beam hidden"),
+        ("duplicate", "meshes"),
+        ("reset", "Block detached"),
+        ("floor", "Floor position"),
+        ("scale", "metersPerUnit"),
+        ("unit", "kilogramsPerUnit"),
+        ("trim", "mass properties"),
+        ("inertia", "Block inertia"),
+        ("extra", "collision proxies"),
+        ("proxy", "Proxy vertex"),
+        ("proxy-extent", "Proxy extent"),
+        ("instancer", "PointInstancer"),
+        ("line", "Line end plane"),
+        ("pose", "suspended pose"),
+        ("time", "static pose"),
+    ],
+)
+def test_bad_bay_cannot_report_clearance(bay: Path, fault: str, reason: str) -> None:
+    from pxr import Sdf, Usd, UsdGeom, UsdPhysics
+
+    from .check_bay import measure
+
+    stage = Usd.Stage.Open(str(bay))
+    receiver = stage.GetPrimAtPath("/Lift/Receiver")
+    block = stage.GetPrimAtPath("/Lift/Block")
+    sling = stage.GetPrimAtPath("/Lift/Sling")
+    support = stage.GetPrimAtPath("/Lift/Rig/Support")
+    post = UsdGeom.Mesh.Get(stage, "/Lift/Frame/Post")
+    match fault:
+        case "stale" | "twice":
+            z = 0.647 if fault == "stale" else -0.353
+            receiver.GetAttribute("xformOp:translate").Set((0.43, 0, z))
+        case "mount":
+            support.GetAttribute("physics:localPos0").Set((0, 0, 0.18))
+        case "empty":
+            support.GetRelationship("physics:body0").SetTargets([])
+        case "pin":
+            # Transverse 1 mm slip changes the length by only 0.67 µm.
+            sling.GetAttribute("physics:localPos1").Set((0.001, -0.06, 0.20))
+        case "world" | "missing":
+            targets = [] if fault == "world" else ["/Lift/Missing"]
+            sling.GetRelationship("physics:body1").SetTargets(targets)
+        case "unlimited":
+            sling.GetAttribute("physics:maxDistance").Set(-1)
+        case "included":
+            sling.GetAttribute("physics:excludeFromArticulation").Set(False)
+        case "swapped":
+            receiver.SetCustomDataByKey("partId", "block.lug")
+        case "revision":
+            block.SetCustomDataByKey("revision", True)
+        case "instance":
+            stage.GetPrimAtPath("/Lift/Rig/Hook").SetCustomDataByKey(
+                "instanceId", "block.01"
+            )
+        case "extent":
+            post.GetExtentAttr().Set([(0, 0, 0), (1, 1, 1)])
+        case "inside":
+            # An inward dent leaves all bounds and the front elevation intact.
+            attr = receiver.GetChild("Front").GetAttribute("points")
+            points = attr.Get()
+            points[2] += (0, -0.005, 0)
+            attr.Set(points)
+        case "post":
+            post.AddTranslateOp().Set((0.4, 0, 0))
+        case "hidden":
+            UsdGeom.Mesh.Get(stage, "/Lift/Frame/Beam").MakeInvisible()
+        case "duplicate":
+            root = stage.GetRootLayer()
+            assert Sdf.CopySpec(
+                root, "/Lift/Block/Visual/Casting", root, "/Lift/SecondBlock"
+            )
+        case "reset":
+            UsdGeom.Xform(block).SetResetXformStack(True)
+        case "floor":
+            stage.GetPrimAtPath("/Lift/Floor").GetAttribute("xformOp:translate").Set(
+                (0.2, 0, 0.14)
+            )
+        case "scale":
+            UsdGeom.SetStageMetersPerUnit(stage, 0.001)
+        case "unit":
+            stage.ClearMetadata("kilogramsPerUnit")
+        case "trim":
+            UsdPhysics.MassAPI.Apply(block.GetChild("Visual").GetChild("Plate"))
+        case "inertia":
+            block.GetAttribute("physics:diagonalInertia").Set(
+                (0.6084, 0.336016, 0.764416)
+            )
+        case "proxy":
+            # Two small local errors put a world corner 6 µm out.
+            cube = block.GetChild("Proxy")
+            cube.GetAttribute("xformOp:translate").Set((4e-6, 0, 0))
+            cube.GetAttribute("xformOp:scale").Set((0.480004, 0.72, 0.30))
+        case "proxy-extent":
+            cube = UsdGeom.Cube(block.GetChild("Proxy"))
+            cube.CreateExtentAttr([(-1, -1, -1), (1, 1, 1)])
+        case "instancer":
+            UsdGeom.PointInstancer.Define(stage, "/Lift/More")
+        case "line":
+            # Opposite points keep their mean and radius, but leave the pin plane.
+            line = UsdGeom.Mesh.Get(stage, "/Lift/Visual/Line")
+            points = line.GetPointsAttr().Get()
+            points[0] = (0.0472, 0, 1.5904)
+            points[16] = (0.0328, 0, 1.6096)
+            line.GetPointsAttr().Set(points)
+            line.GetExtentAttr().Set(UsdGeom.PointBased.ComputeExtent(points))
+        case "pose":
+            stage.GetDefaultPrim().SetCustomDataByKey("pose", "home")
+        case "time":
+            sling.GetAttribute("physics:maxDistance").Set(-1, 1)
+        case "extra":
+            UsdPhysics.CollisionAPI.Apply(post.GetPrim())
+
+    edited = bay.with_name("edited.usda")
+    assert stage.GetRootLayer().Export(str(edited))
+    original = edited.read_bytes()
+    with pytest.raises(ValueError, match=reason):
+        measure(edited)
+    assert edited.read_bytes() == original
+
+
+def test_check_command_reads_saved_bytes_and_reports_only_valid_levels(
+    bay: Path,
+) -> None:
+    import subprocess
+    import sys
+
+    from pxr import Usd, UsdGeom
+
+    def run() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-O", "-m", "experiments.hook_load.check_bay", str(bay)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+    stage = Usd.Stage.Open(str(bay))
+    front = UsdGeom.Mesh.Get(stage, "/Lift/Receiver/Front")
+    front.AddTranslateOp().Set((0, 0, 3e-6))
+    original = run()
+    assert original.returncode == 0 and "80.000 mm" in original.stdout
+    assert "omitted Hook" in original.stdout
+    stage.GetRootLayer().Save()
+    shifted = run()
+    assert shifted.returncode == 0 and "79.997 mm" in shifted.stdout
+    stage.GetPrimAtPath("/Lift/Sling").GetAttribute("physics:maxDistance").Set(-1)
+    stage.GetRootLayer().Save()
+    data = bay.read_bytes()
+    bad = run()
+    assert bad.returncode == 1 and "Sling maximum" in bad.stderr
+    assert not bad.stdout and "Traceback" not in bad.stderr
+    assert bay.read_bytes() == data

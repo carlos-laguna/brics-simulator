@@ -224,9 +224,7 @@ def _mesh_vertices(prim: Usd.Prim) -> list[Gf.Vec3d]:
     return vertices
 
 
-def _visual(prim: Usd.Prim) -> None:
-    path = str(prim.GetPath())
-    vertices = _mesh_vertices(prim)
+def _visual(path: str, vertices: list[Gf.Vec3d]) -> None:
     if path in WORLD_BOUNDS:
         low, high = WORLD_BOUNDS[path]
         check_values(path + " lower bound", tuple(map(min, zip(*vertices))), low)
@@ -251,8 +249,16 @@ def check(source: Path) -> None:
         ValueError: The layer disagrees with the static design.
         Tf.ErrorException: OpenUSD could not read the layer.
     """
-    stage = Usd.Stage.Open(str(source))
-    layers, files, unresolved = UsdUtils.ComputeAllDependencies(str(source))
+    _check_suspension(Usd.Stage.Open(str(source)), set())
+
+
+def _check_suspension(
+    stage: Usd.Stage, extra_meshes: set[str]
+) -> dict[str, list[Gf.Vec3d]]:
+    """Require the exact assembly inventory and return its closed meshes in world SI."""
+    layers, files, unresolved = UsdUtils.ComputeAllDependencies(
+        stage.GetRootLayer().identifier
+    )
     _require(
         len(layers) == 1 and not files and not unresolved, "Expected a standalone layer"
     )
@@ -299,10 +305,13 @@ def check(source: Path) -> None:
     }
     _require(other == {p + "/Proxy" for p in BODIES}, f"unexpected geometry {other}")
     meshes = {str(p.GetPath()): p for p in prims if p.IsA(UsdGeom.Mesh)}
-    changes = meshes.keys() ^ (WORLD_BOUNDS.keys() | CYLINDERS.keys())
+    suspension = WORLD_BOUNDS.keys() | CYLINDERS.keys()
+    changes = meshes.keys() ^ (suspension | extra_meshes)
     _require(not changes, f"Unexpected or missing meshes {changes}")
-    for prim in meshes.values():
-        _visual(prim)
+    vertices = {path: _mesh_vertices(prim) for path, prim in meshes.items()}
+    for path in suspension:
+        _visual(path, vertices[path])
+    return vertices
 
 
 if __name__ == "__main__":
