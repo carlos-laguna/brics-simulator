@@ -260,3 +260,98 @@ def test_check_command_reads_saved_bytes_and_reports_only_valid_levels(
     assert bad.returncode == 1 and "Sling maximum" in bad.stderr
     assert not bad.stdout and "Traceback" not in bad.stderr
     assert bay.read_bytes() == data
+
+
+def test_bay_command_draws_the_checked_layer_in_a_new_directory(tmp_path: Path) -> None:
+    import hashlib
+    import subprocess
+    import sys
+    from xml.etree import ElementTree
+
+    folder = tmp_path / "sample"
+    command = [sys.executable, "-m", "experiments.hook_load.bay", str(folder)]
+    subprocess.run(command, check=True)
+    assert {p.name for p in folder.iterdir()} == {"bay.usda", "bay.svg"}
+    layer = (folder / "bay.usda").read_bytes()
+    drawing = (folder / "bay.svg").read_bytes()
+    svg = ElementTree.fromstring(drawing)
+    assert hashlib.sha256(layer).hexdigest() in svg.findtext("{*}desc", "")
+    assert "suspended" in svg.findtext("{*}title", "")
+    assert "80.000 mm" in " ".join(svg.itertext())
+    failed = subprocess.run(command, check=False, capture_output=True, text=True)
+    assert failed.returncode == 1 and "File exists" in failed.stderr
+    assert (folder / "bay.usda").read_bytes() == layer
+    assert (folder / "bay.svg").read_bytes() == drawing
+
+
+def test_elevation_projects_the_measured_faces_and_pin_centres(bay: Path) -> None:
+    from xml.etree import ElementTree
+
+    from .elevation import write
+
+    target = bay.with_suffix(".svg")
+    write(bay, target)
+    svg = ElementTree.parse(target).getroot()
+    view = svg.find("{*}g[@id='elevation']")
+    assert view is not None and view.get("transform") == "translate(283 916) scale(.36)"
+    assert len(view.findall("{*}g")) == 37
+
+    order = [part.get("id") for part in view.findall("{*}g")]
+    assert order.index("Receiver-Rear") < order.index("Receiver-Front")
+    ruler = svg.find("{*}line[@id='scale']")
+    assert ruler is not None
+    assert float(ruler.attrib["y2"]) - float(ruler.attrib["y1"]) == pytest.approx(180)
+
+    def limits(name: str) -> tuple[float, float, float, float]:
+        points = [
+            tuple(map(float, xy.split(",")))
+            for face in view.findall(f"{{*}}g[@id='{name}']/{{*}}polygon")
+            for xy in face.attrib["points"].split()
+        ]
+        x, y = zip(*points)
+        return min(x), max(x), min(y), max(y)
+
+    for name, bounds in (
+        ("Block-Casting", (70, 790, -950, -650)),
+        ("Block-Band1", (134, 186, -953, -647)),
+        ("Receiver-Front", (60, 800, -567, -147)),
+        ("Frame-Step0", (-450, -390, -227, -127)),
+        ("Frame-Beam", (-500, 240, -2100, -1980)),
+        ("Hook-Bow", (-140, 220, -1905, -1560)),
+        ("Floor-Slab", (-600, 1000, -127, -77)),
+    ):
+        assert limits(name) == pytest.approx(bounds, abs=0.005)
+    for name, x, y in (("Mount", 0, -1980), ("Seat", 40, -1600), ("Eye", 490, -1000)):
+        mark = view.find(f"{{*}}circle[@id='{name}']")
+        assert mark is not None
+        assert float(mark.attrib["cx"]) == pytest.approx(x, abs=0.005)
+        assert float(mark.attrib["cy"]) == pytest.approx(y, abs=0.005)
+
+
+def test_view_uses_saved_guide_and_preserves_files_on_failure(bay: Path) -> None:
+    from pxr import Usd, UsdGeom
+
+    from .elevation import write
+
+    stage = Usd.Stage.Open(str(bay))
+    front = UsdGeom.Mesh.Get(stage, "/Lift/Receiver/Front")
+    shift = front.AddTranslateOp()
+    shift.Set((0, 0, 3e-6))
+    first = bay.with_suffix(".svg")
+    write(bay, first)
+    original = first.read_bytes()
+    assert b"80.000 mm" in original
+    stage.GetRootLayer().Save()
+    second = bay.with_name("shifted.svg")
+    write(bay, second)
+    assert "79.997 mm" in second.read_text()
+    with pytest.raises(FileExistsError):
+        write(bay, first)
+    shift.Set((0, 0.008, 0))
+    stage.GetRootLayer().Save()
+    edited = bay.read_bytes()
+    bad = bay.with_name("bad.svg")
+    with pytest.raises(ValueError, match="Front vertex"):
+        write(bay, bad)
+    assert not bad.exists() and first.read_bytes() == original
+    assert bay.read_bytes() == edited

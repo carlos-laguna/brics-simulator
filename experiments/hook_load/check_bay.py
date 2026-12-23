@@ -12,7 +12,7 @@ from pxr import Gf, Sdf, Tf, Usd, UsdGeom
 from .check import SLING, SUPPORT, _check_suspension, _require, _transform, _world
 from .check_receiver import _bounds, _check_solid, _check_vertices
 from .fit import GAP_TOLERANCE_M, RECEIVER, Bounds, block_design
-from .reference import BLOCK, CYLINDERS, HOOK, MOUNT, check_values
+from .reference import BLOCK, CYLINDERS, HOOK, MOUNT, Vec3, check_values
 
 _RECEIVER = "/Lift/Receiver"
 _FRAME = "/Lift/Frame"
@@ -32,11 +32,14 @@ _CONTEXT: dict[str, Bounds] = {
 
 @dataclass(frozen=True)
 class Bay:
-    """Digest of the saved bytes and world Z levels in metres."""
+    """Saved digest, world Z levels and fresh copies of world geometry in metres."""
 
     sha256: str
     load_bottom_m: float
     guide_top_m: float
+    faces_m: dict[str, list[list[Vec3]]]
+    landmarks_m: dict[str, Vec3]
+    opening_m: tuple[float, float]
 
     @property
     def gap_m(self) -> float:
@@ -91,8 +94,9 @@ def _frames(stage: Usd.Stage) -> None:
 
 def _shaft(path: str, points: list[Gf.Vec3d]) -> None:
     """Require matching regular end rings, including the cap at Mount."""
+    end: Vec3
     if path == HOOK + "/Visual/Cap":
-        start, end, radius = (0, 0, 1.958), MOUNT, 0.054
+        start, end, radius = (0.0, 0.0, 1.958), MOUNT, 0.054
     else:
         start, end, radius = CYLINDERS[path]
     _require(len(points) == 64, path + " ring count")
@@ -182,6 +186,7 @@ def measure(source: Path) -> Bay:
     _frames(stage)
     _, block = block_design(1)
     boxes.update({f"{BLOCK}/Visual/{name}": bounds for name, bounds in block.items()})
+    faces: dict[str, list[list[Vec3]]] = {}
     for path, points in vertices.items():
         mesh = UsdGeom.Mesh.Get(stage, path)
         extent = mesh.GetExtentAttr().Get()
@@ -191,6 +196,11 @@ def measure(source: Path) -> Bay:
             _shaft(path, points)
         if path in boxes:
             _check_solid(mesh, points, boxes[path])
+        indices = iter(mesh.GetFaceVertexIndicesAttr().Get())
+        faces[path] = [
+            [tuple(points[next(indices)]) for _ in range(count)]
+            for count in mesh.GetFaceVertexCountsAttr().Get()
+        ]
 
     measured = {path: _bounds(points) for path, points in vertices.items()}
     measured[BLOCK + "/Proxy"] = _proxy(stage, BLOCK, block["Casting"])
@@ -199,7 +209,15 @@ def measure(source: Path) -> Bay:
     )
     _interfaces(measured)
     bottom, top = _levels(measured)
-    return Bay(hashlib.sha256(data).hexdigest(), bottom, top)
+    landmarks = {}
+    for owner, name in ((HOOK, "Mount"), (HOOK, "Seat"), (BLOCK, "Eye")):
+        matrix = _world(stage.GetPrimAtPath(f"{owner}/{name}"))
+        landmarks[name] = tuple(matrix.ExtractTranslation())
+    opening = (
+        measured[_RECEIVER + "/Right"][0][0] - measured[_RECEIVER + "/Left"][1][0],
+        measured[_RECEIVER + "/Rear"][0][1] - measured[_RECEIVER + "/Front"][1][1],
+    )
+    return Bay(hashlib.sha256(data).hexdigest(), bottom, top, faces, landmarks, opening)
 
 
 if __name__ == "__main__":

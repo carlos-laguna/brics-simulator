@@ -52,3 +52,37 @@ def write_layer(target: Path) -> None:
 
     with target.open("x", encoding="utf-8") as stream:
         stream.write(stage.GetRootLayer().ExportToString())
+
+
+def build(directory: Path) -> None:
+    """Create a new directory with the layer and its checked elevation.
+
+    Args:
+        directory: New path under an existing parent. Existing paths are refused.
+
+    Raises:
+        OSError: Cannot create the directory or write the files.
+        ValueError: The saved geometry fails the static checks.
+        Tf.ErrorException: OpenUSD could not compose the layer.
+    """
+    from .elevation import write
+
+    directory.mkdir()
+    source = directory / "bay.usda"
+    write_layer(source)
+    write(source, directory / "bay.svg")
+
+
+if __name__ == "__main__":
+    import argparse
+
+    from pxr import Tf
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "directory", type=Path, help="new folder for bay.usda and bay.svg"
+    )
+    try:
+        build(parser.parse_args().directory)
+    except (ValueError, OSError, Tf.ErrorException) as error:
+        parser.exit(1, f"{error}\n")
