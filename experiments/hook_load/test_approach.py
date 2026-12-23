@@ -43,3 +43,172 @@ def test_only_the_r1_block_moves_between_samples(tmp_path: Path) -> None:
     with pytest.raises(FileExistsError):
         build(folder)
     assert sentinel.read_text() == "keep"
+
+
+@pytest.fixture
+def poses(tmp_path: Path) -> Path:
+    """Write an intact set for each independent check."""
+    from .approach import build
+
+    folder = tmp_path / "poses"
+    build(folder)
+    return folder
+
+
+@pytest.mark.parametrize("offset", [False, True], ids=["aligned", "offset"])
+@pytest.mark.parametrize("height", [500, 400, 320])
+def test_only_features_at_guide_height_limit_fit(
+    poses: Path, height: int, offset: bool
+) -> None:
+    from .check_approach import check
+    from .check_receiver import check as seated
+
+    pose = f"{'offset' if offset else 'aligned'}-{height}"
+    layer = poses / f"{pose}.usda"
+    original = layer.read_bytes()
+    with pytest.raises(ValueError, match="pose"):
+        seated(layer)
+    if height == 320 and offset:
+        with pytest.raises(ValueError, match="Insufficient guide clearance") as error:
+            check(layer)
+        report = str(error.value)
+    else:
+        report = check(layer)
+    assert layer.read_bytes() == original
+    assert pose in report
+    assert f"Seat: Band0, Band1 +{height}.000 mm (proxy +{height + 3}.000 mm)" in report
+    assert f"band bottom {height - 420:+}.000 mm" in report
+    assert f"lower rivets {height - 383:+}.000 mm" in report
+    assert f"upper rivets +{height - 175}.000 mm" in report
+    if height == 500:
+        for face in ("Front", "Rear", "Left", "Right"):
+            assert f"{face}: no coverage (proxy no coverage)" in report
+        return
+
+    front = "Band0, Band1" if height == 400 else "Rivet0_0, Rivet1_0"
+    gap = (9 if height == 400 else 4) - 8 * offset
+    proxy = 12 - 8 * offset
+    state = "overlap" if gap < 0 else "clear"
+    assert f"Front: {front} {gap:+}.000 mm (proxy +{proxy}.000 mm) {state}" in report
+    rear = 9 + 8 * offset
+    assert f"Rear: Band0, Band1 +{rear}.000 mm (proxy +{rear + 3}.000 mm)" in report
+    for face in ("Left", "Right"):
+        assert f"{face}: Casting +10.000 mm (proxy +10.000 mm)" in report
+
+
+@pytest.mark.parametrize(
+    "fault, reason",
+    [
+        ("guide", "Rear vertex"),
+        ("double", "Lift position"),
+        ("root", "Lift.*identity"),
+        ("units", "metersPerUnit"),
+        ("missing_kg", "kilogramsPerUnit"),
+        ("trim", "Rivet1_1 vertex"),
+        ("proxy", "Proxy.*scale"),
+        ("extent", "Plate extent"),
+        ("proxy_extent", "Proxy extent"),
+        ("inertia", "Block inertia"),
+        ("eye", "Eye position"),
+        ("pose", "Block position"),
+        ("unknown", "pose"),
+        ("axis", "Block position"),
+        ("height", "Block position"),
+        ("sling", "inventory"),
+        ("skew", "axis-aligned"),
+        ("crossed", "Front.*convex"),
+    ],
+)
+def test_expected_overlap_cannot_mask_invalid_geometry(
+    poses: Path, fault: str, reason: str
+) -> None:
+    from pxr import Usd, UsdGeom, UsdPhysics
+
+    from .check_approach import check
+
+    layer = poses / "offset-320.usda"
+    stage = Usd.Stage.Open(str(layer))
+    root = stage.GetDefaultPrim()
+    block = root.GetChild("Block")
+    visual = block.GetChild("Visual")
+    rear = root.GetChild("Receiver").GetChild("Rear")
+    match fault:
+        case "guide":
+            UsdGeom.Mesh(rear).AddTranslateOp().Set((0, 0.001, 0))
+        case "double":
+            UsdGeom.Xform(root).AddTranslateOp().Set((0, -0.008, 0.32))
+        case "root":
+            UsdGeom.Xform(root).AddTranslateOp().Set((4e-6, 0, 0))
+            UsdGeom.Mesh(rear).AddTranslateOp().Set((4e-6, 0, 0))
+        case "units":
+            UsdGeom.SetStageMetersPerUnit(stage, 0.001)
+        case "missing_kg":
+            stage.ClearMetadata("kilogramsPerUnit")
+        case "trim":
+            UsdGeom.Mesh(visual.GetChild("Rivet1_1")).AddTranslateOp().Set(
+                (0.008, 0, 0)
+            )
+        case "proxy":
+            block.GetChild("Proxy").GetAttribute("xformOp:scale").Set(
+                (0.496, 0.72, 0.3)
+            )
+        case "extent":
+            visual.GetChild("Plate").GetAttribute("extent").Clear()
+        case "proxy_extent":
+            block.GetChild("Proxy").GetAttribute("extent").Set(
+                [(-1, -1, -1), (1, 1, 1)]
+            )
+        case "inertia":
+            block.GetAttribute("physics:diagonalInertia").Set(
+                (0.6084, 0.336016, 0.764416)
+            )
+        case "eye":
+            block.GetChild("Eye").GetAttribute("xformOp:translate").Set((0, 0, 0.2))
+        case "pose":
+            root.SetCustomDataByKey("pose", "aligned-320")
+        case "unknown":
+            root.SetCustomDataByKey("pose", "other")
+        case "axis":
+            block.GetAttribute("xformOp:translate").Set((0.422, 0, 1.12))
+        case "height":
+            block.GetAttribute("xformOp:translate").Set((0.43, -0.008, 1.121))
+        case "sling":
+            UsdPhysics.DistanceJoint.Define(stage, "/Lift/Sling")
+        case "crossed":
+            # Opposite bow ties use every vertex and pair every edge, but
+            # replace the walls with four self-intersecting end faces.
+            front = UsdGeom.Mesh.Get(stage, "/Lift/Receiver/Front")
+            front.GetFaceVertexCountsAttr().Set([4] * 4)
+            front.GetFaceVertexIndicesAttr().Set(
+                [0, 3, 1, 2, 2, 1, 3, 0, 4, 5, 7, 6, 6, 7, 5, 4]
+            )
+        case "skew":
+            # All vertices stay within 5 µm but the face is no longer parallel.
+            UsdGeom.Mesh(rear).AddRotateXOp().Set(0.0003)
+
+    # Keep the clean file distinct from both the live stage and the edited copy.
+    edited = poses / "edited.usda"
+    stage.GetRootLayer().Export(str(edited))
+    with pytest.raises(ValueError, match="Insufficient guide clearance"):
+        check(layer)
+    with pytest.raises(ValueError, match=reason) as error:
+        check(edited)
+    assert "Insufficient guide clearance" not in str(error.value)
+
+
+def test_saved_guide_position_changes_the_report_before_rounding(poses: Path) -> None:
+    from pxr import Usd, UsdGeom
+
+    from .check_approach import check
+
+    layer = poses / "offset-400.usda"
+    stage = Usd.Stage.Open(str(layer))
+    front = UsdGeom.Mesh.Get(stage, "/Lift/Receiver/Front")
+    op = front.AddTranslateOp()
+    op.Set((0, 4e-6, 0))
+    stage.GetRootLayer().Save()
+    op.Set((0, 6e-6, 0))
+    assert "Band0, Band1 +0.996 mm (proxy +3.996 mm)" in check(layer)
+    stage.GetRootLayer().Save()
+    with pytest.raises(ValueError, match="Front vertex"):
+        check(layer)

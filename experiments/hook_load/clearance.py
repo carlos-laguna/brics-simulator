@@ -39,6 +39,14 @@ def approach_gap_m(face: str, wall: Bounds, edges: Edges) -> float | None:
         raise ValueError(f"Invalid receiver face {face}")
     points = [point for edge in edges for point in edge]
     solid = bounds(points)
+    # A near miss in width cannot be rounded into full coverage. A tip
+    # just outside the guide could otherwise reverse the reported sign.
+    across = {"Front": (0,), "Rear": (0,), "Left": (1,), "Right": (1,), "Seat": (0, 1)}
+    for i in across[face]:
+        if solid[1][i] < wall[0][i] or solid[0][i] > wall[1][i]:
+            return None
+        if solid[0][i] < wall[0][i] or solid[1][i] > wall[1][i]:
+            raise ValueError(f"{face} partial coverage")
     if face == "Seat":
         return gap_m(face, wall, solid)
     bottom, top = wall[0][2], wall[1][2]

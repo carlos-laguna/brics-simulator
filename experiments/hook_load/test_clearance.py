@@ -55,3 +55,17 @@ def test_spanning_both_planes_and_partial_width() -> None:
 )
 def test_classify_before_rounding(microns: float, expected: str) -> None:
     assert gap_state(microns / 1e6) == expected
+
+
+def test_a_tip_just_beyond_the_guide_can_reverse_the_sign() -> None:
+    # At X = 0.8 the nearest edge gives +3 mm by interpolation (36/40).
+    # The tip at X = 0.800004 projects 10 mm across the guide plane.
+    rings = [
+        [(0.799964, 0.120, z), (0.799964, 0.130, z), (0.800004, -0.010, z)]
+        for z in (0.2, 0.6)
+    ]
+    edges = [pair for ring in rings for pair in pairwise(ring + ring[:1])]
+    edges.extend(zip(*rings, strict=True))
+    assert approach_gap_m("Front", FRONT, edges) == pytest.approx(-0.010)
+    with pytest.raises(ValueError, match="partial coverage"):
+        approach_gap_m("Front", (FRONT[0], (0.8, 0, 1)), edges)

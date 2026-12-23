@@ -5,10 +5,12 @@ import math
 from dataclasses import dataclass
 from itertools import pairwise, product
 from pathlib import Path
+from typing import Literal
 
 from pxr import Gf, Usd, UsdGeom, UsdPhysics, UsdUtils
 
 from .check import _body_properties, _mesh_vertices, _require, _transform, _world
+from .clearance import Edges
 from .fit import RECEIVER, Bounds, block_design, check_fit
 from .reference import (
     BLOCK,
@@ -22,8 +24,15 @@ from .reference import (
 _BAY = "/Lift/Receiver"
 _PROXY = BLOCK + "/Proxy"
 
-
-type Edges = list[tuple[Vec3, Vec3]]
+# Displacements (Y, Z) from the seated design in home metres.
+_APPROACH = {
+    "aligned-500": (0, 0.500),
+    "aligned-400": (0, 0.400),
+    "aligned-320": (0, 0.320),
+    "offset-500": (-0.008, 0.500),
+    "offset-400": (-0.008, 0.400),
+    "offset-320": (-0.008, 0.320),
+}
 
 
 @dataclass(frozen=True)
@@ -100,15 +109,29 @@ def _check_solid(mesh: UsdGeom.Mesh, points: list[Gf.Vec3d], bounds: Bounds) -> 
             and all(Gf.Dot(normal, p - a) <= TOLERANCE for p in points),
             f"{name} facing or planarity",
         )
+        # Paired edges alone permit crossed loops in place of box walls.
+        # Each directed side must bound the entire convex face on its left.
+        _require(
+            all(
+                Gf.Dot(Gf.Cross(q - p, r - p), normal) > 0
+                for p, q in pairwise(face + face[:1])
+                for r in face
+                if r != p and r != q
+            ),
+            f"{name} expected convex face",
+        )
     return edges
 
 
-def _frames(stage: Usd.Stage) -> Gf.Matrix4d:
+def _frames(stage: Usd.Stage, *, approach: bool) -> Gf.Matrix4d:
     """Verify the shared pose and part identities. Return home to world."""
     root = stage.GetDefaultPrim()
     _require(bool(root) and str(root.GetPath()) == "/Lift", "Expected /Lift")
     pose = root.GetCustomDataByKey("pose")
-    _require(pose in ("home", "moved"), "Expected home or moved pose")
+    if approach:
+        _require(isinstance(pose, str) and pose in _APPROACH, "Expected approach pose")
+    else:
+        _require(pose in ("home", "moved"), "Expected home or moved pose")
     moved = pose == "moved"
     rotation = (
         (math.cos(math.pi / 12), 0, 0, math.sin(math.pi / 12)) if moved else IDENTITY
@@ -150,6 +173,15 @@ def read_sample(stage: Usd.Stage, *, require_fit: bool = False) -> Sample:
     Raises:
         ValueError: Invalid design or a required fit check failed.
     """
+    return _read_sample(stage, mode="fit" if require_fit else "design")
+
+
+def _read_sample(
+    stage: Usd.Stage, *, mode: Literal["design", "fit", "approach"]
+) -> Sample:
+    """Verify the saved assembly before either of the two clearance checks."""
+    approach = mode == "approach"
+    require_fit = mode == "fit"
     root = stage.GetRootLayer()
     layers, assets, unresolved = UsdUtils.ComputeAllDependencies(root.identifier)
     _require(
@@ -177,6 +209,18 @@ def read_sample(stage: Usd.Stage, *, require_fit: bool = False) -> Sample:
     block = stage.GetPrimAtPath(BLOCK)
     revision = block.GetCustomDataByKey("revision")
     body, design = block_design(revision)
+    transform = _frames(stage, approach=approach)
+    pose = stage.GetDefaultPrim().GetCustomDataByKey("pose")
+    dy, dz = (0.0, 0.0)
+    if approach:
+        _require(revision == 1, "Expected block.lug revision 1")
+        dy, dz = _APPROACH[pose]
+
+    def placed(point: Vec3) -> Vec3:
+        x, y, z = point
+        return x, y + dy, z + dz
+
+    design = {name: (placed(lo), placed(hi)) for name, (lo, hi) in design.items()}
     _body_properties(block, body)
     meshes = {
         **{f"{BLOCK}/Visual/{name}": bounds for name, bounds in design.items()},
@@ -184,7 +228,6 @@ def read_sample(stage: Usd.Stage, *, require_fit: bool = False) -> Sample:
     }
     shapes = {str(p.GetPath()) for p in prims if p.IsA(UsdGeom.Gprim)}
     _require(shapes == set(meshes) | {_PROXY}, "Unexpected or missing geometry")
-    transform = _frames(stage)
     inverse = transform.GetInverse()
     measured = {}
     vertices = {}
@@ -216,12 +259,11 @@ def read_sample(stage: Usd.Stage, *, require_fit: bool = False) -> Sample:
     _transform(
         "Block",
         UsdGeom.Xform.Get(stage, BLOCK).GetLocalTransformation(),
-        body.position_world_m,
+        placed(body.position_world_m),
         body.rotation_world_wxyz,
     )
     eye = _world(stage.GetPrimAtPath(BLOCK + "/Eye")).ExtractTranslation()
-    expected_eye: Vec3 = EYE
-    pose = stage.GetDefaultPrim().GetCustomDataByKey("pose")
+    expected_eye = placed(EYE)
     if pose == "moved":
         expected_eye = (0.30 + 0.49 * math.sqrt(3) / 2, 0.045, 1.10)
     check_values("Eye world", tuple(eye), expected_eye)
