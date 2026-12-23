@@ -6,7 +6,9 @@ on CPU with SchemaResolverPhysx stopped at the fixed Support before returning
 a model. The imported bodies, pins and limit remain unverified. No simulation,
 force, equilibrium or physical fit is claimed.
 
-To check the block on its own, see the [static receiver](#static-receiver-reference),
+[Inspect the placement bay](#inspect-the-placement-bay) to see the suspended
+block above the guides. To check the block on its own, see the
+[static receiver](#static-receiver-reference),
 [compare two casting depths](#compare-two-casting-depths),
 [draw a measured section](#draw-a-measured-section) or
 [check a casting finish](#check-a-casting-finish).
@@ -40,6 +42,63 @@ makes missing bindings a failure.
 uv pip install --python "$python" pytest==9.1.1
 BRICS_RUN_USD_TESTS=1 "$python" -m pytest -q experiments/hook_load
 ```
+
+## Inspect the placement bay
+
+Use the shell from [Build and check](#build-and-check) and choose a new directory.
+The first command writes a standalone layer and a measured front elevation.
+The second reopens the layer in a separate process.
+
+```bash
+"$python" -m experiments.hook_load.bay "$work/bay"
+"$python" -m experiments.hook_load.check_bay "$work/bay/bay.usda"
+```
+
+Open `$work/bay/bay.svg` in a browser. Expect a **vertical gap of 80.000 mm**.
+The bottom of the two bands is at world Z = 647 mm. The highest guide reaches
+567 mm. The gap compares these levels. The load projects inside the opening,
+so the gap is not the shortest distance between surfaces. Both commands
+check the saved geometry. A mismatch exits non-zero. The builder refuses
+an existing directory.
+
+The [elevation](elevation.py) projects the saved mesh faces along +Y, with +X
+right and +Z up. Read the scale on the post in 100 mm steps. The circles
+locate Mount and the two pin centres. Diagram colours separate overlapping
+parts. The drawing shows the revision, pose and first 12 digits of the layer
+SHA-256. Its SVG description includes the full digest.
+
+### Where the parts meet
+
+The [bay](bay.py) retains the [suspension](#design) and lowers the complete
+receiver by 500 mm from the [seated sample](#static-receiver-reference).
+This keeps the fixed world anchor and the 750 mm sling span unchanged.
+The seat top is now at (430, 0, 147) mm. The 740 × 504 mm opening stays
+centred below the casting. Only the hook and block have rigid bodies.
+The frame, floor, scale and receiver add no physics or collision shapes.
+
+All parts are revision 1. The original procedural assembly
+`brics.placement.bay`, instance `placement.01`, uses pose `suspended`.
+Like the suspension, it uses invented dimensions under the project's
+Apache-2.0 contribution terms. The experiment author maintains the
+[writer](bay.py) and [independent checks](check_bay.py).
+
+| Part and instance | Path | World dimensions and datum in mm |
+| --- | --- | --- |
+| floor.slab · floor.01 | `/Lift/Floor` | 1600 × 1000 × 50. Top centre (200, 0, 127) supports the post and receiver base. |
+| frame.post · frame.01 | `/Lift/Frame` | Post 160 × 200 × 1853 from its base centre (−420, 0, 127). Beam 740 × 200 × 120. Its underside meets the hook cap at Mount (0, 0, 1980). |
+
+The checker compares world vertices with independent design values,
+checks the ordered joint targets, attachments, mass properties and hidden
+boxes, and rejects overlaps with the new context using bounding boxes.
+The [coordinate budget](#design) is 5 µm, giving 10 µm for level differences.
+Only the absent parent of the fixed Support denotes world. The sling
+must still connect Hook to Block with just the upper limit enabled.
+
+**Check seating separately.** Follow [Compare two casting depths](#compare-two-casting-depths)
+for a seated r1 block and a deliberately invalid r2 fit. The front and rear
+gaps change from +4 and +9 mm to −4 and +1 mm. These are separate placements.
+Neither a clear elevation nor a seated fit establishes reach, insertion,
+motion or a successful physics import.
 
 ## Inspect the solids
 

@@ -227,18 +227,8 @@ def _joint(
     joint.CreateCollisionEnabledAttr(False)
 
 
-def build(target: Path) -> None:
-    """Write a new, self-contained layer in metres, kilograms and seconds.
-
-    Args:
-        target: New .usda path in an existing directory.
-
-    Raises:
-        ValueError: The extension is not .usda.
-        OSError: The path already exists or cannot be written.
-    """
-    if target.suffix != ".usda":
-        raise ValueError("Choose a new .usda file")
+def _suspension() -> Usd.Stage:
+    """Place the suspension once, including the world side of the fixed joint."""
     stage = Usd.Stage.CreateInMemory()
     UsdGeom.SetStageMetersPerUnit(stage, 1)
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
@@ -271,7 +261,22 @@ def build(target: Path) -> None:
         start = p + 0.080 * (q - p)
         end = p + 0.155 * (q - p)
         _shaft(stage, "/Lift/Visual/" + name, tuple(start), tuple(end), 0.019, STEEL)
+    return stage
 
+
+def build(target: Path) -> None:
+    """Write a new, self-contained layer in metres, kilograms and seconds.
+
+    Args:
+        target: New .usda path in an existing directory.
+
+    Raises:
+        ValueError: The extension is not .usda.
+        OSError: The path already exists or cannot be written.
+    """
+    if target.suffix != ".usda":
+        raise ValueError("Choose a new .usda file")
+    stage = _suspension()
     layer = stage.GetRootLayer().ExportToString()
     with target.open("x", encoding="utf-8") as stream:
         stream.write(layer)
