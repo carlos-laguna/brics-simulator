@@ -4,7 +4,7 @@ import argparse
 import hashlib
 import math
 from dataclasses import dataclass
-from itertools import product
+from itertools import pairwise, product
 from pathlib import Path
 
 from pxr import Gf, Sdf, Tf, Usd, UsdGeom
@@ -92,7 +92,7 @@ def _frames(stage: Usd.Stage) -> None:
         _transform(path, _world(node.GetPrim()), position)
 
 
-def _shaft(path: str, points: list[Gf.Vec3d]) -> None:
+def _shaft(path: str, points: list[Gf.Vec3d], faces: list[list[int]]) -> None:
     """Require matching regular end rings, including the cap at Mount."""
     end: Vec3
     if path == HOOK + "/Visual/Cap":
@@ -100,6 +100,12 @@ def _shaft(path: str, points: list[Gf.Vec3d]) -> None:
     else:
         start, end, radius = CYLINDERS[path]
     _require(len(points) == 64, path + " ring count")
+    # Check the edges that actually join the two rings. Relabelling
+    # one end in the index buffer alone can also collapse the shaft.
+    sides = {
+        (a, b) for face in faces for a, b in pairwise(face + face[:1]) if a < 32 <= b
+    }
+    _require(sides == {(i, i + 32) for i in range(32)}, path + " side edges")
     axis = (Gf.Vec3d(*end) - Gf.Vec3d(*start)).GetNormalized()
     # Phase may vary, but corresponding vertices must have the same
     # radial offset at both ends. A twisted shaft can pass both bounds.
@@ -192,15 +198,16 @@ def measure(source: Path) -> Bay:
         extent = mesh.GetExtentAttr().Get()
         computed = UsdGeom.PointBased.ComputeExtent(mesh.GetPointsAttr().Get())
         _require(extent == computed, path + " extent")
-        if path in CYLINDERS or path == HOOK + "/Visual/Cap":
-            _shaft(path, points)
-        if path in boxes:
-            _check_solid(mesh, points, boxes[path])
         indices = iter(mesh.GetFaceVertexIndicesAttr().Get())
-        faces[path] = [
-            [tuple(points[next(indices)]) for _ in range(count)]
+        polygons = [
+            [next(indices) for _ in range(count)]
             for count in mesh.GetFaceVertexCountsAttr().Get()
         ]
+        if path in CYLINDERS or path == HOOK + "/Visual/Cap":
+            _shaft(path, points, polygons)
+        if path in boxes:
+            _check_solid(mesh, points, boxes[path])
+        faces[path] = [[tuple(points[i]) for i in face] for face in polygons]
 
     measured = {path: _bounds(points) for path, points in vertices.items()}
     measured[BLOCK + "/Proxy"] = _proxy(stage, BLOCK, block["Casting"])

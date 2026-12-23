@@ -166,7 +166,7 @@ def _connections(stage: Usd.Stage) -> None:
     for joint, path, excluded in ((support, SUPPORT, False), (sling, SLING, True)):
         _require(bool(joint), path + " missing or wrong joint type")
         _require(joint.GetJointEnabledAttr().Get(), path + " disabled")
-        _require(not joint.GetCollisionEnabledAttr().Get(), path + " collision")
+        _require(joint.GetCollisionEnabledAttr().Get() is False, path + " collision")
         _require(
             joint.GetExcludeFromArticulationAttr().Get() == excluded,
             path + " exclusion",

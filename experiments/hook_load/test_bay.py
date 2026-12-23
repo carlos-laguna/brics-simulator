@@ -100,6 +100,8 @@ def test_check_measures_the_lowest_band_above_the_highest_guide(bay: Path) -> No
         ("instancer", "PointInstancer"),
         ("line", "Line end plane"),
         ("twist", "Line ring"),
+        ("indices", "Line side"),
+        ("collision", "Sling collision"),
         ("cap", "Cap ring"),
         ("blocked", "Sling body1 Eye local"),
         ("pose", "suspended pose"),
@@ -188,6 +190,14 @@ def test_bad_bay_cannot_report_clearance(bay: Path, fault: str, reason: str) -> 
             UsdGeom.PointInstancer.Define(stage, "/Lift/More")
         case "blocked":
             sling.GetAttribute("physics:localPos1").Block()
+        case "collision":
+            sling.GetAttribute("physics:collisionEnabled").Block()
+        case "indices":
+            # The same half turn can be hidden in the face connectivity.
+            attr = stage.GetPrimAtPath("/Lift/Visual/Line").GetAttribute(
+                "faceVertexIndices"
+            )
+            attr.Set([i if i < 32 else 32 + (i - 32 + 16) % 32 for i in attr.Get()])
         case "cap" | "twist":
             # The bottom cap ring still spans the original extent even
             # when the entire top ring misses Mount. A half turn of just
