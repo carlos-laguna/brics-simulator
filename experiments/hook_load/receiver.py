@@ -5,9 +5,33 @@ from pathlib import Path
 
 from pxr import Usd, UsdGeom, UsdPhysics
 
-from .build import BLOCK, R1_DEPTH_M, STEEL, _block, _box, _frame
+from .build import BLOCK, R1_DEPTH_M, STEEL, Triple, _block, _box, _frame
 
 _REVISIONS = {R1_DEPTH_M: 1, 0.496: 2}
+
+
+def _identify(prim: Usd.Prim, part: str, instance: str, revision: int = 1) -> None:
+    prim.SetCustomDataByKey("partId", part)
+    prim.SetCustomDataByKey("revision", revision)
+    prim.SetCustomDataByKey("instanceId", instance)
+
+
+def _receiver(
+    stage: Usd.Stage, position_m: Triple, *, obstructed: bool = False
+) -> None:
+    """Place the receiver by its seat top centre in the Lift frame."""
+    path = "/Lift/Receiver"
+    receiver = _frame(stage, path, position_m)
+    _identify(receiver.GetPrim(), "receiver.box", "bay.01")
+
+    # Local origin at the seat centre. Each guide stands on its top face.
+    guide = (0.60, 0.24, 0.075)
+    _box(stage, path + "/Seat", (0, 0, -0.010), (0.780, 0.544, 0.020), STEEL)
+    for name, x in (("Left", -0.380), ("Right", 0.380)):
+        _box(stage, f"{path}/{name}", (x, 0, 0.210), (0.020, 0.544, 0.420), guide)
+    front = -0.262 + (0.008 if obstructed else 0)
+    for name, y in (("Front", front), ("Rear", 0.262)):
+        _box(stage, f"{path}/{name}", (0, y, 0.210), (0.740, 0.020, 0.420), guide)
 
 
 def build(
@@ -48,24 +72,8 @@ def build(
         root.AddRotateZOp().Set(30)  # USD rotation ops use degrees.
 
     _block(stage, depth_m)
-    path = "/Lift/Receiver"
-    receiver = _frame(stage, path, (0.43, 0, 0.647))
-    for prim, part, instance, version in (
-        (stage.GetPrimAtPath(BLOCK), "block.lug", "block.01", revision),
-        (receiver.GetPrim(), "receiver.box", "bay.01", 1),
-    ):
-        prim.SetCustomDataByKey("partId", part)
-        prim.SetCustomDataByKey("revision", version)
-        prim.SetCustomDataByKey("instanceId", instance)
-
-    # Local origin at the seat centre. Each guide stands on its top face.
-    guide = (0.60, 0.24, 0.075)
-    _box(stage, path + "/Seat", (0, 0, -0.010), (0.780, 0.544, 0.020), STEEL)
-    for name, x in (("Left", -0.380), ("Right", 0.380)):
-        _box(stage, f"{path}/{name}", (x, 0, 0.210), (0.020, 0.544, 0.420), guide)
-    front = -0.262 + (0.008 if obstructed else 0)
-    for name, y in (("Front", front), ("Rear", 0.262)):
-        _box(stage, f"{path}/{name}", (0, y, 0.210), (0.740, 0.020, 0.420), guide)
+    _identify(stage.GetPrimAtPath(BLOCK), "block.lug", "block.01", revision)
+    _receiver(stage, (0.43, 0, 0.647), obstructed=obstructed)
 
     with target.open("x", encoding="utf-8") as stream:
         stream.write(stage.GetRootLayer().ExportToString())
