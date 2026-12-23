@@ -34,6 +34,28 @@ def _receiver(
         _box(stage, f"{path}/{name}", (0, y, 0.210), (0.740, 0.020, 0.420), guide)
 
 
+def _sample(
+    depth_m: float = R1_DEPTH_M, *, moved: bool = False, obstructed: bool = False
+) -> Usd.Stage:
+    """Assemble the receiver and block at the seated reference pose."""
+    stage = Usd.Stage.CreateInMemory()
+    UsdGeom.SetStageMetersPerUnit(stage, 1)
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    UsdPhysics.SetStageKilogramsPerUnit(stage, 1)
+    root = UsdGeom.Xform.Define(stage, "/Lift")
+    stage.SetDefaultPrim(root.GetPrim())
+    root.GetPrim().SetCustomDataByKey("pose", "moved" if moved else "home")
+    if moved:
+        root.AddTranslateOp().Set((0.30, -0.20, 0.10))
+        root.AddRotateZOp().Set(30)  # USD rotation ops use degrees.
+
+    _block(stage, depth_m)
+    _identify(stage.GetPrimAtPath(BLOCK), "block.lug", "block.01", _REVISIONS[depth_m])
+    _receiver(stage, (0.43, 0, 0.647), obstructed=obstructed)
+
+    return stage
+
+
 def build(
     target: Path,
     *,
@@ -60,21 +82,7 @@ def build(
     revision = _REVISIONS[depth_m]
     if obstructed and revision != 1:
         raise ValueError("--obstructed requires the 0.480 m block")
-    stage = Usd.Stage.CreateInMemory()
-    UsdGeom.SetStageMetersPerUnit(stage, 1)
-    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
-    UsdPhysics.SetStageKilogramsPerUnit(stage, 1)
-    root = UsdGeom.Xform.Define(stage, "/Lift")
-    stage.SetDefaultPrim(root.GetPrim())
-    root.GetPrim().SetCustomDataByKey("pose", "moved" if moved else "home")
-    if moved:
-        root.AddTranslateOp().Set((0.30, -0.20, 0.10))
-        root.AddRotateZOp().Set(30)  # USD rotation ops use degrees.
-
-    _block(stage, depth_m)
-    _identify(stage.GetPrimAtPath(BLOCK), "block.lug", "block.01", revision)
-    _receiver(stage, (0.43, 0, 0.647), obstructed=obstructed)
-
+    stage = _sample(depth_m, moved=moved, obstructed=obstructed)
     with target.open("x", encoding="utf-8") as stream:
         stream.write(stage.GetRootLayer().ExportToString())
 
