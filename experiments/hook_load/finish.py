@@ -59,7 +59,57 @@ def _paint(source: Path, roughness: float) -> str:
     material.CreateSurfaceOutput().ConnectToSource(output)
     api = UsdShade.MaterialBindingAPI.Apply(stage.GetPrimAtPath(_CASTING))
     api.Bind(material, materialPurpose=UsdShade.Tokens.preview)
+    _verify_surface(stage, roughness)
     return str(stage.GetRootLayer().ExportToString())
+
+
+def _verify_surface(stage: Usd.Stage, roughness: float) -> None:
+    """Resolve the binding and its shader on the composed sample."""
+    from pxr import Gf, Sdf, UsdShade
+
+    casting = stage.GetPrimAtPath(_CASTING)
+    if not casting or not casting.HasAPI(UsdShade.MaterialBindingAPI):
+        raise ValueError("Missing casting preview binding")
+    api = UsdShade.MaterialBindingAPI(casting)
+    material, binding = api.ComputeBoundMaterial(UsdShade.Tokens.preview)
+    if (
+        not material
+        or material.GetPath() != _PAINT
+        or binding.GetPath() != _CASTING + ".material:binding:preview"
+    ):
+        raise ValueError("Unexpected casting preview binding")
+
+    shader, name, kind = material.ComputeSurfaceSource()
+    if (
+        not shader
+        or shader.GetPath() != _SURFACE
+        or shader.GetIdAttr().Get() != "UsdPreviewSurface"
+        or name != "surface"
+        or kind != UsdShade.AttributeType.Output
+    ):
+        raise ValueError("Expected the UsdPreviewSurface surface output")
+    for key, data_type, value in (
+        ("diffuseColor", Sdf.ValueTypeNames.Color3f, Gf.Vec3f(*_TEAL)),
+        ("metallic", Sdf.ValueTypeNames.Float, 0),
+        ("roughness", Sdf.ValueTypeNames.Float, roughness),
+    ):
+        port = shader.GetInput(key)
+        if (
+            not port
+            or port.GetTypeName() != data_type
+            or port.GetAttr().GetConnections()
+            or port.Get() != value
+        ):
+            raise ValueError(f"Expected literal {key} = {value}")
+
+    # A second mesh can inherit the binding even without a local edit.
+    for prim in stage.Traverse():
+        if prim == casting:
+            continue
+        other = UsdShade.MaterialBindingAPI(prim)
+        bound, _ = other.ComputeBoundMaterial(UsdShade.Tokens.preview)
+        if bound:
+            raise ValueError(f"Binding outside the finish on {prim.GetPath()}")
 
 
 def write(source: Path, target: Path, *, roughness: float) -> None:
@@ -80,3 +130,24 @@ def write(source: Path, target: Path, *, roughness: float) -> None:
     data = _paint(source, roughness)
     with target.open("x", encoding="utf-8") as stream:
         stream.write(data)
+
+
+def check(source: Path, target: Path, *, roughness: float) -> None:
+    """Check the saved preview finish and compare the entire authored layer.
+
+    Args:
+        source: Original unpainted receiver USDA.
+        target: Saved copy to check without writing either file.
+        roughness: Expected dimensionless roughness, 0.25 or 0.75.
+
+    Raises:
+        ValueError: Invalid receiver, missing finish or unexpected edits.
+        Tf.ErrorException: OpenUSD could not read or compose a layer.
+    """
+    stage = _saved(target)
+    _verify_surface(stage, roughness)
+
+    # Reapply only the allowed edits to a fresh copy of the original. This
+    # retains even metadata and small geometry changes below the fit budget.
+    if stage.GetRootLayer().ExportToString() != _paint(source, roughness):
+        raise ValueError("Unexpected changes outside the finish")
