@@ -50,10 +50,15 @@ A possible zone crossing can remain unresolved between samples.
 
 ## Experiments and plans
 
-The checkout includes an experimental
+From a checkout, try the [block suspension](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md)
+on CPU. Release the box sideways and measure its pitch, then give it an
+upward velocity and check when the line takes the load again.
+
+The checkout also includes a
 [solver comparison](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/suspension_solver/PROTOCOL.md)
 and [hook, sling and block](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/hook_load/README.md).
-Neither ships in the package. The hook example checks static geometry only.
+All three experiments stay outside the package. The hook example checks
+static geometry only.
 The articulation list omitted the hook and CPU import stopped at the fixed
 support before simulation.
 
