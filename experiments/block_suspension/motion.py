@@ -57,7 +57,7 @@ def _tension(data: Any, start: Sample, limit: int, line: int) -> float:
     return force
 
 
-def _check_model(model: Any, initial: Sample, case: str) -> None:
+def _check_model(model: Any, initial: Sample, case: str, limit: int, line: int) -> None:
     """Verify the translated MuJoCo model and FK on separate, disposable data."""
     import mujoco
     import numpy as np
@@ -66,15 +66,19 @@ def _check_model(model: Any, initial: Sample, case: str) -> None:
         if not np.allclose(actual, expected, rtol=0, atol=5e-6):
             raise ValueError(f"Unexpected {label}: {actual}")
 
-    if (model.nbody, model.njnt, model.nq, model.nv, model.nu, model.neq) != (
-        2,
-        1,
-        7,
-        6,
-        0,
-        0,
-    ) or (model.jnt_type[0] != mujoco.mjtJoint.mjJNT_FREE or model.jnt_bodyid[0] != 1):
+    counts = model.nbody, model.njnt, model.nq, model.nv, model.nu, model.neq
+    if (
+        counts != (2, 1, 7, 6, 0, 0)
+        or model.jnt_type[0] != mujoco.mjtJoint.mjJNT_FREE
+        or model.jnt_bodyid[0] != 1
+    ):
         raise ValueError("Expected one free joint and no other drives or joints")
+    if (
+        np.any(model.dof_damping)
+        or np.any(model.dof_frictionloss)
+        or np.any(model.dof_armature)
+    ):
+        raise ValueError("Unexpected passive joint terms")
     check("gravity", model.opt.gravity, (0, 0, -9.81))
     check("mass", model.body_mass[1], 12)
     check("local centre", model.body_ipos[1], 0)
@@ -91,17 +95,17 @@ def _check_model(model: Any, initial: Sample, case: str) -> None:
         and np.all(model.wrap_type == mujoco.mjtWrap.mjWRAP_SITE)
     ):
         raise ValueError("Expected a two-site line with an upper limit")
-    check("range", model.tendon_range[0], (0, 0.75))
-    check(
-        "passive line terms",
-        [
+    if tuple(model.tendon_range[0]) != (0, 0.75):
+        raise ValueError("Expected line range [0, 0.75] m")
+    if any(
+        (
             model.tendon_stiffness[0],
             model.tendon_damping[0],
             model.tendon_frictionloss[0],
             model.tendon_margin[0],
-        ],
-        0,
-    )
+        )
+    ):
+        raise ValueError("Unexpected passive line terms or margin")
     check("limit gains", model.tendon_solref_lim[0], (0.02, 1))
     check("limit impedance", model.tendon_solimp_lim[0], (0.9, 0.95, 0.001, 0.5, 2))
     pins = model.wrap_objid
@@ -116,9 +120,13 @@ def _check_model(model: Any, initial: Sample, case: str) -> None:
         "initial velocity", data.qvel, (0, 0, 0.08 if case == "unload" else 0, 0, 0, 0)
     )
     check("initial yaw", data.qpos[3:], (sqrt(0.5), 0, 0, sqrt(0.5)))
-    x, y, z = initial.position_m
+    # Precomputed from a 0.7504 m span at +0.03 rad or straight down.
+    x, y, z = (0.452508623, 0, 0.799937655) if case == "swing" else (0.43, 0, 0.7996)
+    check("release position", initial.position_m, (x, y, z))
     check("world pins", data.site_xpos[pins], ((0.43, 0, 1.75), (x, y, z + 0.20)))
     check("initial span", data.ten_length, 0.7504)
+    if _tension(data, initial, limit, line) <= 0:
+        raise ValueError("Expected a loaded line at release")
 
 
 def run(case: str, *, refined: bool = False) -> list[Sample]:
@@ -200,7 +208,7 @@ def run(case: str, *, refined: bool = False) -> list[Sample]:
     line = solver.mj_model.tendon("line").id
     limit = int(mujoco.mjtConstraint.mjCNSTR_LIMIT_TENDON)
     samples = [_sample(current, body, 0.0, None)]
-    _check_model(solver.mj_model, samples[0], case)
+    _check_model(solver.mj_model, samples[0], case, limit, line)
     for step in range(1, round(duration / dt) + 1):
         current.clear_forces()
         solver.step(current, following, control, None, dt)
@@ -209,5 +217,7 @@ def run(case: str, *, refined: bool = False) -> list[Sample]:
         if not isfinite(data.time) or abs(data.time - step * dt) > 1e-6:
             raise ValueError(f"Invalid native clock at step {step}")
         force = _tension(data, samples[-1], limit, line)
+        if force == 0 and (step == 1 or case != "unload"):
+            raise ValueError(f"Invalid tension for {case} at step {step}")
         samples.append(_sample(current, body, step * dt, force))
     return samples

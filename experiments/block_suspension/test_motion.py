@@ -1,7 +1,7 @@
 """Independent measurements of the rotating block on the locked CPU stack."""
 
 import os
-from math import sqrt
+from math import asin, dist, hypot, sqrt
 from typing import Any
 
 import pytest
@@ -36,7 +36,8 @@ def test_hang_settles_at_weight_with_numerical_extension(refined: bool) -> None:
         if sample.time_s >= 0.75:
             assert sample.tension_n == pytest.approx(117.72, rel=0.001)
             assert sample.span_m == pytest.approx(0.750367182, abs=2e-6)
-            assert abs(sample.velocity_m_s[2]) < 1e-4
+            assert hypot(*sample.velocity_m_s) < 1e-4
+            assert hypot(*sample.omega_rad_s) < 1e-4
             assert abs(sample.position_m[2] - samples[-1].position_m[2]) < 2e-6
 
 
@@ -45,6 +46,8 @@ def test_hang_settles_at_weight_with_numerical_extension(refined: bool) -> None:
     [
         ("slip", "local pins"),
         ("disabled", "upper limit"),
+        ("inactive", "line limit"),
+        ("margin", "passive line"),
         ("lower", "range"),
         ("locked", "free joint"),
         ("inertia", "inertia"),
@@ -65,6 +68,10 @@ def test_faulty_compilation_stops_before_motion(
             model.site_pos[model.wrap_objid[1], 0] += 0.001
         elif fault == "disabled":
             model.tendon_limited[0] = False
+        elif fault == "inactive":
+            model.opt.disableflags |= int(mujoco.mjtDisableBit.mjDSBL_LIMIT)
+        elif fault == "margin":
+            model.tendon_margin[0] = 4e-6
         elif fault == "lower":
             model.tendon_range[0, 0] = 0.1
         elif fault == "locked":
@@ -204,11 +211,12 @@ def test_line_impulses_and_refinement(case: str) -> None:
         )
         if case == "unload":
             assert a.velocity_m_s == pytest.approx(b.velocity_m_s, abs=0.01)
-        # Quaternion chord is at most half the angular separation.
-        assert np.linalg.norm(np.subtract(a.rotation_wxyz, b.rotation_wxyz)) < 0.0005
+        q, r = (np.array(s.rotation_wxyz) for s in (a, b))
+        chord = dist(q / np.linalg.norm(q), r / np.linalg.norm(r))
+        assert 4 * asin(chord / 2) < 0.001
 
 
-@pytest.mark.parametrize("fault", ["missing", "nan", "negative", "wrong row"])
+@pytest.mark.parametrize("fault", ["missing", "nan", "negative", "wrong row", "zero"])
 def test_bad_native_evidence_aborts(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
@@ -221,6 +229,8 @@ def test_bad_native_evidence_aborts(
         data = solver.mj_data
         if fault == "missing":
             data.nefc = 0
+        elif fault == "zero":
+            data.efc_force[0] = 0.0
         elif fault == "wrong row":
             data.efc_id[0] += 1
         else:
@@ -229,3 +239,49 @@ def test_bad_native_evidence_aborts(
     monkeypatch.setattr(newton.solvers.SolverMuJoCo, "step", corrupt)
     with pytest.raises(ValueError, match="line limit|Invalid tension"):
         run("hang")
+
+
+def test_reset_rebuilds_identical_episodes_in_any_order() -> None:
+    for refined in (False, True):
+        first = {}
+        for case in ("hang", "swing", "unload"):
+            first[case] = run(case, refined=refined)
+            assert run(case, refined=refined) == first[case]
+        for case, trace in first.items():
+            assert run(case, refined=refined) == trace
+
+
+def test_command_reports_measured_cases_and_replay() -> None:
+    import subprocess
+    import sys
+
+    result = subprocess.run(
+        [sys.executable, "-m", "experiments.block_suspension"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    for label in ("117.720 N", "pitch", "unloaded", "reloaded", "replay"):
+        assert result.stdout.count(label) == 2
+
+
+def test_wrong_release_direction_at_same_span_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import newton
+
+    load = newton.ModelBuilder.add_mjcf
+
+    def mirror(builder: Any, xml: str) -> None:
+        import xml.etree.ElementTree as ET
+
+        root = ET.fromstring(xml)
+        block = root.find("worldbody/body")
+        assert block is not None
+        x, y, z = block.attrib["pos"].split()
+        block.set("pos", f"{0.86 - float(x)} {y} {z}")
+        load(builder, ET.tostring(root, encoding="unicode"))
+
+    monkeypatch.setattr(newton.ModelBuilder, "add_mjcf", mirror)
+    with pytest.raises(ValueError, match="release position"):
+        run("swing")
