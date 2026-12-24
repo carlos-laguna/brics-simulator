@@ -5,6 +5,8 @@ block to one side and it pitches as it swings. In a separate run, give it
 an upward velocity and watch the line unload, go slack and take the weight
 again.
 
+To move the upper pin instead, [drive the support](#move-the-support).
+
 From the checkout root on Linux x86-64 with uv and Python 3.12, run
 
 ```bash
@@ -63,6 +65,72 @@ predicts 0.367182 mm of settled extension. This is a numerical model.
 There is no contact, hoist, asset import or calibration to equipment.
 The [inclined static design](../hook_load/README.md#design) is separate.
 This experiment runs only from source.
+
+## Move the support
+
+How far does the block move when the support descends by half a metre?
+From the same checkout, run this separate CPU case.
+
+```bash
+uv run --locked --python 3.12 --extra newton -m experiments.block_suspension.travel
+```
+
+Read the **Hold** line first. The vertical drive carries 235.44 N, twice
+the tension, because the support itself weighs as much as the block. On
+both grids the support peaks at +30.15 mm in X. The block swings as far as
+17.82 mm relative to it and pitches to −23.36 mrad. Each summary ends
+with **Exact replay from reset with recorded inputs**.
+
+| Measured during the approach | 2 ms step | 1 ms step |
+| --- | ---: | ---: |
+| Peak vertical tracking error at command boundaries | 1.46 mm | 1.77 mm |
+| Peak upward effort | 243.14 N | 243.77 N |
+| First bracket around centre Z = 300 mm | 7.354–7.356 s | 7.356–7.357 s |
+| Support descent from the loaded hold | 500.00 mm | 500.00 mm |
+| Final centre Z | 299.436 mm | 299.436 mm |
+
+The [static bay](../hook_load/README.md#where-the-parts-meet) gives a
+reference height of 147 mm plus 153 mm from the band underside to the centre.
+**There is no receiver, band or contact here.** The block passes that height.
+It starts 0.4 mm low and settles 0.564 mm low before travel. With both masses
+free along Z the [compliance calculation](../../docs/examples/suspension-actuation.md#independent-physical-references)
+uses twice the fixed support's relative acceleration. At any endpoint subtract
+the vertical projections of the pin-to-pin vector and the rotated eye offset
+from the upper pin height. The solver reports span at the input to each
+step. The endpoint span comes from the two poses. Over the final 0.5 s
+the centre stays within 0.50 mm of X = 430 mm. Some swing remains.
+
+### Drive and checks
+
+The synthetic support in [travel.py](travel.py) models a uniform 12 kg,
+200 mm cube. Its centre starts at the fixed site shown above. Slides allow
+±60 mm in X and −550 to +50 mm in Z. The free box, eye and 750 mm upper
+limit are unchanged. Only the support is driven. These are numerical
+choices without equipment calibration or line payout.
+
+- Compare 8.5 s at zero command with the same duration in motion. After
+  0.5 s, add two smooth 15 mm strokes 434 ms apart. Reverse each 2.022 s
+  after it begins. The delays approximate half the fast period and one slow
+  period of the coupled motion to limit residual swing.
+  From 4.5 to 7.5 s request −500 mm in Z, then hold.
+- Each lateral stroke lasts 1 s. Each stroke and the descent use the
+  fraction `10u³ − 15u⁴ + 6u⁵` at elapsed fraction u. Apply mean velocity
+  for the next 2 ms on both grids. The native drives add 3,600 N per m/s
+  of velocity error to biases of 0 and 235.44 N. Speed inputs are bounded
+  at ±0.08 and ±0.35 m/s, forces at ±40 and ±300 N in X and Z respectively.
+  Peak descent speed is 0.3125 m/s by design. Braking at 0.321 m/s² would
+  require about 243 N for both masses moving together. Neither drive clips.
+- [Tests](test_travel.py) check Euler steps against the previous input
+  forces, including the opposite pull on the support. The combined mass
+  divided by the gain gives a lag estimate of 6.7 ms, about 2.1 mm at
+  peak descent speed. Allow 4 mm vertically and 1 mm laterally, then
+  require 500 mm descent within 0.1 mm. Compare positions at common
+  times within 0.75 mm, just over one maximum coarse increment.
+  The smaller step need not reduce the tracking error.
+- For a failing control, change `range="-0.55 0.05"` to `range="-0.1 0.05"`
+  in a disposable copy of `travel.py`. Rerun the command and expect
+  `Unexpected travel` before motion. The test command below covers both
+  the moving support and the original releases.
 
 ## Check the measurements
 
