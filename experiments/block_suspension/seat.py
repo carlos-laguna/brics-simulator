@@ -1,6 +1,7 @@
 """Measure how much of the driven block's weight reaches the fixed seat."""
 
 from dataclasses import dataclass
+from itertools import pairwise
 from math import dist
 from typing import Any
 
@@ -39,6 +40,53 @@ class Trial:
     gap_m: tuple[float, ...]
     contacts: tuple[tuple[Contact, ...], ...]
     line_z_n: tuple[float, ...]
+
+    @property
+    def seat_z_n(self) -> tuple[float, ...]:
+        """Return upward seat force on the block for each input interval."""
+        return tuple(
+            sum(c.normal_n * c.normal[2] for c in rows) for rows in self.contacts
+        )
+
+    @property
+    def outcome(self) -> str:
+        """Classify the measured final half-second without consulting the commands."""
+        from math import hypot
+
+        seat = self.seat_z_n
+        count = round(0.5 / self.frames[1].block.time_s)
+        partial = True
+        unloaded = True
+        for i in range(len(seat) - count, len(seat)):
+            line = self.line_z_n[i]
+            end = self.frames[i + 1]
+            effort = end.effort_n
+            if (
+                effort is None
+                or abs(line + seat[i] - 117.72) > 0.5
+                or abs(effort[1] - line - 117.72) > 0.5
+                or abs(end.velocity_m_s[2]) >= 0.00025
+                or hypot(*end.velocity_m_s) >= 0.005
+                or hypot(*end.block.velocity_m_s) >= 0.005
+                or hypot(*end.block.omega_rad_s) >= 0.01
+            ):
+                return "unsettled"
+            loaded = {c.band for c in self.contacts[i] if c.normal_n > 0}
+            partial &= (
+                loaded == {"Band0", "Band1"}
+                and abs(seat[i] - 36) < 1
+                and abs(line - 81.72) < 1
+                and abs(effort[1] - 199.44) < 1
+            )
+            unloaded &= seat[i] < 1 and abs(line - 117.72) < 1
+        if partial:
+            return "partial"
+        if unloaded:
+            if not any(self.contacts) and min(self.gap_m) > 0.01:
+                return "clear"
+            if max(seat) > 1:
+                return "touch"
+        return "unresolved"
 
 
 def _reactions(
@@ -249,20 +297,98 @@ def _simulate(commands: list[Pair], refined: bool, tau_s: float) -> Trial:
     )
 
 
-def run(case: str, *, refined: bool = False) -> Trial:
+def run(case: str, *, refined: bool = False, time_constant_s: float = 0.020) -> Trial:
     """Lower the free block into the receiver from reset on CPU.
 
     Args:
-        case: "stop" for the original approach and zero request.
+        case: "stop" for the zero request, "short" for a 480 mm descent
+            or "seat" for a downward request during the final second.
+        time_constant_s: Contact regularisation, 0.016, 0.020 or 0.024 s.
         refined: Halve the 2 ms solver step at fixed command timing.
 
     Raises:
-        ValueError: Unknown case or invalid evidence.
+        ValueError: Unknown case, unsupported time constant or invalid evidence.
         TypeError: Non-boolean grid flag.
         RuntimeError: Missing optional engine.
     """
-    if not isinstance(case, str) or case != "stop":
-        raise ValueError("Expected stop")
+    if not isinstance(case, str) or case not in ("seat", "stop", "short"):
+        raise ValueError("Expected seat, stop or short")
     if not isinstance(refined, bool):
         raise TypeError("Expected a boolean refined flag")
-    return _simulate(_commands("travel"), refined, 0.020)
+    if not isinstance(time_constant_s, float) or time_constant_s not in (
+        0.016,
+        0.020,
+        0.024,
+    ):
+        raise ValueError("Expected contact time constant 0.016, 0.020 or 0.024 s")
+    commands = _commands("travel")
+    if case == "short":
+        commands = [(x, z * 0.96) for x, z in commands]
+    if case == "seat":
+        commands[3750:] = [(0.0, -0.010)] * 500
+    return _simulate(commands, refined, time_constant_s)
+
+
+def _report(case: str, trial: Trial) -> None:
+    from statistics import fmean
+
+    frames = trial.frames
+    dt = frames[1].block.time_s
+    tail = round(0.5 / dt)
+    seat = trial.seat_z_n
+    print(f"{case}: {trial.outcome} | minimum gap {min(trial.gap_m) * 1000:+.3f} mm")
+    if any(seat):
+        closure = next(i for i, g in enumerate(trial.gap_m) if g <= 0)
+        candidate = next(i for i, rows in enumerate(trial.contacts) if rows)
+        loaded = next(i for i, f in enumerate(seat) if f > 0)
+        point = min(
+            (c for c in trial.contacts[loaded] if c.normal_n > 0),
+            key=lambda c: c.speed_m_s,
+        )
+        breaks = sum(a > 0 and b == 0 for a, b in pairwise(seat))
+        print(
+            f"  closure [{(closure - 1) * dt:.3f}, {closure * dt:.3f}] s, "
+            f"candidate {candidate * dt:.3f} s, first load {loaded * dt:.3f} s "
+            f"on {point.band} at {1000 * point.speed_m_s:+.2f} mm/s"
+        )
+        print(
+            f"  Peak seat {max(seat):.2f} N, impulse {sum(seat) * dt:.3f} N s, "
+            f"{breaks} breaks in positive load"
+        )
+    bands = [
+        fmean(
+            sum(c.normal_n * c.normal[2] for c in rows if c.band == band)
+            for rows in trial.contacts[-tail:]
+        )
+        for band in ("Band0", "Band1")
+    ]
+    drive = fmean(f.effort_n[1] for f in frames[-tail:] if f.effort_n is not None)
+    print(
+        f"  Last 0.5 s means in N: seat {fmean(seat[-tail:]):.2f} "
+        f"(Band0 {bands[0]:.2f}, Band1 {bands[1]:.2f}), "
+        f"line {fmean(trial.line_z_n[-tail:]):.2f}, drive {drive:.2f}"
+    )
+
+
+def _compare(refined: bool) -> None:
+    print(f"Seat transfer at {1 if refined else 2} ms over 8.5 s")
+    for case, expected in (("stop", "touch"), ("seat", "partial"), ("short", "clear")):
+        trial = run(case, refined=refined)
+        _report(case, trial)
+        if trial.outcome != expected:
+            raise ValueError(f"Unexpected {case} result")
+        stride = 2 if refined else 1
+        commands = [
+            f.input_m_s for f in trial.frames[1::stride] if f.input_m_s is not None
+        ]
+        if _simulate(commands, refined, 0.020) != trial:
+            raise ValueError(f"Reset mismatch for {case}")
+    print("Exact replay from reset with recorded inputs")
+
+
+if __name__ == "__main__":
+    import argparse
+
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    for refined in (False, True):
+        _compare(refined)

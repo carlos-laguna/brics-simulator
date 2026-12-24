@@ -166,7 +166,7 @@ def run(case: str, *, refined: bool = False) -> list[Frame]:
     return _simulate(_commands(case), refined)
 
 
-def _build(xml: str, **options: Any) -> tuple[Any, Any]:
+def _build(xml: str, *, tolerance: float = 1e-8, **options: Any) -> tuple[Any, Any]:
     """Compile the driven support in a single Newton CPU solver."""
     try:
         import mujoco  # noqa: F401
@@ -187,7 +187,7 @@ def _build(xml: str, **options: Any) -> tuple[Any, Any]:
         integrator="euler",
         solver="newton",
         iterations=100,
-        tolerance=1e-8,
+        tolerance=tolerance,
         **options,
         update_data_interval=1,
     )

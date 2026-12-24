@@ -80,6 +80,8 @@ def _receiver(time_constant_s: float) -> tuple[Any, Any]:
     return _build(
         xml,
         disable_contacts=False,
+        # Resolve small forces at the zero stop to the tray reference tolerance.
+        tolerance=1e-12,
         use_mujoco_contacts=True,
         enable_multiccd=True,
         enable_sleeping=False,
