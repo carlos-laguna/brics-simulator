@@ -2,7 +2,7 @@
 
 import argparse
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import pairwise, product
 from pathlib import Path
 from typing import Literal
@@ -24,14 +24,16 @@ from .reference import (
 _BAY = "/Lift/Receiver"
 _PROXY = BLOCK + "/Proxy"
 
-# Displacements (Y, Z) from the seated design in home metres.
+# Home Y and Z displacements (m) and extra block yaw about +Z (rad).
 _APPROACH = {
-    "aligned-500": (0, 0.500),
-    "aligned-400": (0, 0.400),
-    "aligned-320": (0, 0.320),
-    "offset-500": (-0.008, 0.500),
-    "offset-400": (-0.008, 0.400),
-    "offset-320": (-0.008, 0.320),
+    "aligned-500": (0, 0.500, 0),
+    "aligned-400": (0, 0.400, 0),
+    "aligned-320": (0, 0.320, 0),
+    "offset-500": (-0.008, 0.500, 0),
+    "offset-400": (-0.008, 0.400, 0),
+    "offset-320": (-0.008, 0.320, 0),
+    "yaw-positive-320": (0, 0.320, 0.020),
+    "yaw-negative-320": (0, 0.320, -0.020),
 }
 
 
@@ -83,8 +85,22 @@ def _reference_points(name: str, bounds: Bounds) -> list[Vec3]:
     ]
 
 
-def _check_vertices(name: str, points: list[Gf.Vec3d], bounds: Bounds) -> None:
+def _turn(point: Vec3, yaw_rad: float) -> Vec3:
+    """Rotate a home point about the vertical through the casting centre."""
+    x, y, z = point
+    c, s = math.cos(yaw_rad), math.sin(yaw_rad)
+    u = x - 0.430
+    return 0.430 + u * c - y * s, u * s + y * c, z
+
+
+def _check_vertices(
+    name: str, points: list[Gf.Vec3d], bounds: Bounds, yaw_rad: float = 0
+) -> None:
     expected = _reference_points(name, bounds)
+    if yaw_rad:
+        # Rotate the design vertices, including bevels and cap polygons.
+        # The component tolerance applies in home axes after the turn.
+        expected = [_turn(p, yaw_rad) for p in expected]
     _require(len(points) == len(expected), f"{name} vertex count")
     for point in points:
         match = min(expected, key=lambda p: math.dist(point, p))
@@ -92,11 +108,10 @@ def _check_vertices(name: str, points: list[Gf.Vec3d], bounds: Bounds) -> None:
         expected.remove(match)
 
 
-def _check_solid(mesh: UsdGeom.Mesh, points: list[Gf.Vec3d], bounds: Bounds) -> Edges:
+def _check_solid(mesh: UsdGeom.Mesh, points: list[Gf.Vec3d]) -> Edges:
     """Check each convex solid and retain its measured polygon edges."""
     edges: Edges = []
     name = mesh.GetPrim().GetName()
-    _check_vertices(name, points, bounds)
     indices = iter(mesh.GetFaceVertexIndicesAttr().Get())
     for count in mesh.GetFaceVertexCountsAttr().Get():
         face = [points[next(indices)] for _ in range(count)]
@@ -211,10 +226,13 @@ def _read_sample(
     body, design = block_design(revision)
     transform = _frames(stage, approach=approach)
     pose = stage.GetDefaultPrim().GetCustomDataByKey("pose")
-    dy, dz = (0.0, 0.0)
+    dy, dz, yaw_rad = 0.0, 0.0, 0.0
     if approach:
         _require(revision == 1, "Expected block.lug revision 1")
-        dy, dz = _APPROACH[pose]
+        dy, dz, yaw_rad = _APPROACH[pose]
+    if yaw_rad:
+        half = math.pi / 4 + yaw_rad / 2
+        body = replace(body, rotation_world_wxyz=(math.cos(half), 0, 0, math.sin(half)))
 
     def placed(point: Vec3) -> Vec3:
         x, y, z = point
@@ -240,9 +258,12 @@ def _read_sample(
         points = [inverse.Transform(p) for p in _mesh_vertices(mesh.GetPrim())]
         vertices[path] = points
         measured[path] = _bounds(points)
-        # A skewed guide can project a corner onto a rivet it never touches.
-        # Require a flat box before using its measured inner face for clearance.
-        edges[mesh.GetPrim().GetName()] = _check_solid(mesh, points, measured[path])
+        # Only aligned shapes can be reconstructed from measured bounds.
+        # Every mesh is also checked against its placed design below.
+        name = mesh.GetPrim().GetName()
+        if not yaw_rad or name in RECEIVER:
+            _check_vertices(name, points, measured[path])
+        edges[name] = _check_solid(mesh, points)
     cube = UsdGeom.Cube.Get(stage, _PROXY)
     matrix = _world(cube.GetPrim()) * inverse
     half = cube.GetSizeAttr().Get() / 2
@@ -264,13 +285,18 @@ def _read_sample(
     )
     eye = _world(stage.GetPrimAtPath(BLOCK + "/Eye")).ExtractTranslation()
     expected_eye = placed(EYE)
+    if yaw_rad:
+        expected_eye = _turn(expected_eye, yaw_rad)
     if pose == "moved":
         expected_eye = (0.30 + 0.49 * math.sqrt(3) / 2, 0.045, 1.10)
     check_values("Eye world", tuple(eye), expected_eye)
-    _check_vertices("Proxy", corners, design["Casting"])
+    _check_vertices("Proxy", corners, design["Casting"], yaw_rad)
     for path, bounds in meshes.items():
         # Measured extrema alone can hide a bevel error plus a mesh offset.
-        _check_vertices(path.split("/")[-1], vertices[path], bounds)
+        name = path.split("/")[-1]
+        _check_vertices(
+            name, vertices[path], bounds, 0 if name in RECEIVER else yaw_rad
+        )
     if require_fit and revision == 2:
         report = check_fit(receiver, solids, proxy, report_all=True)
 

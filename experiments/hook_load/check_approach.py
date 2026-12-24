@@ -91,6 +91,15 @@ def _report(sample: Sample) -> str:
             f"{face}: {', '.join(limiting)} {minimum * 1000:+.3f} mm"
             f" (proxy {proxy * 1000:+.3f} mm) {state}"
         )
+        if face == "Front" and sample.pose.startswith("yaw-"):
+            # Naming the minimum alone cannot show that the other cap clears.
+            for name in ("Rivet0_0", "Rivet1_0"):
+                if name not in limiting:
+                    gap = gaps[name]
+                    rows.append(
+                        f"Other lower rivet at Front: {name} {gap * 1000:+.3f} mm "
+                        f"{gap_state(gap)}"
+                    )
         if state != "clear":
             failed = True
     report = "\n".join(rows)

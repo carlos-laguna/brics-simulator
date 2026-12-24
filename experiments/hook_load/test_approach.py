@@ -252,3 +252,150 @@ def test_yaw_turns_only_the_block_about_its_centre(tmp_path: Path) -> None:
     with pytest.raises(FileExistsError):
         build(folder, yaw=True)
     assert sentinel.read_text() == "keep"
+
+
+@pytest.fixture
+def turns(tmp_path: Path) -> Path:
+    """Write the two relative yaw samples for independent edits."""
+    from .approach import build
+
+    folder = tmp_path / "turns"
+    build(folder, yaw=True)
+    return folder
+
+
+@pytest.mark.parametrize("label, cap, band", [("positive", 1, 0), ("negative", 0, 1)])
+def test_yaw_selects_one_lower_rivet_and_the_opposite_rear_band(
+    turns: Path, label: str, cap: int, band: int
+) -> None:
+    from .check_approach import check
+    from .check_receiver import check as seated
+
+    pose = f"yaw-{label}-320"
+    layer = turns / f"{pose}.usda"
+    before = layer.read_bytes()
+    with pytest.raises(ValueError, match="home or moved pose"):
+        seated(layer)
+    with pytest.raises(ValueError, match="Insufficient guide clearance") as error:
+        check(layer)
+    assert before == layer.read_bytes()
+    report = str(error.value)
+    assert pose in report
+    # Home mm. The leading cap reaches 270 + 12 from centre. The bevels
+    # leave 296 - 5 at the rear band and 240 - 20 at the casting side.
+    s, c = math.sin(0.020), math.cos(0.020)
+    front = 252 - 282 * s - 248 * c
+    other = 252 + 258 * s - 248 * c
+    rear = 252 - 291 * s - 243 * c
+    end = 370 - 360 * c - 220 * s
+    box = 252 - 360 * s - 240 * c
+    box_end = 370 - 360 * c - 240 * s
+    assert (
+        f"Front: Rivet{cap}_0 {front:+.3f} mm (proxy {box:+.3f} mm) overlap" in report
+    )
+    assert f"Rivet{band}_0 {other:+.3f} mm clear" in report
+    assert f"Rear: Band{band} {rear:+.3f} mm (proxy {box:+.3f} mm) clear" in report
+    for face in ("Left", "Right"):
+        assert (
+            f"{face}: Casting {end:+.3f} mm (proxy {box_end:+.3f} mm) clear" in report
+        )
+    assert "Seat: Band0, Band1 +320.000 mm (proxy +323.000 mm) clear" in report
+
+
+@pytest.mark.parametrize(
+    "fault, reason",
+    [
+        ("sign", "Block rotation"),
+        ("pivot", "Block position"),
+        ("degrees", "Block rotation"),
+        ("common", "Lift rotation"),
+        ("double", "Block rotation"),
+        ("label", "Block rotation"),
+        ("names", "Rivet.*vertex"),
+        ("eye", "Eye position"),
+        ("proxy", "Proxy rotation"),
+        ("trim", "Rivet0_1 vertex"),
+        ("guide", "Rear vertex"),
+        ("home", "Mark2 vertex"),
+    ],
+)
+def test_wrong_turn_cannot_pass_as_the_expected_clash(
+    turns: Path, fault: str, reason: str
+) -> None:
+    from pxr import Gf, Usd, UsdGeom
+
+    from .check_approach import check
+
+    layer = turns / "yaw-positive-320.usda"
+    stage = Usd.Stage.Open(str(layer))
+    root = stage.GetDefaultPrim()
+    block = root.GetChild("Block")
+    visual = block.GetChild("Visual")
+    angle = 0.020
+    match fault:
+        case "sign" | "degrees":
+            yaw = -angle if fault == "sign" else math.radians(angle)
+            half = (math.pi / 2 + yaw) / 2
+            block.GetAttribute("xformOp:orient").Set(
+                Gf.Quatf(math.cos(half), 0, 0, math.sin(half))
+            )
+        case "pivot":
+            # Turn about the home origin, moving the centre as well.
+            block.GetAttribute("xformOp:translate").Set(
+                (0.43 * math.cos(angle), 0.43 * math.sin(angle), 1.12)
+            )
+        case "common" | "double":
+            target = root if fault == "common" else block
+            UsdGeom.Xform(target).AddRotateZOp().Set(math.degrees(angle))
+        case "label":
+            root.SetCustomDataByKey("pose", "yaw-negative-320")
+        case "names":
+            # Swap the lower caps without changing the occupied volume.
+            for i, offset in enumerate((0.54, -0.54)):
+                cap = UsdGeom.Mesh(visual.GetChild(f"Rivet{i}_0"))
+                cap.AddTranslateOp().Set((0, offset, 0))
+        case "eye":
+            block.GetChild("Eye").GetAttribute("xformOp:translate").Set(
+                (-0.06 * math.sin(angle), -0.06 * math.cos(angle), 0.2)
+            )
+        case "proxy":
+            proxy = UsdGeom.Cube(block.GetChild("Proxy"))
+            translate, scale = proxy.GetOrderedXformOps()
+            undo = proxy.AddRotateZOp()
+            undo.Set(-math.degrees(angle))
+            proxy.SetXformOpOrder([translate, undo, scale])
+        case "trim":
+            cap = UsdGeom.Mesh(visual.GetChild("Rivet0_1"))
+            cap.AddRotateZOp().Set(-math.degrees(angle))
+        case "guide":
+            rear = UsdGeom.Mesh.Get(stage, "/Lift/Receiver/Rear")
+            rear.AddTranslateOp().Set((0, 0.001, 0))
+        case "home":
+            # Both local errors are below 5 µm but home X exceeds the budget.
+            mark = UsdGeom.Mesh(visual.GetChild("Mark2"))
+            mark.AddTranslateOp().Set((4.98e-6, 4.98e-6, 0))
+
+    # The live edit cannot affect a check until it reaches disk.
+    with pytest.raises(ValueError, match="Front: Rivet1_0 -1.590 mm"):
+        check(layer)
+    stage.GetRootLayer().Save()
+    with pytest.raises(ValueError, match=reason) as error:
+        check(layer)
+    assert "Insufficient guide clearance" not in str(error.value)
+
+
+def test_yaw_report_measures_both_caps_against_the_saved_front(turns: Path) -> None:
+    from pxr import Usd, UsdGeom
+
+    from .check_approach import check
+
+    stage = Usd.Stage.Open(str(turns / "yaw-positive-320.usda"))
+    front = UsdGeom.Mesh.Get(stage, "/Lift/Receiver/Front")
+    front.AddTranslateOp().Set((0, 4e-6, 0))
+    layer = turns / "edited.usda"
+    stage.GetRootLayer().Export(str(layer))
+    with pytest.raises(ValueError, match="Insufficient guide clearance") as error:
+        check(layer)
+    report = str(error.value)
+    assert "Front: Rivet1_0 -1.594 mm (proxy +4.844 mm) overlap" in report
+    assert "Rivet0_0 +9.205 mm clear" in report
