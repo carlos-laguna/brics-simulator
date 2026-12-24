@@ -1,7 +1,7 @@
 """Run a single preloaded rigid block under gravity on CPU."""
 
 from dataclasses import dataclass
-from math import dist, isfinite
+from math import cos, dist, isfinite, sin, sqrt
 from typing import Any
 
 type Vec3 = tuple[float, float, float]
@@ -57,7 +57,7 @@ def _tension(data: Any, start: Sample, limit: int, line: int) -> float:
     return force
 
 
-def _check_model(model: Any, initial: Sample) -> None:
+def _check_model(model: Any, initial: Sample, case: str) -> None:
     """Verify the translated MuJoCo model and FK on separate, disposable data."""
     import mujoco
     import numpy as np
@@ -112,7 +112,10 @@ def _check_model(model: Any, initial: Sample) -> None:
     data.qvel[:] = (*initial.velocity_m_s, *initial.omega_rad_s)
     mujoco.mj_forward(model, data)
     check("initial pose", data.qpos, (*initial.position_m, *initial.rotation_wxyz))
-    check("initial velocity", data.qvel, 0)
+    check(
+        "initial velocity", data.qvel, (0, 0, 0.08 if case == "unload" else 0, 0, 0, 0)
+    )
+    check("initial yaw", data.qpos[3:], (sqrt(0.5), 0, 0, sqrt(0.5)))
     x, y, z = initial.position_m
     check("world pins", data.site_xpos[pins], ((0.43, 0, 1.75), (x, y, z + 0.20)))
     check("initial span", data.ten_length, 0.7504)
@@ -122,18 +125,22 @@ def run(case: str, *, refined: bool = False) -> list[Sample]:
     """Rebuild the model and run a fresh CPU episode from time zero.
 
     Args:
-        case: Use "hang" for a vertical release from rest.
+        case: "hang" from rest, "swing" from a 0.03 rad line angle towards
+            +X or "unload" with an initial +0.08 m/s vertical speed.
         refined: Halve the step at fixed duration.
 
     Returns:
         A new list including the initial state and every completed endpoint.
 
     Raises:
-        ValueError: Invalid case, grid or native evidence.
+        ValueError: Invalid case or native evidence.
+        TypeError: The grid flag is not boolean.
         RuntimeError: A simulation dependency is missing.
     """
-    if case != "hang" or not isinstance(refined, bool):
-        raise ValueError("Expected hang and a boolean refined flag")
+    if not isinstance(case, str) or case not in ("hang", "swing", "unload"):
+        raise ValueError("Expected hang, swing or unload")
+    if not isinstance(refined, bool):
+        raise TypeError("Expected a boolean refined flag")
     try:
         import mujoco
         import mujoco_warp  # noqa: F401
@@ -143,14 +150,18 @@ def run(case: str, *, refined: bool = False) -> list[Sample]:
         if error.name not in {"mujoco", "newton", "mujoco_warp", "warp"}:
             raise
         raise RuntimeError("Block suspension needs the locked newton extra") from error
-    dt = 0.001 if refined else 0.002
+    duration = {"hang": 1.0, "swing": 0.8, "unload": 0.2}[case]
+    dt = (0.0005 if case == "unload" else 0.002) / (2 if refined else 1)
+    angle = 0.03 if case == "swing" else 0.0
+    x = 0.43 + 0.7504 * sin(angle)
+    z = 1.75 - 0.7504 * cos(angle) - 0.2
     builder = newton.ModelBuilder(up_axis=newton.Axis.Z, gravity=(0, 0, -9.81))
-    builder.add_mjcf("""
+    builder.add_mjcf(f"""
     <mujoco model="block_suspension">
       <option gravity="0 0 -9.81"/>
       <worldbody>
         <site name="support" pos="0.43 0 1.75"/>
-        <body name="block" pos="0.43 0 0.7996" quat="1 0 0 1">
+        <body name="block" pos="{x} 0 {z}" quat="1 0 0 1">
           <freejoint/>
           <inertial pos="0 0 0" mass="12" diaginertia="0.6084 0.3204 0.7488"/>
           <site name="eye" pos="0 0 0.2"/>
@@ -183,12 +194,14 @@ def run(case: str, *, refined: bool = False) -> list[Sample]:
     )
     current, following = model.state(), model.state()
     control = model.control()
+    if case == "unload":
+        current.joint_qd.assign([0.0, 0.0, 0.08, 0.0, 0.0, 0.0])
     newton.eval_fk(model, current.joint_q, current.joint_qd, current)
     line = solver.mj_model.tendon("line").id
     limit = int(mujoco.mjtConstraint.mjCNSTR_LIMIT_TENDON)
     samples = [_sample(current, body, 0.0, None)]
-    _check_model(solver.mj_model, samples[0])
-    for step in range(1, round(1.0 / dt) + 1):
+    _check_model(solver.mj_model, samples[0], case)
+    for step in range(1, round(duration / dt) + 1):
         current.clear_forces()
         solver.step(current, following, control, None, dt)
         current, following = following, current
