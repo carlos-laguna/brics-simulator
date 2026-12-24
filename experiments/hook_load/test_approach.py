@@ -1,5 +1,6 @@
-"""Reopen the six standalone block placements with OpenUSD."""
+"""Reopen standalone block placements with OpenUSD."""
 
+import math
 import os
 from importlib.util import find_spec
 from pathlib import Path
@@ -212,3 +213,42 @@ def test_saved_guide_position_changes_the_report_before_rounding(poses: Path) ->
     stage.GetRootLayer().Save()
     with pytest.raises(ValueError, match="Front vertex"):
         check(layer)
+
+
+def test_yaw_turns_only_the_block_about_its_centre(tmp_path: Path) -> None:
+    from pxr import Gf, Usd, UsdGeom
+
+    from .approach import build
+
+    folder = tmp_path / "turns"
+    build(folder, yaw=True)
+    assert len(list(folder.iterdir())) == 2
+    build(tmp_path / "control")
+    aligned = tmp_path / "control/aligned-320.usda"
+    original = Usd.Stage.Open(str(aligned))
+    orient = original.GetPrimAtPath("/Lift/Block").GetAttribute("xformOp:orient")
+    for sign, label in ((1, "positive"), (-1, "negative")):
+        pose = f"yaw-{label}-320"
+        stage = Usd.Stage.Open(str(folder / f"{pose}.usda"))
+        root = stage.GetDefaultPrim()
+        assert root.GetCustomDataByKey("pose") == pose
+        block = root.GetChild("Block")
+        matrix = UsdGeom.Xform(block).GetLocalTransformation()
+        c, s = math.cos(0.020), sign * math.sin(0.020)
+        for axis, expected in ((0, (-s, c, 0)), (1, (-c, -s, 0))):
+            direction = matrix.TransformDir(Gf.Vec3d.Axis(axis))
+            assert tuple(direction) == pytest.approx(expected, abs=5e-6)
+        eye = UsdGeom.Xform(block.GetChild("Eye"))
+        centre = eye.ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+        assert tuple(centre.ExtractTranslation()) == pytest.approx(
+            (0.43 + 0.06 * c, 0.06 * s, 1.32), abs=5e-6
+        )
+        root.SetCustomDataByKey("pose", "aligned-320")
+        block.GetAttribute("xformOp:orient").Set(orient.Get())
+        assert stage.GetRootLayer().ExportToString() == aligned.read_text()
+
+    sentinel = folder / "yaw-positive-320.usda"
+    sentinel.write_text("keep")
+    with pytest.raises(FileExistsError):
+        build(folder, yaw=True)
+    assert sentinel.read_text() == "keep"
