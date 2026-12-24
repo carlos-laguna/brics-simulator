@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from itertools import pairwise
-from math import dist, isfinite, sqrt
+from math import asin, dist, isfinite, sqrt
 from typing import Any
 
 from .motion import Sample, Vec3, _check_suspension, _expect, _sample, _tension
@@ -68,6 +68,11 @@ def _check_drive(solver: Any, first: Frame, limit: int) -> None:
     m = solver.mj_model
     if (m.nbody, m.njnt, m.nq, m.nv, m.nu, m.na, m.neq) != (3, 3, 9, 8, 2, 0, 0):
         raise ValueError("Expected two slides and a free block")
+    flags = mujoco.mjtDisableBit
+    if m.opt.disableflags & (int(flags.mjDSBL_ACTUATION) | int(flags.mjDSBL_CLAMPCTRL)):
+        raise ValueError("Drive or control limits disabled")
+    _expect("integrator", m.opt.integrator, int(mujoco.mjtIntegrator.mjINT_EULER))
+    _expect("slide margin", m.jnt_margin[:2], 0)
     slide = int(mujoco.mjtJoint.mjJNT_SLIDE)
     _expect("joints", m.jnt_type, (slide, slide, int(mujoco.mjtJoint.mjJNT_FREE)))
     _expect("joint owners", m.jnt_bodyid, (1, 1, 2))
@@ -157,6 +162,13 @@ def run(case: str, *, refined: bool = False) -> list[Frame]:
         raise ValueError("Expected hold or travel")
     if not isinstance(refined, bool):
         raise TypeError("Expected a boolean refined flag")
+    return _simulate(_commands(case), refined)
+
+
+def _simulate(commands: list[Pair], refined: bool) -> list[Frame]:
+    """Play one 2 ms input stream from reset, including native-input replay."""
+    if len(commands) != 4250:
+        raise ValueError("Expected 8.5 s of drive inputs")
     try:
         import mujoco
         import mujoco_warp  # noqa: F401
@@ -196,7 +208,6 @@ def run(case: str, *, refined: bool = False) -> list[Frame]:
     trace = [frame(0, None, None, None)]
     _check_drive(solver, trace[0], limit)
     dt = 0.001 if refined else 0.002
-    commands = _commands(case)
     repeat = 2 if refined else 1
     for step in range(1, len(commands) * repeat + 1):
         request = commands[(step - 1) // repeat]
@@ -236,3 +247,63 @@ def run(case: str, *, refined: bool = False) -> list[Frame]:
             raise ValueError(f"Outside the travel envelope at step {step}")
         trace.append(sample)
     return trace
+
+
+def _report(refined: bool) -> None:
+    hold = run("hold", refined=refined)
+    travel = run("travel", refined=refined)
+    dt = travel[1].block.time_s
+    stride = 2 if refined else 1
+    for trace in (hold, travel):
+        commands = [s.input_m_s for s in trace[1::stride] if s.input_m_s is not None]
+        if _simulate(commands, refined) != trace:
+            raise ValueError("Reset mismatch with recorded inputs")
+
+    effort = hold[-1].effort_n
+    tension = hold[-1].block.tension_n
+    if effort is None or tension is None:
+        raise ValueError("Missing hold forces")
+    peak = max(s.support_m[0] for s in travel) - travel[0].support_m[0]
+    swing = max(abs(s.block.position_m[0] - s.support_m[0]) for s in travel)
+    before = travel[round(0.5 / dt)]
+    final = travel[-1]
+    descent = before.support_m[2] - final.support_m[2]
+    height = final.block.position_m[2]
+    if abs(descent - 0.5) > 0.0001 or not 0.299 <= height <= 0.300:
+        raise ValueError("Support or block missed the vertical reference")
+    lag = max(
+        abs(s.support_m[2] - 1.75 - _target(i)[1])
+        for i, s in enumerate(travel[::stride])
+    )
+    peak_force = max(s.effort_n[1] for s in travel if s.effort_n is not None)
+    residual = max(
+        abs(s.block.position_m[0] - 0.43) for s in travel if s.block.time_s >= 8
+    )
+    w, i, j, k = final.block.rotation_wxyz
+    pitch = asin(2 * (i * k + w * j))
+    print(f"Support travel at {dt * 1000:g} ms")
+    print(
+        f"  Hold    Z drive {effort[1]:.2f} N, tension {tension:.2f} N, "
+        f"extension {(hold[-1].block.span_m - 0.75) * 1000:.3f} mm"
+    )
+    print(
+        f"  Return  requested +30 mm and back, peak +{peak * 1000:.2f} mm, "
+        f"peak relative X {swing * 1000:.2f} mm"
+    )
+    print(
+        f"  Lower   requested 500 mm, support {descent * 1000:.2f} mm, "
+        f"peak Z error {lag * 1000:.2f} mm, peak drive {peak_force:.2f} N"
+    )
+    print(
+        f"  Block   centre Z {height * 1000:.3f} mm, pitch {pitch * 1000:+.3f} mrad, "
+        f"last 0.5 s peak X error {residual * 1000:.3f} mm"
+    )
+    print("  Exact replay from reset with recorded inputs")
+
+
+if __name__ == "__main__":
+    import argparse
+
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    for refined in (False, True):
+        _report(refined)

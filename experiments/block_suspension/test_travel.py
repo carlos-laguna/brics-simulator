@@ -1,9 +1,12 @@
 """Check the two driven slides and the free block on native CPU."""
 
 import os
+from math import dist
 from typing import Any
 
 import pytest
+
+from .travel import Frame, run
 
 pytestmark = [
     pytest.mark.cpu,
@@ -15,7 +18,6 @@ pytestmark = [
 
 
 def test_held_support_carries_two_weights() -> None:
-    from .travel import run
 
     trace = run("hold")
     assert len(trace) == 4251
@@ -38,6 +40,7 @@ def test_held_support_carries_two_weights() -> None:
     [
         ("jnt_axis", (0, 0), -1, "axes"),
         ("jnt_range", (1, 0), -0.1, "travel"),
+        ("jnt_margin", (1,), 0.01, "margin"),
         ("site_pos", (0, 0), 0.001, "local pins"),
         ("tendon_range", (0, 0), 0.1, "line range"),
         ("actuator_forcerange", (1, 1), 220, "effort"),
@@ -47,13 +50,11 @@ def test_held_support_carries_two_weights() -> None:
 def test_wrong_compilation_aborts_before_stepping(
     monkeypatch: pytest.MonkeyPatch,
     field: str,
-    index: tuple[int, int],
+    index: tuple[int, ...],
     value: float,
     reason: str,
 ) -> None:
     import newton
-
-    from .travel import run
 
     original = newton.solvers.SolverMuJoCo
 
@@ -71,8 +72,6 @@ def test_wrong_compilation_aborts_before_stepping(
 @pytest.mark.parametrize("refined", [False, True])
 def test_drive_tracks_the_request_and_reaches_the_design_height(refined: bool) -> None:
     import numpy as np
-
-    from .travel import run
 
     trace = run("travel", refined=refined)
     dt = 0.001 if refined else 0.002
@@ -111,6 +110,10 @@ def test_drive_tracks_the_request_and_reaches_the_design_height(refined: bool) -
     centre = np.array([s.block.position_m for s in trace])
     assert max(abs(centre[1:, 0] - 0.43 - actual[:, 0])) > 0.002
     assert min(centre[:, 2]) < 0.300
+    assert np.max(abs(actual[(t[1:] >= 2) & (t[1:] <= 2.5), 0] - 0.03)) < 0.001
+    q = np.array([s.block.rotation_wxyz for s in trace])
+    pitch = np.arcsin(2 * (q[:, 1] * q[:, 3] + q[:, 0] * q[:, 2]))
+    assert min(pitch[t < 4.5]) < -0.002
     settled = centre[t >= 8]
     assert np.max(abs(settled - [0.43, 0, 0.300])) < 0.001
     assert np.ptp(settled[:, 2]) < 20e-6
@@ -134,8 +137,6 @@ def test_missing_or_disconnected_drive_evidence_stops_the_run(
 ) -> None:
     import newton
 
-    from .travel import run
-
     step = newton.solvers.SolverMuJoCo.step
 
     def corrupt(
@@ -157,3 +158,158 @@ def test_missing_or_disconnected_drive_evidence_stops_the_run(
     monkeypatch.setattr(newton.solvers.SolverMuJoCo, "step", corrupt)
     with pytest.raises(ValueError, match=reason):
         run("travel")
+
+
+def test_command_reports_travel_and_exact_replay_on_both_grids() -> None:
+    import subprocess
+    import sys
+
+    result = subprocess.run(
+        [sys.executable, "-m", "experiments.block_suspension.travel"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    for label in ("235.44 N", "30.15 mm", "500.00 mm", "299.436 mm", "Exact replay"):
+        assert result.stdout.count(label) == 2
+
+
+def test_globally_disabled_speed_limit_stops_before_motion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import mujoco
+    import newton
+
+    original = newton.solvers.SolverMuJoCo
+
+    def disable(*args: object, **kwargs: object) -> Any:
+        solver = original(*args, **kwargs)
+        solver.mj_model.opt.disableflags |= int(mujoco.mjtDisableBit.mjDSBL_CLAMPCTRL)
+        monkeypatch.setattr(solver, "step", lambda *args: pytest.fail("stepped"))
+        return solver
+
+    monkeypatch.setattr(newton.solvers, "SolverMuJoCo", disable)
+    with pytest.raises(ValueError, match="disabled"):
+        run("hold")
+
+
+def _check_balance(trace: list[Frame]) -> None:
+    """Reconstruct the rotating eye, both reactions and Euler endpoint updates."""
+    import mujoco
+    import numpy as np
+
+    dt = trace[1].block.time_s
+    block = [s.block for s in trace]
+    rotations = np.empty((len(block), 3, 3))
+    for b, r in zip(block, rotations, strict=True):
+        q = np.array(b.rotation_wxyz)
+        assert np.linalg.norm(q) == pytest.approx(1, abs=1e-6)
+        mujoco.mju_quat2Mat(r.ravel(), q / np.linalg.norm(q))
+    lever = rotations @ [0, 0, 0.2]
+    p = np.array([b.position_m for b in block])
+    pin = np.array([s.support_m for s in trace])
+    line = pin - (p + lever)
+    length = np.linalg.norm(line, axis=1)
+    np.testing.assert_allclose(length, [b.span_m for b in block], atol=1e-6, rtol=0)
+    tension = np.array([b.tension_n for b in block[1:]], dtype=float)
+    assert np.all(tension > 0)
+    pull = line[:-1] * (tension / length[:-1])[:, None]
+    effort = np.array([s.effort_n for s in trace[1:]], dtype=float)
+    v = np.array([b.velocity_m_s for b in block])
+    support_v = np.array([s.velocity_m_s for s in trace])
+    for position, velocity in ((p, v), (pin, support_v)):
+        np.testing.assert_allclose(
+            np.diff(position, axis=0), dt * velocity[1:], atol=5e-7, rtol=0
+        )
+
+    inertia = (
+        rotations @ np.diag([0.6084, 0.3204, 0.7488]) @ rotations.transpose(0, 2, 1)
+    )
+    omega = np.array([b.omega_rad_s for b in block])
+    h = np.einsum("nij,nj->ni", inertia, omega)
+    weight = 12 * 9.81
+    for momentum, force, local, total in (
+        (12 * v, pull - [0, 0, weight], 24e-6, 0.0012),
+        (12 * support_v[:, ::2], effort - pull[:, ::2] - [0, weight], 24e-6, 0.0012),
+        (h, np.cross(lever[:-1], pull), 2e-6, 0.0001),
+    ):
+        error = np.diff(momentum, axis=0) - dt * force
+        assert np.max(abs(error)) < local
+        assert np.max(abs(error.sum(axis=0))) < total
+    # Pairing the same impulses with the next input must fail.
+    assert (
+        np.max(abs(12 * np.diff(v, axis=0)[:-1] - dt * (pull[1:] - [0, 0, weight])))
+        > 24e-6
+    )
+
+    tail = round(0.5 / dt) + 1
+    # Recover vertical drop from measured length, horizontal offset and attitude.
+    measured = np.array([b.span_m for b in block])
+    drop = np.sqrt(measured**2 - np.sum(line[:, :2] ** 2, axis=1))
+    predicted = pin[:, 2] - drop - lever[:, 2]
+    np.testing.assert_allclose(predicted, p[:, 2], atol=1e-6, rtol=0)
+    assert np.max(np.linalg.norm(v[-tail:], axis=1)) < 0.005
+    assert np.max(np.linalg.norm(omega[-tail:], axis=1)) < 0.01
+    assert np.max(abs(tension[-tail:] - weight)) < weight * 0.001
+    assert np.max(abs(effort[-tail:, 1] - 2 * weight)) < 2 * weight * 0.001
+    # Chord to the initial quaternion bounds the whole orientation, including yaw.
+    q = np.array([b.rotation_wxyz for b in block])
+    assert np.max(np.linalg.norm(q[-tail:] - q[0], axis=1)) < 0.001
+    np.testing.assert_allclose(length[-tail:], 0.750564221, atol=5e-6, rtol=0)
+
+
+@pytest.mark.parametrize("case", ["hold", "travel"])
+def test_reactions_and_common_times_after_reset(case: str) -> None:
+    import numpy as np
+
+    grids = []
+    for refined in (False, True):
+        trace = run(case, refined=refined)
+        assert run(case, refined=refined) == trace
+        _check_balance(trace)
+        grids.append(trace)
+    coarse, fine = grids
+    for a, b in zip(coarse, fine[::2], strict=True):
+        assert a.block.time_s == b.block.time_s
+        assert dist(a.support_m, b.support_m) < 0.00075
+        assert dist(a.block.position_m, b.block.position_m) < 0.00075
+        assert dist(a.block.rotation_wxyz, b.block.rotation_wxyz) < 0.0005
+        assert dist(a.velocity_m_s, b.velocity_m_s) < 0.005
+        assert dist(a.block.velocity_m_s, b.block.velocity_m_s) < 0.005
+    np.testing.assert_array_equal(
+        [s.input_m_s for s in coarse[1:]], [s.input_m_s for s in fine[1::2]]
+    )
+    loads = [
+        np.array(
+            [
+                (s.block.tension_n, *s.effort_n)
+                for s in rows[1:]
+                if s.effort_n is not None
+            ],
+            dtype=float,
+        )
+        for rows in grids
+    ]
+    np.testing.assert_allclose(
+        np.max(abs(loads[0]), axis=0), np.max(abs(loads[1]), axis=0), rtol=0.1
+    )
+    np.testing.assert_allclose(
+        loads[0].sum(axis=0) * 0.002,
+        loads[1].sum(axis=0) * 0.001,
+        atol=0.001 * 117.72 * 8.5,
+        rtol=0,
+    )
+    if case == "travel":
+        brackets = []
+        for rows in grids:
+            # Times are right edges of adjacent endpoint brackets.
+            brackets.append(
+                [
+                    next(s.block.time_s for s in rows if s.support_m[0] >= 0.431),
+                    next(s.block.time_s for s in rows if s.support_m[2] <= 1.749),
+                    next(
+                        s.block.time_s for s in rows if s.block.position_m[2] <= 0.300
+                    ),
+                ]
+            )
+        assert np.all(abs(np.subtract(*brackets)) < [0.004, 0.004, 0.020])
