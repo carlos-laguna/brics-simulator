@@ -108,10 +108,14 @@ def _check_vertices(
         expected.remove(match)
 
 
-def _check_solid(mesh: UsdGeom.Mesh, points: list[Gf.Vec3d]) -> Edges:
-    """Check each convex solid and retain its measured polygon edges."""
+def _check_solid(
+    mesh: UsdGeom.Mesh, points: list[Gf.Vec3d], bounds: Bounds | None
+) -> Edges:
+    """Check convexity and edges, plus the vertex profile for aligned solids."""
     edges: Edges = []
     name = mesh.GetPrim().GetName()
+    if bounds is not None:
+        _check_vertices(name, points, bounds)
     indices = iter(mesh.GetFaceVertexIndicesAttr().Get())
     for count in mesh.GetFaceVertexCountsAttr().Get():
         face = [points[next(indices)] for _ in range(count)]
@@ -261,9 +265,8 @@ def _read_sample(
         # Only aligned shapes can be reconstructed from measured bounds.
         # Every mesh is also checked against its placed design below.
         name = mesh.GetPrim().GetName()
-        if not yaw_rad or name in RECEIVER:
-            _check_vertices(name, points, measured[path])
-        edges[name] = _check_solid(mesh, points)
+        aligned = not yaw_rad or name in RECEIVER
+        edges[name] = _check_solid(mesh, points, measured[path] if aligned else None)
     cube = UsdGeom.Cube.Get(stage, _PROXY)
     matrix = _world(cube.GetPrim()) * inverse
     half = cube.GetSizeAttr().Get() / 2
