@@ -1,5 +1,6 @@
 """Move the upper pin with two bounded drives on one finite-mass support."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import pairwise
 from math import asin, dist, isfinite, sqrt
@@ -195,12 +196,23 @@ def _build(xml: str, **options: Any) -> tuple[Any, Any]:
 
 def _simulate(commands: list[Pair], refined: bool) -> list[Frame]:
     """Play one 2 ms input stream from reset, including native-input replay."""
-    if len(commands) != 4250:
-        raise ValueError("Expected 8.5 s of drive inputs")
     model, solver = _build(_MODEL, disable_contacts=True)
+    return _play(model, solver, commands, refined, _tension)
+
+
+def _play(
+    model: Any,
+    solver: Any,
+    commands: list[Pair],
+    refined: bool,
+    read_force: Callable[[Any, Sample, int, int], float],
+) -> list[Frame]:
+    """Step the drives, letting the scene account for all constraint rows."""
     import mujoco
     import newton
 
+    if len(commands) != 4250:
+        raise ValueError("Expected 8.5 s of drive inputs")
     current, following = model.state(), model.state()
     control = model.control()
     newton.eval_fk(model, current.joint_q, current.joint_qd, current)
@@ -229,7 +241,7 @@ def _simulate(commands: list[Pair], refined: bool) -> list[Frame]:
         data = solver.mj_data
         if not isfinite(data.time) or abs(data.time - step * dt) > 1e-6:
             raise ValueError(f"Invalid native clock at step {step}")
-        force = _tension(data, trace[-1].block, limit, 0)
+        force = read_force(data, trace[-1].block, limit, 0)
         ux, uz = map(float, data.ctrl)
         fx, fz = map(float, data.actuator_force)
         if not 0 < force < 200 or not all(map(isfinite, (ux, uz, fx, fz))):

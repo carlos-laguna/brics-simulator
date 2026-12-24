@@ -126,7 +126,8 @@ def _inspect(m: Any, tau_s: float) -> tuple[dict[str, int], dict[str, Any]]:
         ) != ((0, kind, 2, 1) if fixed else (2, kind, 1, 2)):
             raise ValueError(f"Wrong owner, shape or mask for {name}")
         if fixed:
-            _expect(name + " orientation", m.geom_quat[g], (1, 0, 0, 0))
+            if tuple(m.geom_quat[g]) != (1, 0, 0, 0):
+                raise ValueError(f"Unexpected {name} orientation")
             _expect(
                 name,
                 (m.geom_pos[g] - m.geom_size[g], m.geom_pos[g] + m.geom_size[g]),
@@ -161,9 +162,9 @@ def clearances() -> list[dict[str, dict[str, float]]]:
     320 mm at Y=0 then −8 mm, both turns (+ then −) at 320 mm, then home.
     Raise ValueError on invalid surfaces or unresolved finite coverage.
     """
+    _, solver = _receiver(0.02)
     import numpy as np
 
-    _, solver = _receiver(0.02)
     m = solver.mj_model
     ids, local = _inspect(m, 0.02)
     walls = {

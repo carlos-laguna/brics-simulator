@@ -56,6 +56,7 @@ def test_collision_surfaces_match_the_finite_guide_drawing() -> None:
         ("Band0", "raised", "Band0"),
         ("Band1", "owner", "owner"),
         ("Front", "shift", "Front"),
+        ("Front", "skew", "orientation"),
         ("Seat", "mask", "mask"),
         ("Seat", "friction", "friction"),
         ("Seat", "margin", "margin"),
@@ -88,6 +89,8 @@ def test_corrupt_surfaces_are_rejected(
         g = next(i for i in range(m.ngeom) if f"/{name}_" in m.geom(i).name)
         if field == "owner":
             m.geom_bodyid[g] = 1
+        elif field == "skew":
+            m.geom_quat[g] = (cos(4e-6), 0, 0, sin(4e-6))
         elif field == "mask":
             m.geom_conaffinity[g] = 0
         elif field == "friction":
@@ -129,3 +132,84 @@ def test_omitted_details_clear_the_rim_at_all_drawing_poses() -> None:
         assert 0.060 < lower[0] < upper[0] < 0.800
         assert -0.252 < lower[1] < upper[1] < 0.252
         assert lower[2] > 0.647
+
+
+def test_zero_request_touches_without_sustaining_the_design_share() -> None:
+    from .seat import run
+
+    trial = run("stop")
+    assert len(trial.frames) == 4251
+    assert len(trial.contacts) == 4250
+    assert trial.gap_m[0] == pytest.approx(0.4996, abs=1e-6)
+    first = next(i for i, gap in enumerate(trial.gap_m) if gap <= 0)
+    assert all(not rows for rows in trial.contacts[:first])
+    assert {c.band for c in trial.contacts[first]} == {"Band1"}
+    assert all(c.speed_m_s < 0 and c.normal_n > 0 for c in trial.contacts[first])
+    assert max(sum(c.normal_n for c in rows) for rows in trial.contacts[-250:]) < 1
+
+
+@pytest.mark.parametrize(
+    "fault,reason",
+    [
+        ("omit", "momentum"),
+        ("reverse", "normal"),
+        ("guide", "pair"),
+        ("swap", "surface"),
+        ("point", "surface"),
+        ("address", "row"),
+        ("stage", "input stage"),
+        ("moment", "momentum"),
+        ("capacity", "capacity"),
+        ("line", "line limit"),
+    ],
+)
+def test_bad_native_reaction_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, fault: str, reason: str
+) -> None:
+    import newton
+
+    from .seat import run
+
+    step = newton.solvers.SolverMuJoCo.step
+
+    def corrupt(solver: Any, *args: Any) -> None:
+        step(solver, *args)
+        d = solver.mj_data
+        if not d.ncon:
+            return
+        c = d.contact[0]
+        if fault == "omit":
+            d.efc_force[c.efc_address] = 0
+        elif fault == "reverse":
+            c.frame[:3] *= -1
+        elif fault == "guide":
+            c.geom[0] = next(
+                i
+                for i in range(solver.mj_model.ngeom)
+                if "/Front_" in solver.mj_model.geom(i).name
+            )
+        elif fault == "swap":
+            c.geom[1] = next(
+                i
+                for i in range(solver.mj_model.ngeom)
+                if "/Band0_" in solver.mj_model.geom(i).name
+            )
+        elif fault == "point":
+            c.pos[2] += 0.01
+        elif fault == "address":
+            c.efc_address = -1
+        elif fault == "stage":
+            d.xipos[2] = d.qpos[2:5]
+        elif fault == "moment":
+            c.pos[0] += 0.01 if c.pos[0] < 0.16 else -0.01
+        elif fault == "capacity":
+            d.warning[0].number = 1
+        else:
+            import mujoco
+
+            row = list(d.efc_type).index(mujoco.mjtConstraint.mjCNSTR_LIMIT_TENDON)
+            d.efc_id[row] = -1
+
+    monkeypatch.setattr(newton.solvers.SolverMuJoCo, "step", corrupt)
+    with pytest.raises(ValueError, match=reason):
+        run("stop")
