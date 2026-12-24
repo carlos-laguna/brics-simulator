@@ -84,11 +84,17 @@ to reproduce the tested dependencies.
 
 ## Checkout experiments
 
+Run the [block suspension](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md)
+on CPU to see a free box pitch and swing. Give it an upward velocity to
+see the line go slack and take up the load again.
+The example checks replay from reset and runs only from the checkout.
+
 The [solver comparison](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/suspension_solver/PROTOCOL.md)
 and [hook, sling and block](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/hook_load/README.md)
 are excluded from the distributions. The hook example checks **static geometry
 only**. OpenUSD’s articulation list omitted the hook and Newton’s CPU import
-stopped at the fixed support. Motion and tension remain unverified.
+stopped at the fixed support. Motion and tension in that imported design
+remain unverified.
 
 ## Development checks
 

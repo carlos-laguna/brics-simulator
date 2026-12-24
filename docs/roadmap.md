@@ -30,11 +30,13 @@ The [solver comparison](https://github.com/carlos-laguna/brics-simulator/blob/ma
 informed the pendulum. The [hook, sling and block](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/hook_load/README.md)
 are a separate **static** design. The OpenUSD articulation list omitted
 the hook. Newton on CPU stopped at the fixed support before returning a
-model. Neither experiment ships with BRICS.
+model. The [block suspension](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md)
+runs a separate free box with a centred eye and a fixed support on CPU.
+These experiments are excluded from the package.
 
 ## Near-term milestones
 
-Before testing motion, compare the imported bodies, joint connections,
+Before simulating the imported design, compare its bodies, joint connections,
 limits and attachment frames with the source. For a controller, trace a
 delayed observation through the decision, applied command and resulting
 motion. The [platform choice](adr/005-isaac-lab-and-newton.md) leaves
