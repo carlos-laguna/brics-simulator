@@ -7,7 +7,8 @@ a model. The imported bodies, pins and limit remain unverified. No simulation,
 force, equilibrium or physical fit is claimed.
 
 [Inspect the placement bay](#inspect-the-placement-bay) to see the suspended
-block above the guides. To check the block on its own, see the
+block above the guides. [Check clearance at the guide tops](#check-clearance-at-the-guide-tops)
+to see when the rivets matter. For the seated block, see the
 [static receiver](#static-receiver-reference),
 [compare two casting depths](#compare-two-casting-depths),
 [draw a measured section](#draw-a-measured-section) or
@@ -99,6 +100,64 @@ for a seated r1 block and a deliberately invalid r2 fit. The front and rear
 gaps change from +4 and +9 mm to −4 and +1 mm. These are separate placements.
 Neither a clear elevation nor a seated fit establishes reach, insertion,
 motion or a successful physics import.
+
+## Check clearance at the guide tops
+
+Looking down on the block hides a useful distinction. A rivet can project
+4 mm over the front guide while the part of the block inside the opening
+still clears it. Check how much of the trim reaches the guide at each height.
+
+Use the shell from [Build and check](#build-and-check). The [writer](approach.py)
+needs a new directory. It saves six separate r1 block and receiver layers
+without a hook or sling. The [checker](check_approach.py) reads one file at a time.
+
+```bash
+"$python" -m experiments.hook_load.approach "$work/poses"
+for pose in aligned-500 aligned-400 aligned-320 offset-500 offset-400; do
+    "$python" -m experiments.hook_load.check_approach "$work/poses/$pose.usda"
+done
+"$python" -m experiments.hook_load.check_approach "$work/poses/offset-320.usda"
+```
+
+The first five checks pass. **The last check exits 1** and reports
+`Front: Rivet0_0, Rivet1_0 -4.000 mm (proxy +4.000 mm) overlap`.
+The rear still clears by 17 mm. Each report includes all four guides,
+the seat and the lowest points of the bands and both pairs of rivets
+relative to the front rim.
+
+| Band height above seat (mm) | Lowest rivet relative to rim (mm) | Limiting front feature | Aligned gap (mm) | Offset gap (mm) |
+| ---: | ---: | --- | ---: | ---: |
+| 500 | +117 | No coverage | — | — |
+| 400 | +17 | Both bands | +9 | +1 |
+| 320 | −63 | Lower rivets | +4 | −4 |
+
+The [receiver](#dimensions-and-checks) stays at home. The seat is at
+Z = 647 mm and the guides reach 1067 mm. Each file places the whole block
+at the stated height above its seated pose, keeping the +π/2 yaw. The
+offset cases also move it 8 mm along home −Y, towards the front plane at
+Y = −252 mm. At 500 mm the bands are 80 mm above the guides. At 400 mm
+they extend 20 mm into the opening. At 320 mm the upper rivets still start
+145 mm above the rim. The box proxy clears the front by 12 mm aligned and
+4 mm offset at both engaged heights. It sits 3 mm higher than the bands.
+
+The checker verifies the saved pose, Eye, mass properties, proxy and all
+solids before measuring. The [calculation](clearance.py) keeps vertices
+inside each guide's vertical span and adds edge crossings at its ends.
+For a convex solid these include every possible extreme after the two
+parallel cuts. Each guide must span the solid horizontally. A partial
+width, skewed guide or uncertain vertical engagement fails the check.
+
+A gap measures distance along the inward face normal. Positive means
+clearance and negative means overlap. The [5 µm coordinate budget](#design)
+gives 10 µm per difference. Within ±10 µm the checker reports touch.
+It groups features within 10 µm of the minimum and checks before rounding.
+Touch and overlap fail. No coverage means the solid misses the finite face.
+
+These are six static comparisons on the same original procedural parts.
+Use the [seated check](#reopen-a-fit-sample) separately. The samples
+establish no continuous clearance, first contact, reach, force or physical
+tolerance. They leave the [suspension](#design) and [bay](#inspect-the-placement-bay)
+unchanged.
 
 ## Inspect the solids
 
