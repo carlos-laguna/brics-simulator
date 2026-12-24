@@ -1,0 +1,190 @@
+"""Move the upper pin with two bounded drives on one finite-mass support."""
+
+from dataclasses import dataclass
+from math import isfinite, sqrt
+from typing import Any
+
+from .motion import Sample, Vec3, _check_suspension, _expect, _sample, _tension
+
+type Pair = tuple[float, float]
+
+_MODEL = """
+<mujoco model="support_travel">
+  <option gravity="0 0 -9.81"/>
+  <worldbody>
+    <body name="support" pos="0.43 0 1.75">
+      <joint name="x" type="slide" axis="1 0 0" limited="true" range="-0.06 0.06"/>
+      <joint name="z" type="slide" axis="0 0 1" limited="true" range="-0.55 0.05"/>
+      <inertial pos="0 0 0" mass="12" diaginertia=".08 .08 .08"/>
+      <site name="pin"/>
+    </body>
+    <body name="block" pos="0.43 0 0.7996" quat="1 0 0 1">
+      <freejoint/>
+      <inertial pos="0 0 0" mass="12" diaginertia=".6084 .3204 .7488"/>
+      <site name="eye" pos="0 0 0.2"/>
+    </body>
+  </worldbody>
+  <tendon>
+    <spatial name="line" limited="true" range="0 0.75" margin="0"
+             stiffness="0" damping="0" frictionloss="0"
+             solreflimit="0.02 1" solimplimit="0.9 0.95 0.001 0.5 2">
+      <site site="pin"/><site site="eye"/>
+    </spatial>
+  </tendon>
+  <actuator>
+    <general joint="x" gear="1" gaintype="fixed" gainprm="3600"
+             biastype="affine" biasprm="0 0 -3600"
+             ctrllimited="true" ctrlrange="-.08 .08"
+             forcelimited="true" forcerange="-40 40"/>
+    <general joint="z" gear="1" gaintype="fixed" gainprm="3600"
+             biastype="affine" biasprm="235.44 0 -3600"
+             ctrllimited="true" ctrlrange="-.35 .35"
+             forcelimited="true" forcerange="-300 300"/>
+  </actuator>
+</mujoco>
+"""
+
+
+@dataclass(frozen=True)
+class Frame:
+    """Copied endpoint at block.time_s and preceding native drive readings.
+
+    Support position and COM velocity use world XYZ. Input and effort use
+    X then Z, positive right and up, and are absent at reset.
+    """
+
+    block: Sample
+    support_m: Vec3
+    velocity_m_s: Vec3
+    input_m_s: Pair | None
+    effort_n: Pair | None
+
+
+def _check_drive(solver: Any, first: Frame, limit: int) -> None:
+    """Inspect compiled transmissions and independent forward kinematics."""
+    import mujoco
+
+    m = solver.mj_model
+    if (m.nbody, m.njnt, m.nq, m.nv, m.nu, m.na, m.neq) != (3, 3, 9, 8, 2, 0, 0):
+        raise ValueError("Expected two slides and a free block")
+    slide = int(mujoco.mjtJoint.mjJNT_SLIDE)
+    _expect("joints", m.jnt_type, (slide, slide, int(mujoco.mjtJoint.mjJNT_FREE)))
+    _expect("joint owners", m.jnt_bodyid, (1, 1, 2))
+    _expect("parents", m.body_parentid[1:], (0, 0))
+    _expect("axes", m.jnt_axis[:2], ((1, 0, 0), (0, 0, 1)))
+    _expect("joint limits", m.jnt_limited, (1, 1, 0))
+    _expect("travel", m.jnt_range[:2], ((-0.06, 0.06), (-0.55, 0.05)))
+    _expect("support mass", m.body_mass[1], 12)
+    _expect("support inertia", m.body_inertia[1], 0.08)
+    _expect("support centre", m.body_ipos[1], 0)
+    _expect("gravity compensation", m.body_gravcomp, 0)
+    _expect("joint spring", m.jnt_stiffness, 0)
+    _expect("direct control", solver.mjc_actuator_ctrl_source.numpy(), 1)
+    _expect("control order", solver.mjc_actuator_to_newton_idx.numpy(), (0, 1))
+    _expect("transmission", m.actuator_trnid[:, 0], (0, 1))
+    _expect("joint drive", m.actuator_trntype, int(mujoco.mjtTrn.mjTRN_JOINT))
+    _expect("gear", m.actuator_gear, (1, 0, 0, 0, 0, 0))
+    _expect("gain type", m.actuator_gaintype, int(mujoco.mjtGain.mjGAIN_FIXED))
+    _expect("bias type", m.actuator_biastype, int(mujoco.mjtBias.mjBIAS_AFFINE))
+    _expect("gain", m.actuator_gainprm[:, 0], 3600)
+    _expect("bias", m.actuator_biasprm[:, :3], ((0, 0, -3600), (235.44, 0, -3600)))
+    _expect("speed limits", m.actuator_ctrllimited, 1)
+    _expect("speed", m.actuator_ctrlrange, ((-0.08, 0.08), (-0.35, 0.35)))
+    _expect("effort limits", m.actuator_forcelimited, 1)
+    _expect("effort", m.actuator_forcerange, ((-40, 40), (-300, 300)))
+    _check_suspension(m, 2, 1, (0, 0, 0))
+    data = mujoco.MjData(m)
+    mujoco.mj_forward(m, data)
+    _expect("support orientation", data.xquat[1], (1, 0, 0, 0))
+    _expect(
+        "initial pose",
+        data.qpos,
+        (0, 0, *first.block.position_m, *first.block.rotation_wxyz),
+    )
+    _expect("initial yaw", first.block.rotation_wxyz, (sqrt(0.5), 0, 0, sqrt(0.5)))
+    _expect(
+        "initial velocities",
+        first.velocity_m_s + first.block.velocity_m_s + first.block.omega_rad_s,
+        0,
+    )
+    _expect("support", first.support_m, (0.43, 0, 1.75))
+    _expect(
+        "world pins", data.site_xpos[m.wrap_objid], ((0.43, 0, 1.75), (0.43, 0, 0.9996))
+    )
+    if _tension(data, first.block, limit, 0) <= 0:
+        raise ValueError("Expected initial loading")
+
+
+def run(case: str, *, refined: bool = False) -> list[Frame]:
+    """Rebuild the CPU model and hold both slides under gravity.
+
+    Args:
+        case: "hold" to request zero velocity.
+        refined: Use a 1 ms step in place of 2 ms.
+
+    Returns:
+        Fresh frames including reset and each endpoint through 8.5 s.
+
+    Raises:
+        ValueError: Unknown case or invalid native evidence.
+        TypeError: Non-boolean grid flag.
+        RuntimeError: Missing simulation dependency.
+    """
+    if not isinstance(case, str) or case != "hold":
+        raise ValueError("Expected hold")
+    if not isinstance(refined, bool):
+        raise TypeError("Expected a boolean refined flag")
+    try:
+        import mujoco
+        import mujoco_warp  # noqa: F401
+        import newton
+        import warp  # noqa: F401
+    except ModuleNotFoundError as error:
+        if error.name not in {"mujoco", "newton", "mujoco_warp", "warp"}:
+            raise
+        raise RuntimeError("Support travel needs the locked newton extra") from error
+
+    builder = newton.ModelBuilder(up_axis=newton.Axis.Z, gravity=(0, 0, -9.81))
+    builder.add_mjcf(_MODEL)
+    model = builder.finalize(device="cpu")
+    solver = newton.solvers.SolverMuJoCo(
+        model,
+        use_mujoco_cpu=True,
+        integrator="euler",
+        solver="newton",
+        iterations=100,
+        tolerance=1e-8,
+        disable_contacts=True,
+        update_data_interval=1,
+    )
+    current, following = model.state(), model.state()
+    control = model.control()
+    newton.eval_fk(model, current.joint_q, current.joint_qd, current)
+    limit = int(mujoco.mjtConstraint.mjCNSTR_LIMIT_TENDON)
+
+    def frame(
+        t: float, tension: float | None, command: Pair | None, effort: Pair | None
+    ) -> Frame:
+        x, y, z = map(float, current.body_q.numpy()[0, :3])
+        u, v, w = map(float, current.body_qd.numpy()[0, :3])
+        block = _sample(current, 1, t, tension, (x, y, z))
+        return Frame(block, (x, y, z), (u, v, w), command, effort)
+
+    trace = [frame(0, None, None, None)]
+    _check_drive(solver, trace[0], limit)
+    dt = 0.001 if refined else 0.002
+    for step in range(1, round(8.5 / dt) + 1):
+        control.mujoco.ctrl.assign([0.0, 0.0])
+        current.clear_forces()
+        solver.step(current, following, control, None, dt)
+        current, following = following, current
+        data = solver.mj_data
+        if not isfinite(data.time) or abs(data.time - step * dt) > 1e-6:
+            raise ValueError(f"Invalid native clock at step {step}")
+        force = _tension(data, trace[-1].block, limit, 0)
+        ux, uz = map(float, data.ctrl)
+        fx, fz = map(float, data.actuator_force)
+        if not 0 < force < 200 or not all(map(isfinite, (ux, uz, fx, fz))):
+            raise ValueError(f"Invalid native force or input at step {step}")
+        trace.append(frame(step * dt, force, (ux, uz), (fx, fz)))
+    return trace
