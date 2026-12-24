@@ -8,7 +8,8 @@ force, equilibrium or physical fit is claimed.
 
 [Inspect the placement bay](#inspect-the-placement-bay) to see the suspended
 block above the guides. [Check clearance at the guide tops](#check-clearance-at-the-guide-tops)
-to see when the rivets matter. For the seated block, see the
+to see when the rivets matter or [turn the block](#which-lower-rivet-overlaps-when-the-block-turns)
+to identify the leading rivet. For the seated block, see the
 [static receiver](#static-receiver-reference),
 [compare two casting depths](#compare-two-casting-depths),
 [draw a measured section](#draw-a-measured-section) or
@@ -158,6 +159,33 @@ Use the [seated check](#reopen-a-fit-sample) separately. The samples
 establish no continuous clearance, first contact, reach, force or physical
 tolerance. They leave the [suspension](#design) and [bay](#inspect-the-placement-bay)
 unchanged.
+
+### Which lower rivet overlaps when the block turns?
+
+Moving both parts with `--moved` preserves their relative alignment.
+Use `--yaw` with a new directory to turn just the block. The receiver
+stays fixed and the bands remain 320 mm above the seat. Each turn adds
+to the original +π/2 yaw about home +Z through the casting centre at
+(0.430, 0, 1.120) m.
+
+```bash
+"$python" -m experiments.hook_load.approach --yaw "$work/turns"
+"$python" -m experiments.hook_load.check_approach "$work/turns/yaw-positive-320.usda"
+"$python" -m experiments.hook_load.check_approach "$work/turns/yaw-negative-320.usda"
+```
+
+**Both checks exit 1.** Run them separately if your shell stops on error.
+At +0.020 rad, `Rivet1_0` (original X = 160 mm) overlaps the front guide.
+At −0.020 rad, `Rivet0_0` (original X = 700 mm) does. Each report shows
+−1.590 mm at the leading rivet, +9.209 mm at the other and +4.848 mm
+at the rectangular proxy. The rear and both ends still clear.
+
+At this same height both lower rivets clear by 4 mm when aligned and
+both overlap by 4 mm with the 8 mm forward offset. Turning the block
+separates their gaps. The checker uses the actual bevels and polygonal
+caps. Rotating the casting's bounding box would add corners that the
+casting lacks. These are separate static placements without a suspension
+or a path between them.
 
 ## Inspect the solids
 
