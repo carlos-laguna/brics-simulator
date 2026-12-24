@@ -1,7 +1,8 @@
 """Move the upper pin with two bounded drives on one finite-mass support."""
 
 from dataclasses import dataclass
-from math import isfinite, sqrt
+from itertools import pairwise
+from math import dist, isfinite, sqrt
 from typing import Any
 
 from .motion import Sample, Vec3, _check_suspension, _expect, _sample, _tension
@@ -115,11 +116,33 @@ def _check_drive(solver: Any, first: Frame, limit: int) -> None:
         raise ValueError("Expected initial loading")
 
 
+def _target(tick: int) -> Pair:
+    """Reference displacement at a 2 ms boundary, independent of solver step."""
+
+    def rise(start: int, ticks: int = 500) -> float:
+        u = min(1.0, max(0.0, (tick - start) / ticks))
+        return u**3 * (10 + u * (-15 + 6 * u))
+
+    # Split each stroke by half a pitch period and return one swing period later.
+    x = 0.015 * (rise(250) + rise(467) - rise(1261) - rise(1478))
+    return x, -0.5 * rise(2250, 1500)
+
+
+def _commands(case: str) -> list[Pair]:
+    if case == "hold":
+        return [(0.0, 0.0)] * 4250
+    targets = [_target(i) for i in range(4251)]
+    return [
+        ((x1 - x0) / 0.002, (z1 - z0) / 0.002)
+        for (x0, z0), (x1, z1) in pairwise(targets)
+    ]
+
+
 def run(case: str, *, refined: bool = False) -> list[Frame]:
-    """Rebuild the CPU model and hold both slides under gravity.
+    """Rebuild the CPU model and drive both slides under gravity.
 
     Args:
-        case: "hold" to request zero velocity.
+        case: "hold" at zero velocity or "travel" out, back and down.
         refined: Use a 1 ms step in place of 2 ms.
 
     Returns:
@@ -130,8 +153,8 @@ def run(case: str, *, refined: bool = False) -> list[Frame]:
         TypeError: Non-boolean grid flag.
         RuntimeError: Missing simulation dependency.
     """
-    if not isinstance(case, str) or case != "hold":
-        raise ValueError("Expected hold")
+    if not isinstance(case, str) or case not in ("hold", "travel"):
+        raise ValueError("Expected hold or travel")
     if not isinstance(refined, bool):
         raise TypeError("Expected a boolean refined flag")
     try:
@@ -173,8 +196,13 @@ def run(case: str, *, refined: bool = False) -> list[Frame]:
     trace = [frame(0, None, None, None)]
     _check_drive(solver, trace[0], limit)
     dt = 0.001 if refined else 0.002
-    for step in range(1, round(8.5 / dt) + 1):
-        control.mujoco.ctrl.assign([0.0, 0.0])
+    commands = _commands(case)
+    repeat = 2 if refined else 1
+    for step in range(1, len(commands) * repeat + 1):
+        request = commands[(step - 1) // repeat]
+        if not (abs(request[0]) <= 0.08 and abs(request[1]) <= 0.35):
+            raise ValueError(f"Invalid velocity request at step {step}")
+        control.mujoco.ctrl.assign(list(request))
         current.clear_forces()
         solver.step(current, following, control, None, dt)
         current, following = following, current
@@ -186,5 +214,25 @@ def run(case: str, *, refined: bool = False) -> list[Frame]:
         fx, fz = map(float, data.actuator_force)
         if not 0 < force < 200 or not all(map(isfinite, (ux, uz, fx, fz))):
             raise ValueError(f"Invalid native force or input at step {step}")
-        trace.append(frame(step * dt, force, (ux, uz), (fx, fz)))
+        if dist(request, (ux, uz)) > 2e-8:
+            raise ValueError(f"Unexpected native input at step {step}")
+        vx, _, vz = trace[-1].velocity_m_s
+        expected = (3600 * (ux - vx), 235.44 + 3600 * (uz - vz))
+        if abs(fx) >= 40 or abs(fz) >= 300 or dist(expected, (fx, fz)) > 0.001:
+            raise ValueError(f"Unexpected or saturated effort at step {step}")
+        if not dist(data.qfrc_actuator, (fx, fz, 0, 0, 0, 0, 0, 0)) <= 1e-6:
+            raise ValueError(f"Unexpected transmitted force at step {step}")
+        sample = frame(step * dt, force, (ux, uz), (fx, fz))
+        x, _, z = sample.support_m
+        vx, vy, vz = sample.velocity_m_s
+        if not (
+            0.37 < x < 0.49
+            and 1.20 < z < 1.80
+            and abs(vx) < 0.08
+            and vy == 0
+            and abs(vz) < 0.35
+            and 0.75 < sample.block.span_m < 0.752
+        ):
+            raise ValueError(f"Outside the travel envelope at step {step}")
+        trace.append(sample)
     return trace
