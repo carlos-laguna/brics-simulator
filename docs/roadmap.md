@@ -31,7 +31,9 @@ informed the pendulum. The [hook, sling and block](https://github.com/carlos-lag
 are a separate **static** design. The OpenUSD articulation list omitted
 the hook. Newton on CPU stopped at the fixed support before returning a
 model. The [block suspension](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md)
-runs a separate free box with a centred eye and a fixed support on CPU.
+runs a separate free box with a centred eye on CPU. Compare fixed releases
+with [a moving support](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md#move-the-support)
+on two driven slides. The line limit stays fixed and there is no contact.
 These experiments are excluded from the package.
 
 ## Near-term milestones

@@ -25,7 +25,13 @@ class Sample:
     tension_n: float | None
 
 
-def _sample(state: Any, body: int, time_s: float, tension: float | None) -> Sample:
+def _sample(
+    state: Any,
+    body: int,
+    time_s: float,
+    tension: float | None,
+    support: Vec3 = (0.43, 0, 1.75),
+) -> Sample:
     x, y, z, i, j, k, w = map(float, state.body_q.numpy()[body])
     vx, vy, vz, wx, wy, wz = map(float, state.body_qd.numpy()[body])
     # Rotate the 0.20 m local Z offset by the endpoint quaternion.
@@ -34,7 +40,7 @@ def _sample(state: Any, body: int, time_s: float, tension: float | None) -> Samp
         y + 0.4 * (j * k - w * i),
         z + 0.2 - 0.4 * (i * i + j * j),
     )
-    span = dist(eye, (0.43, 0, 1.75))
+    span = dist(eye, support)
     if not all(map(isfinite, (x, y, z, i, j, k, w, vx, vy, vz, wx, wy, wz, span))):
         raise ValueError(f"Non-finite block state at {time_s} s")
     return Sample(
@@ -57,38 +63,36 @@ def _tension(data: Any, start: Sample, limit: int, line: int) -> float:
     return force
 
 
-def _check_model(model: Any, initial: Sample, case: str, limit: int, line: int) -> None:
-    """Verify the translated MuJoCo model and FK on separate, disposable data."""
+def _expect(label: str, actual: Any, expected: Any) -> None:
+    import numpy as np
+
+    if not np.allclose(actual, expected, rtol=0, atol=5e-6):
+        raise ValueError(f"Unexpected {label}: {actual}")
+
+
+def _check_suspension(model: Any, block: int, owner: int, upper: Vec3) -> None:
+    """Check the common box and line, with each pin in its owner's frame."""
     import mujoco
     import numpy as np
 
-    def check(label: str, actual: Any, expected: Any) -> None:
-        if not np.allclose(actual, expected, rtol=0, atol=5e-6):
-            raise ValueError(f"Unexpected {label}: {actual}")
-
-    counts = model.nbody, model.njnt, model.nq, model.nv, model.nu, model.neq
-    if (
-        counts != (2, 1, 7, 6, 0, 0)
-        or model.jnt_type[0] != mujoco.mjtJoint.mjJNT_FREE
-        or model.jnt_bodyid[0] != 1
-    ):
-        raise ValueError("Expected one free joint and no other drives or joints")
     if (
         np.any(model.dof_damping)
         or np.any(model.dof_frictionloss)
         or np.any(model.dof_armature)
     ):
         raise ValueError("Unexpected passive joint terms")
-    check("gravity", model.opt.gravity, (0, 0, -9.81))
-    check("mass", model.body_mass[1], 12)
-    check("local centre", model.body_ipos[1], 0)
+    _expect("gravity", model.opt.gravity, (0, 0, -9.81))
+    _expect("mass", model.body_mass[block], 12)
+    _expect("local centre", model.body_ipos[block], 0)
     # The compiler may reorder principal axes. Transform back to body axes.
     axes = np.empty(9)
-    mujoco.mju_quat2Mat(axes, model.body_iquat[1])
+    mujoco.mju_quat2Mat(axes, model.body_iquat[block])
     rotation = axes.reshape(3, 3)
     a, b, c = 0.48, 0.72, 0.30
     moments = np.diag([b * b + c * c, a * a + c * c, a * a + b * b]) * (12 / 12)
-    check("inertia", rotation @ np.diag(model.body_inertia[1]) @ rotation.T, moments)
+    _expect(
+        "inertia", rotation @ np.diag(model.body_inertia[block]) @ rotation.T, moments
+    )
 
     if (model.ntendon, model.nsite, model.nwrap) != (1, 2, 2) or not (
         model.tendon_limited[0]
@@ -106,25 +110,39 @@ def _check_model(model: Any, initial: Sample, case: str, limit: int, line: int) 
         )
     ):
         raise ValueError("Unexpected passive line terms or margin")
-    check("limit gains", model.tendon_solref_lim[0], (0.02, 1))
-    check("limit impedance", model.tendon_solimp_lim[0], (0.9, 0.95, 0.001, 0.5, 2))
+    _expect("limit gains", model.tendon_solref_lim[0], (0.02, 1))
+    _expect("limit impedance", model.tendon_solimp_lim[0], (0.9, 0.95, 0.001, 0.5, 2))
     pins = model.wrap_objid
-    check("pin owners", model.site_bodyid[pins], (0, 1))
-    check("local pins", model.site_pos[pins], ((0.43, 0, 1.75), (0, 0, 0.2)))
+    _expect("pin owners", model.site_bodyid[pins], (owner, block))
+    _expect("local pins", model.site_pos[pins], (upper, (0, 0, 0.2)))
 
+
+def _check_model(model: Any, initial: Sample, case: str, limit: int, line: int) -> None:
+    """Verify the translated MuJoCo model and FK on separate, disposable data."""
+    import mujoco
+
+    counts = model.nbody, model.njnt, model.nq, model.nv, model.nu, model.neq
+    if (
+        counts != (2, 1, 7, 6, 0, 0)
+        or model.jnt_type[0] != mujoco.mjtJoint.mjJNT_FREE
+        or model.jnt_bodyid[0] != 1
+    ):
+        raise ValueError("Expected one free joint and no other drives or joints")
+    _check_suspension(model, 1, 0, (0.43, 0, 1.75))
+    pins = model.wrap_objid
     data = mujoco.MjData(model)
     data.qvel[:] = (*initial.velocity_m_s, *initial.omega_rad_s)
     mujoco.mj_forward(model, data)
-    check("initial pose", data.qpos, (*initial.position_m, *initial.rotation_wxyz))
-    check(
+    _expect("initial pose", data.qpos, (*initial.position_m, *initial.rotation_wxyz))
+    _expect(
         "initial velocity", data.qvel, (0, 0, 0.08 if case == "unload" else 0, 0, 0, 0)
     )
-    check("initial yaw", data.qpos[3:], (sqrt(0.5), 0, 0, sqrt(0.5)))
+    _expect("initial yaw", data.qpos[3:], (sqrt(0.5), 0, 0, sqrt(0.5)))
     # Precomputed from a 0.7504 m span at +0.03 rad or straight down.
     x, y, z = (0.452508623, 0, 0.799937655) if case == "swing" else (0.43, 0, 0.7996)
-    check("release position", initial.position_m, (x, y, z))
-    check("world pins", data.site_xpos[pins], ((0.43, 0, 1.75), (x, y, z + 0.20)))
-    check("initial span", data.ten_length, 0.7504)
+    _expect("release position", initial.position_m, (x, y, z))
+    _expect("world pins", data.site_xpos[pins], ((0.43, 0, 1.75), (x, y, z + 0.20)))
+    _expect("initial span", data.ten_length, 0.7504)
     if _tension(data, initial, limit, line) <= 0:
         raise ValueError("Expected a loaded line at release")
 

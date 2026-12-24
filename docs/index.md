@@ -52,7 +52,9 @@ A possible zone crossing can remain unresolved between samples.
 
 From a checkout, try the [block suspension](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md)
 on CPU. Release the box sideways and measure its pitch, then give it an
-upward velocity and check when the line takes the load again.
+upward velocity and check when the line takes the load again. In a
+[second run](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md#move-the-support),
+drive the support sideways and down. Compare its motion with the free block.
 
 The checkout also includes a
 [solver comparison](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/suspension_solver/PROTOCOL.md)
