@@ -122,6 +122,8 @@ def _check(
     if measured != trial:
         raise ValueError("Inconsistent clearance or line force")
     for i, row in enumerate(contacts):
+        if len({c.position_m for c in row}) != len(row):
+            raise ValueError("Duplicate reaction point")
         for c in row:
             if not (
                 (c.surface, c.solid) in pairs
@@ -233,13 +235,30 @@ def compare(
         raise ValueError("Expected partial seating, a strike and a clear descent")
     tail = round(0.5 / dt)
     first = next(i for i, load in enumerate(seated.seat_z_n) if load > 0)
-    hit = next(i for i, load in enumerate(offset.normal_n) if load > 0)
+    loads = offset.normal_n
+    hit = next(i for i, load in enumerate(loads) if load > 0)
     last = max(i for i, rows in enumerate(offset.contacts) if rows)
     low = min(
         range(len(centred.contacts)), key=lambda i: centred.clearances[i].bottom_m
     )
-    if first == 0 or any(c.normal_n for c in offset.contacts[last]):
-        raise ValueError("Expected an approach and a final unloaded guide candidate")
+    # These are the particular events labelled in the drawing. A different
+    # contact sequence needs its own interpretation.
+    if (
+        first == 0
+        or seated.contacts[first - 1]
+        or offset.contacts[hit - 1]
+        or {c.band for c in seated.contacts[first] if c.normal_n > 0} != {"Band1"}
+        or any(
+            abs(c.position_m[0] - c.normal[0] * c.distance_m / 2 - walls["Right"][0][0])
+            > 1e-5
+            for c in offset.contacts[hit]
+        )
+        or loads[last]
+        or not any(loads[i - 1] == 0 < loads[i] for i in range(hit + 1, last))
+    ):
+        raise ValueError(
+            "Expected Band1, an intermittent edge strike and an unloaded candidate"
+        )
     return Comparison(
         sample(seated, first - 1),
         sample(seated, first),

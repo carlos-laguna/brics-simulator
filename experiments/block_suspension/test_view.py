@@ -159,3 +159,85 @@ def test_pins_and_convex_solids_follow_the_measured_input(records: Records) -> N
         for i in range(2):
             for j in range(2):
                 assert len(parts[f"Rivet{i}_{j}"]) == 64
+
+
+@cpu
+@pytest.mark.cpu
+def test_draw_twice_without_simulation_or_changing_the_records(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from xml.etree import ElementTree as ET
+
+    import newton
+
+    from .snapshots import compare
+    from .view import draw
+
+    before = hash(records)
+    result = compare(*records)
+    snapshot_hash = hash(result)
+
+    def unexpected(*args: object, **kwargs: object) -> None:
+        pytest.fail("The drawing must not create or step a solver")
+
+    monkeypatch.setattr(newton.solvers.SolverMuJoCo, "step", unexpected)
+    monkeypatch.setattr(newton.solvers.SolverMuJoCo, "__init__", unexpected)
+    svg = draw(result)
+    assert draw(result) == svg
+    assert (hash(records), hash(result)) == (before, snapshot_hash)
+    root = ET.fromstring(svg)
+    assert root.tag == "{http://www.w3.org/2000/svg}svg"
+    desc = root.findtext("{*}desc")
+    assert desc and "Band1" in desc and "right guide" in desc
+    assert "6.058 s" in desc and "7.342 s" in desc
+    assert ("6.056 s" if len(records[0].frames) == 4251 else "6.057 s") in desc
+
+
+@cpu
+@pytest.mark.cpu
+def test_visible_labels_distinguish_step_forces_means_and_an_unloaded_point(
+    records: Records,
+) -> None:
+    from statistics import fmean
+    from xml.etree import ElementTree as ET
+
+    from .snapshots import compare
+    from .view import draw
+
+    seated, offset, control = records
+    svg = ET.fromstring(draw(compare(*records)))
+    text = " ".join(t.text or "" for t in svg.iterfind(".//{*}text"))
+    dt = seated.frames[1].block.time_s
+    tail = round(0.5 / dt)
+    assert "8.0–8.5 s means" in text
+    assert f"Seat {fmean(seated.seat_z_n[-tail:]):.2f} N" in text
+    assert f"line {fmean(seated.line_z_n[-tail:]):.2f} N" in text
+    for trial, loads in ((seated, seated.seat_z_n), (offset, offset.normal_n)):
+        i = next(i for i, load in enumerate(loads) if load > 0)
+        load = sum(c.normal_n * c.normal[2] for c in trial.contacts[i])
+        assert f"Receiver  {load:.2f} N" in text
+        assert f"Line  {trial.line_z_n[i]:.2f} N" in text
+        assert f"Reported at {(i + 1) * dt:.3f} s" in text
+    last = max(i for i, rows in enumerate(offset.contacts) if rows)
+    assert f"{last * dt:.3f} s   ·   candidate only, 0 N" in text
+    assert "Centred control" in text and "No contact at any input" in text
+    assert "Support" in text and "Eye" in text and "200 mm" in text
+    assert not any(control.contacts)
+
+
+@cpu
+@pytest.mark.cpu
+def test_splitting_one_force_does_not_create_two_contact_points(
+    records: Records,
+) -> None:
+    from .snapshots import compare
+
+    seated, offset, control = records
+    i = next(i for i, row in enumerate(offset.contacts) if row)
+    point, other = offset.contacts[i]
+    half = replace(point, normal_n=point.normal_n / 2)
+    altered = offset.contacts[:i] + ((half, half, other),) + offset.contacts[i + 1 :]
+    broken = replace(offset, contacts=altered)
+    assert broken.normal_n == offset.normal_n
+    with pytest.raises(ValueError, match="Duplicate"):
+        compare(seated, broken, control)
