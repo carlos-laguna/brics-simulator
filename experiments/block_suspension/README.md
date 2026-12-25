@@ -8,6 +8,7 @@ again.
 To move the upper pin, [drive the support](#move-the-support), then
 [measure seat transfer](#measure-seat-transfer) with a receiver or
 [measure a guide strike](#measure-a-guide-strike) on a shorter descent.
+[Locate the loads](#locate-the-loads) in a drawing of both approaches.
 
 From the checkout root on Linux x86-64 with uv and Python 3.12, run
 
@@ -257,6 +258,55 @@ a 13 mm offset and 16 and 24 ms contact time constants on each grid.
 Against each offset’s 2 ms, 20 ms reference, impulse stays within 5%
 and peak load within 30%. These sampled forces give no exact impact time,
 damage estimate or safe operating limit.
+
+## Locate the loads
+
+Which part carries the first load, and which parts still carry it at the end?
+From the checkout root on Linux x86-64 with uv and Python 3.12, run
+
+```bash
+work=$(mktemp -d)
+uv run --locked --python 3.12 --extra newton -m experiments.block_suspension.view \
+  "$work/placement.svg"
+```
+
+Open `$work/placement.svg` in a browser. Use a new filename for each run.
+Add `--refined` for 1 ms steps. The command prints the contact locations
+and forces and includes that text in the SVG.
+
+Read each row at the **first loaded input**. The block pose and contact
+points belong to that input. The next frame reports the completed step.
+The reset frame has no force report. On the default 2 ms grid, look for
+
+- **Partial seating** at 7.342 s, reported at 7.344 s. Band1 on the
+  left takes 6.88 N upwards. The line supplies 116.34 N. Both bands
+  share the load throughout the final half-second. The means over that
+  interval are 35.98 N on the seat and 81.74 N on the line.
+- **A miss** at 6.056 s, reported at 6.058 s. The two points on the
+  right guide's inner top edge coincide in front view. In plan they
+  lie at X 800.00 mm and Y ±230.94 mm. The guide supplies 7.81 N
+  upwards at this input. The hollow marker at 6.416 s is an unloaded
+  candidate. The casting then clears the guide.
+- **A clear control** with the full return stroke. At the lowest casting
+  position the right gap is 10.39 mm. This is the gap at one input.
+  The strike command above reports the minimum during entry.
+
+The views are orthographic projections of the collision solids. The
+front view omits the front and rear guides. Plan shows hidden points.
+Rings mark the receiver and centres mark the block. Several points can
+share one symbol. Read the signed vertical gap over the relevant surface
+and use the **solved reaction** to identify load. A negative gap means
+penetration. Even the sign can depend on rounding close to zero.
+Magnification applies equally on both axes. The pin symbols show the
+moving support and centred eye. The line label gives the 3D span.
+The [static hook](../hook_load/README.md#design) belongs to another assembly.
+
+[Selection](snapshots.py) checks the three records against the compiled
+geometry, input schedule and momentum balances. [Drawing](view.py) uses
+only those snapshots. It never advances time. The [tests](test_view.py)
+read the saved SVG against the design vertices, pin positions and both
+contact points on each pair of surfaces. For a failing control, repeat
+the command with the same path. It refuses to overwrite the drawing.
 
 ## Check the measurements
 

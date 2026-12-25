@@ -37,6 +37,8 @@ on two driven slides. A third run [adds a receiver](https://github.com/carlos-la
 and measures how the two bands and the line carry the load. A shorter
 return stroke makes the casting [strike the right guide](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md#measure-a-guide-strike)
 during a shallow descent. The line limit stays fixed.
+A [measured view](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md#locate-the-loads)
+shows both contacts and the clear control from recorded CPU steps.
 These experiments are excluded from the package.
 
 ## Near-term milestones
