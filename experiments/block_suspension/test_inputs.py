@@ -1,5 +1,7 @@
 """Input errors must surface before any optional imports."""
 
+from pathlib import Path
+
 import pytest
 
 from . import run
@@ -43,3 +45,21 @@ def test_bad_strike_requests_fail_without_an_engine() -> None:
         strike("offset", time_constant_s=0.0)
     with pytest.raises(TypeError, match="refined"):
         strike("centred", refined=1)  # type: ignore[arg-type]
+
+
+def test_view_protects_existing_paths_before_starting_the_engine(tmp_path: Path) -> None:
+    from .view import write
+
+    target = tmp_path / "test.svg"
+    target.write_bytes(b"keep")
+    link = tmp_path / "link.svg"
+    link.symlink_to(tmp_path / "missing")
+    for path in (target, link):
+        with pytest.raises(FileExistsError):
+            write(path)
+    assert target.read_bytes() == b"keep" and link.is_symlink()
+    assert not link.exists()
+    with pytest.raises(ValueError, match="svg"):
+        write(target.with_suffix(".png"))
+    with pytest.raises(TypeError, match="refined"):
+        write(tmp_path / "new.svg", refined=1)  # type: ignore[arg-type]

@@ -2,10 +2,14 @@
 
 import os
 from dataclasses import replace
+from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import pytest
 
 from . import seat, strike
+from .reactions import Reaction
+from .travel import Frame
 
 cpu = pytest.mark.skipif(
     os.environ.get("BRICS_RUN_CPU_TESTS") != "1",
@@ -166,7 +170,6 @@ def test_pins_and_convex_solids_follow_the_measured_input(records: Records) -> N
 def test_draw_twice_without_simulation_or_changing_the_records(
     records: Records, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from xml.etree import ElementTree as ET
 
     import newton
 
@@ -199,7 +202,6 @@ def test_visible_labels_distinguish_step_forces_means_and_an_unloaded_point(
     records: Records,
 ) -> None:
     from statistics import fmean
-    from xml.etree import ElementTree as ET
 
     from .snapshots import compare
     from .view import draw
@@ -241,3 +243,126 @@ def test_splitting_one_force_does_not_create_two_contact_points(
     assert broken.normal_n == offset.normal_n
     with pytest.raises(ValueError, match="Duplicate"):
         compare(seated, broken, control)
+
+
+@cpu
+@pytest.mark.cpu
+def test_saved_command_geometry_matches_the_input_records(
+    tmp_path: Path, records: Records
+) -> None:
+    import subprocess
+    import sys
+
+    target = tmp_path / "placement.svg"
+    seated, offset, control = records
+    dt = seated.frames[1].block.time_s
+    args = [sys.executable, "-m", "experiments.block_suspension.view", str(target)]
+    if dt == 0.001:
+        args.append("--refined")
+    result = subprocess.run(args, text=True, capture_output=True, check=True)
+    assert target.is_file()
+    root = ET.parse(target).getroot()
+    description = root.findtext("{*}desc")
+    assert description and description in result.stdout
+    assert "134.59, ±238.00" in description and "139.59, ±243.00" in description
+    assert "800.00, ±230.94" in description
+    # Derive times from the two independent records. The centred trial
+    # reaches its lowest vertex without ever touching the guide.
+    i = next(i for i, f in enumerate(seated.seat_z_n) if f > 0)
+    j = next(i for i, f in enumerate(offset.normal_n) if f > 0)
+    last = max(i for i, row in enumerate(offset.contacts) if row)
+    low = min(
+        range(len(control.contacts)), key=lambda i: control.clearances[i].bottom_m
+    )
+    for name, trial, index, scale in (
+        ("seat-front", seated, i, 0.25),
+        ("seat-detail", seated, i, 3.0),
+        ("seat-plan", seated, i, 0.4),
+        ("strike-front", offset, j, 0.25),
+        ("strike-detail", offset, j, 3.0),
+        ("strike-plan", offset, j, 0.4),
+        ("supported", seated, len(seated.contacts) - 1, 0.4),
+        ("unloaded", offset, last, 2.5),
+        ("separated", offset, len(offset.contacts) - 1, 2.5),
+        ("centred", control, low, 2.5),
+    ):
+        panel = root.find(f".//{{*}}svg[@id='{name}']")
+        assert panel is not None
+        _check_panel(panel, trial.frames[index], trial.contacts[index], scale)
+
+
+def _check_panel(
+    panel: ET.Element,
+    frame: Frame,
+    contacts: tuple[seat.Contact | Reaction, ...],
+    scale: float,
+) -> None:
+    """Check the saved projections against the home drawing and a quaternion product."""
+    from math import dist
+
+    import numpy as np
+
+    from experiments.hook_load.fit import RECEIVER, block_design, reference_points
+
+    left, top, w, h = map(float, panel.attrib["viewBox"].split())
+    assert float(panel.attrib["width"]) / w == pytest.approx(scale)
+    assert float(panel.attrib["height"]) / h == pytest.approx(scale)
+    plan = scale == 0.4
+    axis = 1 if plan else 2
+    block = frame.block
+    q = np.array(block.rotation_wxyz)
+    q /= np.linalg.norm(q)
+    centre = np.array(block.position_m)
+    _, home = block_design(1)
+    expected = {
+        k for k in home if k.startswith(("Casting", "Rivet", "Band"))
+    } | RECEIVER.keys()
+    if not plan:
+        expected -= {"Front", "Rear"}
+    polygons = {p.attrib["data-solid"]: p for p in panel.findall("{*}polygon")}
+    assert polygons.keys() == expected
+
+    # Check support in 128 directions, including diagonals through bevels.
+    # The native compiler may shift a design point by up to 5 µm per
+    # axis. Allow 10 µm after rotation and projection.
+    theta = np.arange(128) * (np.pi / 64)
+    directions = np.array([np.cos(theta), np.sin(theta)])
+    for name, element in polygons.items():
+        if name in RECEIVER:
+            world = np.array(reference_points(name, RECEIVER[name])) - [0, 0, 0.5]
+        else:
+            vertices = np.array(reference_points(name, home[name])) - [0.43, 0, 0.8]
+            local = vertices[:, [1, 0, 2]] * [1, -1, 1]
+            cross = np.cross(q[1:], local)
+            world = centre + local + 2 * (q[0] * cross + np.cross(q[1:], cross))
+        projected = world[:, [0, axis]] * [1000, -1000]
+        actual = np.array(
+            [list(map(float, t.split(","))) for t in element.attrib["points"].split()]
+        )
+        assert (
+            np.max(abs((actual @ directions).max(0) - (projected @ directions).max(0)))
+            < 0.01
+        )
+
+    if scale == 0.25:
+        line = panel.find("{*}line")
+        assert line is not None
+        w0, x, y, z = q
+        eye = centre + 0.2 * np.array(
+            [2 * (x * z + w0 * y), 2 * (y * z - w0 * x), 1 - 2 * (x * x + y * y)]
+        )
+        assert dist(eye, frame.support_m) == pytest.approx(block.span_m, abs=1e-6)
+        for n, pin in enumerate((np.array(frame.support_m), eye), start=1):
+            assert float(line.attrib[f"x{n}"]) == pytest.approx(pin[0] * 1000, abs=1e-5)
+            assert float(line.attrib[f"y{n}"]) == pytest.approx(
+                -pin[2] * 1000, abs=1e-5
+            )
+    for side, sign in (("fixed", -1), ("moving", 1)):
+        marks = panel.findall(f"{{*}}circle[@data-side='{side}']")
+        for mark, c in zip(marks, contacts, strict=True):
+            pos = np.array(c.position_m) + sign * np.array(c.normal) * c.distance_m / 2
+            u, v = float(mark.attrib["cx"]), float(mark.attrib["cy"])
+            assert left < u < left + w and top < v < top + h
+            assert (u, v) == pytest.approx((1000 * pos[0], -1000 * pos[axis]), abs=1e-6)
+            if side == "moving":
+                assert (mark.attrib["fill"] != "none") == (c.normal_n > 0)

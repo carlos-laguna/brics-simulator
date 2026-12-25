@@ -1,9 +1,12 @@
 """Draw a suspended block loading the seat and striking the right guide on CPU."""
 
+import argparse
+from pathlib import Path
 from xml.sax.saxutils import escape
 
+from . import seat, strike
 from .motion import Vec3
-from .snapshots import Comparison, Snapshot
+from .snapshots import Comparison, Snapshot, compare
 from .travel import Pair
 
 
@@ -124,6 +127,24 @@ def _load(scene: Snapshot) -> float:
     return sum(c.normal_n * c.normal[2] for c in scene.contacts)
 
 
+def _locations(at: Snapshot) -> tuple[int, str]:
+    """Pair opposing loaded points at the displayed precision in mm."""
+    contacts = [c for c in at.contacts if c.normal_n > 0]
+    xy = {
+        (round(c.position_m[0] * 1000, 2), round(c.position_m[1] * 1000, 2))
+        for c in contacts
+    }
+    if (
+        not xy
+        or any(v == 0 for _, v in xy)
+        or xy != {(u, -v) for u, v in xy}
+        or len(xy) != len(contacts)
+    ):
+        raise ValueError("Expected distinct paired points at the displayed precision")
+    coordinates = "    /    ".join(f"{u:.2f}, ±{v:.2f}" for u, v in sorted(xy) if v > 0)
+    return len(contacts), coordinates
+
+
 def _event(
     name: str, before: Snapshot, at: Snapshot, y: int, after: tuple[str, str]
 ) -> str:
@@ -136,14 +157,7 @@ def _event(
     )
     detail = (160, 147) if seat else (800, 567)
     pair = "Band1 on the seat" if seat else "Casting on the inner top edge"
-    contacts = [c for c in at.contacts if c.normal_n > 0]
-    xy = {
-        (round(c.position_m[0] * 1000, 2), round(c.position_m[1] * 1000, 2))
-        for c in contacts
-    }
-    if xy != {(u, -v) for u, v in xy} or len(xy) != len(contacts):
-        raise ValueError("Expected distinct paired points at the displayed precision")
-    coordinates = "    /    ".join(f"{u:.2f}, ±{v:.2f}" for u, v in sorted(xy) if v > 0)
+    count, coordinates = _locations(at)
     pin_y = round(80 + 205 + (0.91 - at.start.support_m[2]) * 250)
     eye_y = round(80 + 205 + (0.91 - at.eye_m[2]) * 250)
     x = 680
@@ -176,7 +190,7 @@ def _event(
             _text(
                 x,
                 225,
-                f"{len(contacts)} loaded points   ·   X, Y in mm",
+                f"{count} loaded points   ·   X, Y in mm",
             ),
             _text(x, 253, coordinates),
             _text(
@@ -198,32 +212,42 @@ def _event(
     )
 
 
+def _description(result: Comparison) -> str:
+    a, b, off = result.seat, result.strike, result.unloaded
+    return (
+        f"Band1 loads the seat at {_time(a)}, reported at {a.end.block.time_s:.3f} s. "
+        f"Loaded points (X, Y in mm) {_locations(a)[1]}. "
+        f"The seat supplies {_load(a):.2f} N upwards and the line {a.line_z_n:.2f} N. "
+        f"From 8 to 8.5 s the seat carries {result.mean_seat_n:.2f} N and the "
+        f"line {result.mean_line_n:.2f} N on average. The casting hits the right guide "
+        f"at {_time(b)}, reported at {b.end.block.time_s:.3f} s. "
+        f"Loaded points (X, Y in mm) {_locations(b)[1]}. "
+        f"The guide supplies {_load(b):.2f} N upwards and the line {b.line_z_n:.2f} N. "
+        f"The last candidate at {_time(off)} carries zero load. The block clears. "
+        f"The centred descent stays clear, with {result.clear.gap_m * 1000:.2f} mm "
+        f"to the right at {_time(result.clear)}."
+    )
+
+
 def draw(result: Comparison) -> str:
     """Return a standalone SVG from a checked comparison without stepping.
 
     Args:
         result: The immutable comparison returned by snapshots.compare.
+
+    Raises:
+        ValueError: The point labels would be ambiguous at 0.01 mm precision.
     """
     a, b = result.seat, result.strike
     late, clear = result.supported, result.clear
     free, off = result.separated, result.unloaded
     dt_ms = (a.end.block.time_s - a.start.block.time_s) * 1000
-    description = (
-        f"Band1 loads the seat at {_time(a)}, reported at {a.end.block.time_s:.3f} s. "
-        f"The seat supplies {_load(a):.2f} N upwards and the line {a.line_z_n:.2f} N. "
-        f"From 8 to 8.5 s the seat carries {result.mean_seat_n:.2f} N and the "
-        f"line {result.mean_line_n:.2f} N on average. The casting hits the right guide "
-        f"at {_time(b)}, reported at {b.end.block.time_s:.3f} s. "
-        f"The guide supplies {_load(b):.2f} N upwards and the line {b.line_z_n:.2f} N. "
-        f"The last candidate at {_time(off)} carries zero load. The block clears. "
-        "The centred descent stays clear."
-    )
     return "\n".join(
         [
             f"""<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="1490"
  viewBox="0 0 1160 1490" role="img" aria-labelledby="title description">
 <title id="title">Where the suspended block takes load</title>
-<desc id="description">{description}</desc>
+<desc id="description">{_description(result)}</desc>
 <style>
 text {{ font: 17px sans-serif; fill: #19384a }}
 .title {{ font-size: 23px; font-weight: bold }}
@@ -292,3 +316,44 @@ polygon {{ stroke: #294656; stroke-width: 0.85; vector-effect: non-scaling-strok
             "</svg>",
         ]
     )
+
+
+def write(target: Path, *, refined: bool = False) -> str:
+    """Run three CPU trials, save the comparison and return its text alternative.
+
+    Args:
+        target: A new .svg file in an existing directory.
+        refined: Use 1 ms steps instead of 2 ms with unchanged command timing.
+
+    Raises:
+        TypeError: Non-boolean grid selection.
+        ValueError: Invalid extension, records or geometry.
+        OSError: Existing destination or write failure.
+        RuntimeError: Missing simulation dependency.
+    """
+    if not isinstance(refined, bool):
+        raise TypeError("Expected a boolean refined flag")
+    if target.suffix != ".svg":
+        raise ValueError("Choose a new .svg file")
+    if target.exists() or target.is_symlink():
+        raise FileExistsError(f"Destination already exists: {target}")
+    comparison = compare(
+        seat.run("seat", refined=refined),
+        strike.run("offset", refined=refined),
+        strike.run("centred", refined=refined),
+    )
+    svg = draw(comparison)
+    with target.open("x", encoding="utf-8") as stream:
+        stream.write(svg)
+    return _description(comparison)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", type=Path, help="new .svg file")
+    parser.add_argument("--refined", action="store_true", help="use 1 ms steps")
+    args = parser.parse_args()
+    try:
+        print(write(args.target, refined=args.refined))
+    except (ValueError, OSError) as error:
+        parser.exit(1, f"{error}\n")

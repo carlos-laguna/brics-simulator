@@ -58,6 +58,8 @@ drive the support sideways and down. Compare its motion with the free block.
 Then [measure seat transfer](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md#measure-seat-transfer)
 and see why touching the seat can leave the line carrying almost all the weight.
 For a deliberate miss, [compare a guide strike with a clear descent](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md#measure-a-guide-strike).
+[Draw the contact points](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md#locate-the-loads)
+to see which surfaces carry load and when.
 
 The checkout also includes a
 [solver comparison](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/suspension_solver/PROTOCOL.md)
