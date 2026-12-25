@@ -101,6 +101,18 @@ def _check(
         [f.block.position_m for f in frames], [f.block.rotation_wxyz for f in frames]
     )
     pin = np.array([f.support_m for f in frames])
+    # Translating both pins preserves span. Check each absolute reset and
+    # Euler displacement, allowing 0.5 µm for rounded float32 endpoints.
+    for positions, initial, velocities in (
+        (pin, (0.43, 0, 1.75), [f.velocity_m_s for f in frames[1:]]),
+        (p, (0.43, 0, 0.7996), [f.block.velocity_m_s for f in frames[1:]]),
+    ):
+        if not (
+            dist(positions[0], initial) < 1e-6
+            and np.max(abs(np.diff(positions, axis=0) - dt * np.array(velocities)))
+            < 5e-7
+        ):
+            raise ValueError("Inconsistent reset or step position")
     spans = np.linalg.norm(pin - p - 0.2 * rotations[:, :, 2], axis=1)
     if not np.allclose(spans, [f.block.span_m for f in frames], rtol=0, atol=1e-6):
         raise ValueError("Inconsistent pin span")
@@ -241,6 +253,10 @@ def compare(
     low = min(
         range(len(centred.contacts)), key=lambda i: centred.clearances[i].bottom_m
     )
+    # Losing an unloaded point leaves all force balances unchanged.
+    final_y = sorted(c.position_m[1] for c in offset.contacts[last])
+    if len(final_y) != 2 or not final_y[0] < 0 < final_y[1]:
+        raise ValueError("Expected the final candidate on both bevels")
     # These are the particular events labelled in the drawing. A different
     # contact sequence needs its own interpretation.
     if (

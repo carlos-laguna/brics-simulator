@@ -366,3 +366,40 @@ def _check_panel(
             assert (u, v) == pytest.approx((1000 * pos[0], -1000 * pos[axis]), abs=1e-6)
             if side == "moving":
                 assert (mark.attrib["fill"] != "none") == (c.normal_n > 0)
+
+
+@cpu
+@pytest.mark.cpu
+def test_a_common_translation_preserves_span_but_breaks_the_recorded_motion(
+    records: Records,
+) -> None:
+    from .snapshots import compare
+
+    seated, offset, control = records
+    i = next(i for i, f in enumerate(seated.seat_z_n) if f > 0)
+
+    def moved(f: Frame) -> Frame:
+        x, y, z = f.block.position_m
+        a, b, c = f.support_m
+        return replace(
+            f,
+            support_m=(a + 1 / 256, b, c),
+            block=replace(f.block, position_m=(x + 1 / 256, y, z)),
+        )
+
+    for j in (0, i - 1):
+        frames = seated.frames[:j] + (moved(seated.frames[j]),) + seated.frames[j + 1 :]
+        with pytest.raises(ValueError, match="position"):
+            compare(replace(seated, frames=frames), offset, control)
+
+
+@cpu
+@pytest.mark.cpu
+def test_the_last_unloaded_pair_still_needs_both_witnesses(records: Records) -> None:
+    from .snapshots import compare
+
+    seated, offset, control = records
+    i = max(i for i, row in enumerate(offset.contacts) if row)
+    rows = offset.contacts[:i] + (offset.contacts[i][:1],) + offset.contacts[i + 1 :]
+    with pytest.raises(ValueError):
+        compare(seated, replace(offset, contacts=rows), control)
