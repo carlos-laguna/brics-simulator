@@ -47,7 +47,9 @@ def test_bad_strike_requests_fail_without_an_engine() -> None:
         strike("centred", refined=1)  # type: ignore[arg-type]
 
 
-def test_view_protects_existing_paths_before_starting_the_engine(tmp_path: Path) -> None:
+def test_view_protects_existing_paths_before_starting_the_engine(
+    tmp_path: Path,
+) -> None:
     from .view import write
 
     target = tmp_path / "test.svg"
