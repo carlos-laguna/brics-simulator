@@ -125,6 +125,16 @@ def _simulate(commands: list[Pair], refined: bool, tau_s: float) -> Trial:
         return tension
 
     frames = _play(model, solver, commands, refined, observe)
+    return _measure(frames, local, wall, contacts)
+
+
+def _measure(
+    frames: list[Frame],
+    local: dict[str, Any],
+    wall: Bounds,
+    contacts: list[tuple[Reaction, ...]],
+) -> Trial:
+    """Check copied reactions against the finite guide and both bodies."""
     p, rotations = _poses(
         [f.block.position_m for f in frames], [f.block.rotation_wxyz for f in frames]
     )

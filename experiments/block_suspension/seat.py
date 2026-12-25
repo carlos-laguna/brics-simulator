@@ -89,7 +89,7 @@ class Trial:
         return "unresolved"
 
 
-def _check_bands(data: Any, points: tuple[Reaction, ...]) -> None:
+def _check_bands(points: tuple[Reaction, ...], centre: Any, rotation: Any) -> None:
     """Require both witnesses on the seat and the identified band."""
     import numpy as np
 
@@ -98,9 +98,7 @@ def _check_bands(data: Any, points: tuple[Reaction, ...]) -> None:
         # band preserves both impulses, so check the actual bevelled footprint.
         band = c.solid
         half = np.array(c.normal) * (c.distance_m / 2)
-        x_local, y_local, z_local = data.xmat[2].reshape(3, 3).T @ (
-            c.position_m + half - data.xipos[2]
-        )
+        x_local, y_local, z_local = rotation.T @ (c.position_m + half - centre)
         u, v = abs(x_local), abs(y_local - (-0.27 if band == "Band0" else 0.27))
         if not (
             abs(c.position_m[2] - half[2] - 0.147) <= 1e-5
@@ -174,7 +172,7 @@ def _simulate(commands: list[Pair], refined: bool, tau_s: float) -> Trial:
         tension, points = _reactions(
             data, start, ids, limit, line, "Seat", ("Band0", "Band1")
         )
-        _check_bands(data, points)
+        _check_bands(points, data.xipos[2], data.xmat[2].reshape(3, 3))
         contacts.append(points)
         return tension
 
@@ -209,12 +207,16 @@ def run(case: str, *, refined: bool = False, time_constant_s: float = 0.020) -> 
         0.024,
     ):
         raise ValueError("Expected contact time constant 0.016, 0.020 or 0.024 s")
+    return _simulate(_descent(case), refined, time_constant_s)
+
+
+def _descent(case: str) -> list[Pair]:
     commands = _commands("travel")
     if case == "short":
         commands = [(x, z * 0.96) for x, z in commands]
     if case == "seat":
         commands[3750:] = [(0.0, -0.010)] * 500
-    return _simulate(commands, refined, time_constant_s)
+    return commands
 
 
 def _report(case: str, trial: Trial) -> None:
