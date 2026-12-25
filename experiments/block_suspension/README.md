@@ -5,7 +5,8 @@ block to one side and it pitches as it swings. In a separate run, give it
 an upward velocity and watch the line unload, go slack and take the weight
 again.
 
-To move the upper pin instead, [drive the support](#move-the-support).
+To move the upper pin, [drive the support](#move-the-support), then
+[measure seat transfer](#measure-seat-transfer) with a receiver.
 
 From the checkout root on Linux x86-64 with uv and Python 3.12, run
 
@@ -62,7 +63,7 @@ passive damping. The active limit itself damps radial motion.
 Its zero lower bound cannot push the pins apart.
 The [pendulum compliance calculation](../../docs/examples/pendulum.md#solver-and-compliance)
 predicts 0.367182 mm of settled extension. This is a numerical model.
-There is no contact, hoist, asset import or calibration to equipment.
+These releases have no contact, hoist, asset import or equipment calibration.
 The [inclined static design](../hook_load/README.md#design) is separate.
 This experiment runs only from source.
 
@@ -131,6 +132,82 @@ choices without equipment calibration or line payout.
   in a disposable copy of `travel.py`. Rerun the command and expect
   `Unexpected travel` before motion. The test command below covers both
   the moving support and the original releases.
+
+## Measure seat transfer
+
+A block can touch the seat and leave nearly all its weight on the line.
+Run the same approach with two different final requests, then stop short
+as a control. From the checkout root on Linux x86-64 with uv and Python 3.12, run
+
+```bash
+uv run --locked --python 3.12 --extra newton -m experiments.block_suspension.seat
+```
+
+Read the **last 0.5 s** of each 8.5 s trial. These are mean upward
+components on CPU at 2 ms. The line acts on the block and the drive acts
+on the support. Each weighs 117.72 N.
+
+| Case | Request after 7.5 s | Seat | Line | Drive | Result |
+| --- | --- | ---: | ---: | ---: | --- |
+| `stop` | Zero | 0.04 N | 117.68 N | 235.40 N | Touch only |
+| `seat` | −0.010 m/s | 35.98 N | 81.74 N | 199.46 N | Partial transfer |
+| `short` | Zero after a 480 mm descent | 0 N | 117.72 N | 235.44 N | Clear by at least 19 mm |
+
+At rest the drive carries the support plus the downward pull of the line.
+A zero request biases the drive to carry both weights. Requesting −0.010 m/s
+reduces the drive force by 36 N at zero actual speed. The support barely moves
+during the final half-second. Both bands carry load throughout this window,
+about 18.09 N on Band0 and 17.89 N on Band1. At 1 ms the seat carries
+35.95 N in total. The line stays taut and attached in all three cases.
+There is no hoist, release or guided miss in this example.
+
+### Where contact starts
+
+The [collision model](receiver.py) uses the [static bay](../hook_load/README.md#where-the-parts-meet)
+with five fixed boxes. Compare with the [approach poses](../hook_load/README.md#check-clearance-at-the-guide-tops)
+by translating everything down 500 mm. The seat top is at (430, 0, 147) mm
+and the guides reach 567 mm. Seven convex meshes reproduce the bevelled
+casting, two bands and four rivet caps. They add no mass to the driven
+example. The other details stay clear at the checked poses and sampled
+endpoints. No USD files or bindings are needed.
+
+The plain box would miss the bottom 3 mm and clear the front guide at
+both ±0.020 rad turns where a lower rivet overlaps by 1.590 mm.
+[Tests](test_seat.py) check the compiled surfaces at finite heights and
+both turns. These are static checks. The moving block keeps its original
+centred eye and enters without guide contact.
+
+In both full descents Band1 reaches the seat first. The minimum band
+height above the seat plane changes sign between 7.340 and 7.342 s
+at 2 ms. The first loaded input at 7.342 s has an approach speed of
+about 13 mm/s. The [reader](seat.py) projects the point velocity
+`v + ω × (point − centre)` onto the normal towards the block before
+response. Closing is negative. The resulting force acts over the step
+ending at 7.344 s. A candidate can carry zero force. The zero stop has
+six breaks in positive load at 2 ms and none at 1 ms. Those small forces
+do not establish a repeatable rebound or sustained support.
+
+### What the command checks
+
+- Each reset rebuilds the model. Repeat the same 2 ms inputs at 1 ms and
+  replay the realised inputs exactly on each grid. No mid-run restoration.
+- Only band-to-seat reactions are allowed. Require a separate line row and
+  account for every frictionless normal row. Check block momentum and
+  moment about its centre, plus the opposite pull on both slides. Reject
+  a guide hit, active slide limit, penetration over 1 mm or aggregate
+  normal force over 200 N. These bounds limit the numerical example.
+- Partial transfer requires both bands loaded at every step in the last
+  half-second. Require the seat, line and drive within 1 N of 36, 81.72
+  and 199.44 N, with both vertical balances within 0.5 N. Require centre
+  speeds below 5 mm/s, support vertical speed below 0.25 mm/s and block
+  angular speed below 0.01 rad/s.
+- Like the [tray reference](../../docs/examples/suspension-contact.md), use
+  soft contact with zero margin and solver tolerance 1e−12. The tests vary
+  the contact time constant from 20 to 16 and 24 ms. Allow a 10 ms shift
+  in closure, 5 mm/s in approach speed, 30% in peak reaction and 5% in
+  seat impulse. These are sensitivity checks on a synthetic model.
+  Peak penetration at 20 ms is 0.122 mm on the coarse grid and 0.136 mm
+  on the fine grid.
 
 ## Check the measurements
 

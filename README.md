@@ -88,8 +88,9 @@ Run the [block suspension](https://github.com/carlos-laguna/brics-simulator/blob
 on CPU to see a free box pitch and swing. Give it an upward velocity to
 see the line go slack and take up the load again.
 Then [move the support](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md#move-the-support)
-sideways and lower the block by 500 mm. Both commands check replay
-from reset and run only from the checkout.
+sideways and lower the block by 500 mm. Add a receiver to
+[measure how the seat and line share the weight](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md#measure-seat-transfer).
+All three commands check replay from reset and run only from the checkout.
 
 The [solver comparison](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/suspension_solver/PROTOCOL.md)
 and [hook, sling and block](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/hook_load/README.md)

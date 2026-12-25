@@ -1,5 +1,6 @@
 """Move the upper pin with two bounded drives on one finite-mass support."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import pairwise
 from math import asin, dist, isfinite, sqrt
@@ -165,12 +166,10 @@ def run(case: str, *, refined: bool = False) -> list[Frame]:
     return _simulate(_commands(case), refined)
 
 
-def _simulate(commands: list[Pair], refined: bool) -> list[Frame]:
-    """Play one 2 ms input stream from reset, including native-input replay."""
-    if len(commands) != 4250:
-        raise ValueError("Expected 8.5 s of drive inputs")
+def _build(xml: str, *, tolerance: float = 1e-8, **options: Any) -> tuple[Any, Any]:
+    """Compile the driven support in a single Newton CPU solver."""
     try:
-        import mujoco
+        import mujoco  # noqa: F401
         import mujoco_warp  # noqa: F401
         import newton
         import warp  # noqa: F401
@@ -180,7 +179,7 @@ def _simulate(commands: list[Pair], refined: bool) -> list[Frame]:
         raise RuntimeError("Support travel needs the locked newton extra") from error
 
     builder = newton.ModelBuilder(up_axis=newton.Axis.Z, gravity=(0, 0, -9.81))
-    builder.add_mjcf(_MODEL)
+    builder.add_mjcf(xml)
     model = builder.finalize(device="cpu")
     solver = newton.solvers.SolverMuJoCo(
         model,
@@ -188,10 +187,32 @@ def _simulate(commands: list[Pair], refined: bool) -> list[Frame]:
         integrator="euler",
         solver="newton",
         iterations=100,
-        tolerance=1e-8,
-        disable_contacts=True,
+        tolerance=tolerance,
+        **options,
         update_data_interval=1,
     )
+    return model, solver
+
+
+def _simulate(commands: list[Pair], refined: bool) -> list[Frame]:
+    """Play one 2 ms input stream from reset, including native-input replay."""
+    model, solver = _build(_MODEL, disable_contacts=True)
+    return _play(model, solver, commands, refined, _tension)
+
+
+def _play(
+    model: Any,
+    solver: Any,
+    commands: list[Pair],
+    refined: bool,
+    read_force: Callable[[Any, Sample, int, int], float],
+) -> list[Frame]:
+    """Step the drives, letting the scene account for all constraint rows."""
+    import mujoco
+    import newton
+
+    if len(commands) != 4250:
+        raise ValueError("Expected 8.5 s of drive inputs")
     current, following = model.state(), model.state()
     control = model.control()
     newton.eval_fk(model, current.joint_q, current.joint_qd, current)
@@ -220,7 +241,7 @@ def _simulate(commands: list[Pair], refined: bool) -> list[Frame]:
         data = solver.mj_data
         if not isfinite(data.time) or abs(data.time - step * dt) > 1e-6:
             raise ValueError(f"Invalid native clock at step {step}")
-        force = _tension(data, trace[-1].block, limit, 0)
+        force = read_force(data, trace[-1].block, limit, 0)
         ux, uz = map(float, data.ctrl)
         fx, fz = map(float, data.actuator_force)
         if not 0 < force < 200 or not all(map(isfinite, (ux, uz, fx, fz))):

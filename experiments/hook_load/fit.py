@@ -2,6 +2,7 @@
 
 import math
 from dataclasses import replace
+from itertools import product
 
 from .reference import BLOCK, BODIES, TOLERANCE, WORLD_BOUNDS, Body, Vec3
 
@@ -67,6 +68,42 @@ def block_design(revision: int) -> tuple[Body, dict[str, Bounds]]:
                 continue
             solids[name] = ((x0, front, z0), (x1, rear, z1))
     return body, solids
+
+
+def reference_points(name: str, bounds: Bounds) -> list[Vec3]:
+    """Recover the design vertices directly from the home elevations.
+
+    Args:
+        name: Name of the r1 or r2 visual solid.
+        bounds: Low and high home corners in metres.
+    """
+    (x0, y0, z0), (x1, y1, z1) = bounds
+    if name.startswith(("Rivet", "Pin")):
+        # The 32-sided end caps lie in XZ, including the four cardinal points.
+        radius = (x1 - x0) / 2
+        return [
+            (
+                (x0 + x1) / 2 + radius * math.cos(i * math.pi / 16),
+                y,
+                (z0 + z1) / 2 + radius * math.sin(i * math.pi / 16),
+            )
+            for y in (y0, y1)
+            for i in range(32)
+        ]
+    bevel = {
+        "Casting": 0.020,
+        "Band0": 0.005,
+        "Band1": 0.005,
+        "Foot": 0.015,
+        "Lug": 0.009,
+    }.get(name, 0)
+    corners = list(product((x0, x1), (y0, y1), (z0, z1)))
+    if not bevel:
+        return corners
+    # Each clipped corner contributes one vertex along each incident plan edge.
+    return [(x + (bevel if x == x0 else -bevel), y, z) for x, y, z in corners] + [
+        (x, y + (bevel if y == y0 else -bevel), z) for x, y, z in corners
+    ]
 
 
 def gap_m(face: str, receiver: Bounds, solid: Bounds) -> float | None:
