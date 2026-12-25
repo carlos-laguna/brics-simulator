@@ -3,10 +3,11 @@
 from dataclasses import dataclass
 from typing import Any
 
-from experiments.hook_load.fit import Bounds, block_design, reference_points
+from experiments.hook_load.fit import Bounds
 
 from .motion import Vec3
-from .receiver import _inspect, _receiver
+from .reactions import _poses
+from .receiver import _inspect, _receiver, _world_vertices
 
 
 @dataclass(frozen=True)
@@ -51,37 +52,13 @@ def _right(m: Any, ids: dict[str, int]) -> Bounds:
     return tuple(m.geom_pos[g] - m.geom_size[g]), tuple(m.geom_pos[g] + m.geom_size[g])
 
 
-def _poses(
-    positions: list[Vec3], quaternions: list[tuple[float, float, float, float]]
-) -> tuple[Any, Any]:
-    import mujoco
-    import numpy as np
-
-    p = np.array(positions)
-    if p.shape != (len(positions), 3) or not np.isfinite(p).all():
-        raise ValueError("Invalid position")
-    rotations = np.empty((len(p), 3, 3))
-    for q, r in zip(quaternions, rotations, strict=True):
-        length = np.linalg.norm(q)
-        if len(q) != 4 or not abs(length - 1) < 1e-6:
-            raise ValueError("Invalid orientation")
-        mujoco.mju_quat2Mat(r.ravel(), np.array(q) / length)
-    return p, rotations
-
-
 def _clearances(
     local: dict[str, Any], p: Any, rotations: Any, wall: Bounds
 ) -> tuple[Clearance, ...]:
     import numpy as np
 
     (left, _, _), (right, _, top) = wall
-    _, design = block_design(1)
-    for name, box in design.items():
-        vertices = local.get(name)
-        if vertices is None:
-            home = np.array(reference_points(name, box)) - [0.43, 0, 0.8]
-            vertices = home[:, [1, 0, 2]] * [1, -1, 1]
-        world = rotations @ vertices.T + p[:, :, None]
+    for name, world in _world_vertices(local, p, rotations):
         low = world[:, 2].min(axis=1)
         if low.min() <= 0.14701:
             raise ValueError(f"Unexpected seat approach by {name}")

@@ -32,3 +32,14 @@ def test_invalid_seat_cases_fail_before_optional_imports() -> None:
         lower("seat", time_constant_s=float("nan"))
     with pytest.raises(TypeError, match="refined"):
         lower("short", refined=1)  # type: ignore[arg-type]
+
+
+def test_bad_strike_requests_fail_without_an_engine() -> None:
+    from .strike import run as strike
+
+    with pytest.raises(ValueError, match="centred, offset or nearby"):
+        strike("seat")
+    with pytest.raises(ValueError, match="time constant"):
+        strike("offset", time_constant_s=0.0)
+    with pytest.raises(TypeError, match="refined"):
+        strike("centred", refined=1)  # type: ignore[arg-type]

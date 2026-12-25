@@ -1,5 +1,6 @@
 """Compile collision surfaces for the driven block and the fixed r1 receiver."""
 
+from collections.abc import Iterator
 from itertools import chain
 from math import cos, sin, tau
 from typing import Any
@@ -155,6 +156,21 @@ def _inspect(m: Any, tau_s: float) -> tuple[dict[str, int], dict[str, Any]]:
             raise ValueError(f"Unexpected {name} vertices")
         points[name] = local
     return ids, points
+
+
+def _world_vertices(
+    local: dict[str, Any], p: Any, rotations: Any
+) -> Iterator[tuple[str, Any]]:
+    """Transform compiled hulls and every omitted detail from the r1 drawing."""
+    import numpy as np
+
+    _, design = block_design(1)
+    for name, box in design.items():
+        vertices = local.get(name)
+        if vertices is None:
+            home = np.array(reference_points(name, box)) - [0.43, 0, 0.8]
+            vertices = home[:, [1, 0, 2]] * [1, -1, 1]
+        yield name, rotations @ vertices.T + p[:, :, None]
 
 
 def clearances() -> list[dict[str, dict[str, float]]]:
