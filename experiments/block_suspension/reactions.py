@@ -66,6 +66,8 @@ def _reactions(
         and dist(data.xipos[2], start.position_m) <= 1e-6
     ):
         raise ValueError("Wrong native input stage")
+    if data.xfrc_applied.any() or data.qfrc_applied.any():
+        raise ValueError("Unexpected external force or torque")
     rows = set(range(data.nefc))
     tendon = [r for r in rows if data.efc_type[r] == limit and data.efc_id[r] == line]
     if len(tendon) != 1:

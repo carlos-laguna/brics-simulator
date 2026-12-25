@@ -102,6 +102,7 @@ def test_measured_top_strike_has_a_closing_point_and_a_recovery() -> None:
         ("wrong guide", "pair"),
         ("missing row", "row"),
         ("warning", "warning"),
+        ("additional support", "external"),
         ("wrong face", "witness"),
         ("outside bevel", "witness"),
         ("omit", "momentum"),
@@ -146,6 +147,8 @@ def test_false_evidence_invalidates_the_measurement(
             c.efc_address = -1
         elif fault == "warning":
             data.warning[0].number = 1
+        elif fault == "additional support":
+            data.xfrc_applied[2, 2] = 1
         elif fault == "wrong face":
             c.pos[2] -= 0.001
         elif fault == "outside bevel":
@@ -162,3 +165,145 @@ def test_false_evidence_invalidates_the_measurement(
     monkeypatch.setattr(newton.solvers.SolverMuJoCo, "step", corrupt)
     with pytest.raises(ValueError, match=reason):
         run("offset")
+
+
+def test_clear_control_descends_just_as_far_and_a_candidate_is_insufficient() -> None:
+    from dataclasses import replace
+
+    from .strike import run
+
+    strike = run("offset")
+    control = run("centred")
+    assert (control.outcome, strike.outcome) == ("clear", "strike")
+    assert not any(control.contacts)
+    assert min(c.bottom_m for c in control.clearances) < -0.005
+    assert all(c.overlap_m < -0.009 for c in control.clearances if c.bottom_m <= 0)
+    for trial, offset in ((control, 0), (strike, 0.014)):
+        inputs = [s.input_m_s for s in trial.frames if s.input_m_s is not None]
+        assert len(inputs) == 4250
+        assert 0.002 * sum(x for x, _ in inputs) == pytest.approx(offset, abs=1e-8)
+        assert 0.002 * sum(min(z, 0) for _, z in inputs) == pytest.approx(-0.088)
+        assert 0.002 * sum(max(z, 0) for _, z in inputs) == pytest.approx(0.030)
+        assert min(f.support_m[2] for f in trial.frames) == pytest.approx(
+            1.662, abs=0.0005
+        )
+    for a, b in zip(strike.frames[1:], control.frames[1:], strict=True):
+        assert a.input_m_s is not None and b.input_m_s is not None
+        assert a.input_m_s[1] == b.input_m_s[1]
+    for scale in (0.0, 0.001):
+        rows = tuple(
+            tuple(replace(c, normal_n=c.normal_n * scale) for c in row)
+            for row in strike.contacts
+        )
+        assert replace(strike, contacts=rows).outcome == "unresolved"
+    assert replace(strike, clearances=control.clearances).outcome == "unresolved"
+    assert (
+        replace(control, clearances=(control.clearances[0],) * 4251).outcome
+        == "unresolved"
+    )
+
+
+def test_command_distinguishes_candidate_force_and_reporting_time() -> None:
+    import re
+    import subprocess
+    import sys
+
+    result = subprocess.run(
+        [sys.executable, "-m", "experiments.block_suspension.strike"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    report = result.stdout[result.stdout.index("centred: clear") :]
+    times = re.findall(r"first load ([\d.]+) s \(reported ([\d.]+) s", report)
+    intervals = [s for s in report.splitlines() if "positive-load intervals" in s]
+    for (start, end), line, dt in zip(times, intervals, (0.002, 0.001), strict=True):
+        assert float(end) - float(start) == pytest.approx(dt)
+        assert f"[{start}, " in line
+        assert "), [" in line
+    for text in (
+        "centred: clear",
+        "offset: strike",
+        "Casting on Right top",
+        "closure",
+        "candidate",
+        "first load",
+        "reported",
+        "mm/s",
+        "impulse",
+        "N s",
+        "positive-load intervals",
+        "last load",
+        "separated",
+        "Exact replay from reset",
+    ):
+        assert report.count(text) == 2
+
+
+@pytest.mark.parametrize("case", ["centred", "offset", "nearby"])
+def test_same_classification_across_grids_and_contact_settings(case: str) -> None:
+    from math import dist
+
+    import numpy as np
+
+    from .strike import Trial, run
+
+    def impact(trial: Trial) -> tuple[float, float, float]:
+        # Scalar triple product with the pre-response state, independent
+        # of the reader's point-velocity calculation.
+        i = next(i for i, f in enumerate(trial.normal_n) if f > 0)
+        block = trial.frames[i].block
+        points = [c for c in trial.contacts[i] if c.normal_n > 0]
+        for c in points:
+            arm = np.subtract(c.position_m, block.position_m)
+            translation = np.dot(c.normal, block.velocity_m_s)
+            expected = translation + np.dot(np.cross(arm, c.normal), block.omega_rad_s)
+            assert c.speed_m_s == pytest.approx(expected, abs=1e-9)
+            assert abs(c.speed_m_s - translation) > 0.001
+        return (
+            block.time_s,
+            min(c.speed_m_s for c in points),
+            min(c.distance_m for row in trial.contacts for c in row),
+        )
+
+    def impulses(trial: Trial) -> list[float]:
+        dt = trial.frames[1].block.time_s
+        drive = [f.effort_n for f in trial.frames if f.effort_n is not None]
+        return [
+            dt * sum(trial.line_z_n),
+            *(dt * sum(axis) for axis in zip(*drive, strict=True)),
+        ]
+
+    baseline = run(case)
+    expected = "clear" if case == "centred" else "strike"
+    assert baseline.outcome == expected
+    for refined in (False, True):
+        for tau in (0.016, 0.020, 0.024):
+            if not refined and tau == 0.020:
+                continue
+            trial = run(case, refined=refined, time_constant_s=tau)
+            assert trial.outcome == expected
+            stride = 2 if refined else 1
+            for i, (a, b) in enumerate(
+                zip(baseline.frames, trial.frames[::stride], strict=True)
+            ):
+                assert a.block.time_s == b.block.time_s == 0.002 * i
+                assert dist(a.block.position_m, b.block.position_m) < 0.00075
+                assert dist(a.support_m, b.support_m) < 0.00075
+                for f in trial.frames[i * stride + 1 : (i + 1) * stride + 1]:
+                    assert f.input_m_s == baseline.frames[i + 1].input_m_s
+            assert impulses(trial) == pytest.approx(
+                impulses(baseline), abs=0.001 * 117.72 * 8.5
+            )
+            if case == "centred":
+                assert trial.impulse_n_s == 0
+                continue
+            t, v, depth = impact(baseline)
+            time, speed, penetration = impact(trial)
+            assert abs(t - time) < 0.010
+            assert abs(v - speed) < 0.005
+            assert abs(depth - penetration) < 0.0002
+            assert max(trial.normal_n) == pytest.approx(
+                max(baseline.normal_n), rel=0.30
+            )
+            assert trial.impulse_n_s == pytest.approx(baseline.impulse_n_s, rel=0.05)
