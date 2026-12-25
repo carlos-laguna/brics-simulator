@@ -122,16 +122,19 @@ def _check_drive(solver: Any, first: Frame, limit: int) -> None:
         raise ValueError("Expected initial loading")
 
 
+def _rise(tick: int, start: int, ticks: int = 500) -> float:
+    """Quintic stroke fraction with zero endpoint speed and acceleration."""
+    u = min(1.0, max(0.0, (tick - start) / ticks))
+    return u**3 * (10 + u * (-15 + 6 * u))
+
+
 def _target(tick: int) -> Pair:
     """Reference displacement at a 2 ms boundary, independent of solver step."""
-
-    def rise(start: int, ticks: int = 500) -> float:
-        u = min(1.0, max(0.0, (tick - start) / ticks))
-        return u**3 * (10 + u * (-15 + 6 * u))
-
     # Split each stroke by half a pitch period and return one swing period later.
-    x = 0.015 * (rise(250) + rise(467) - rise(1261) - rise(1478))
-    return x, -0.5 * rise(2250, 1500)
+    x = 0.015 * (
+        _rise(tick, 250) + _rise(tick, 467) - _rise(tick, 1261) - _rise(tick, 1478)
+    )
+    return x, -0.5 * _rise(tick, 2250, 1500)
 
 
 def _commands(case: str) -> list[Pair]:

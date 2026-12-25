@@ -6,7 +6,8 @@ an upward velocity and watch the line unload, go slack and take the weight
 again.
 
 To move the upper pin, [drive the support](#move-the-support), then
-[measure seat transfer](#measure-seat-transfer) with a receiver.
+[measure seat transfer](#measure-seat-transfer) with a receiver or
+[measure a guide strike](#measure-a-guide-strike) on a shorter descent.
 
 From the checkout root on Linux x86-64 with uv and Python 3.12, run
 
@@ -159,7 +160,7 @@ reduces the drive force by 36 N at zero actual speed. The support barely moves
 during the final half-second. Both bands carry load throughout this window,
 about 18.09 N on Band0 and 17.89 N on Band1. At 1 ms the seat carries
 35.95 N in total. The line stays taut and attached in all three cases.
-There is no hoist, release or guided miss in this example.
+These three approaches have no hoist, release or guide contact.
 
 ### Where contact starts
 
@@ -208,6 +209,54 @@ do not establish a repeatable rebound or sustained support.
   seat impulse. These are sensitivity checks on a synthetic model.
   Peak penetration at 20 ms is 0.122 mm on the coarse grid and 0.136 mm
   on the fine grid.
+
+## Measure a guide strike
+
+A block can pass below the guide tops without touching them. Compare a
+centred descent with one where the support returns 16 mm after moving
+30 mm to the right. From the checkout root on Linux x86-64 with uv
+and Python 3.12, run
+
+```bash
+uv run --locked --python 3.12 --extra newton -m experiments.block_suspension.strike
+```
+
+Both runs request the same 88 mm descent from 4.50 to 6.35 s and a 30 mm
+rise over the next 0.60 s. The block swings freely. In the **centred**
+run the casting passes 5.80 mm below the guide top with about 10.25 mm
+of clearance on the right and no contact. In the **offset** run the centre
+is 19.80 mm right of home at first load despite a requested 14 mm offset.
+At a pitch of −7.66 mrad the casting underside hits the **inner top edge
+of the right guide**.
+
+| CPU step | First loaded input | Reported | Incoming point speed | Peak normal load | Normal impulse | Peak penetration |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 ms | 6.056 s | 6.058 s | −19.50 mm/s | 7.81 N | 0.144 N s | 0.118 mm |
+| 1 ms | 6.057 s | 6.058 s | −19.44 mm/s | 7.82 N | 0.142 N s | 0.131 mm |
+
+The [geometry check](guide.py) clips the pitched casting to the guide’s
+800–820 mm X span after checking transverse coverage. The lower bands
+miss the guide. At 2 ms the clipped gap changes sign between 6.054 and
+6.056 s. The first candidate already carries load, though its depth is
+only about 5 µm, inside the 10 µm geometry comparison budget. The
+[reader](strike.py) checks both witnesses, including the casting bevel,
+and measures closing velocity before the response. It sums compressive
+forces at each input and integrates over all steps. The printed intervals
+include the start and exclude the end. Loading stops and resumes. The
+number of brief interruptions depends on the grid. Both runs finish with
+the casting more than 5 mm above the top for 0.5 s.
+
+A strike requires a closing point faster than 2 mm/s at sampled closure,
+over 0.5 mm of projected overlap, penetration beyond 10 µm, a peak
+above 1 N and impulse above 0.01 N s. These distinguish a resolved
+encounter from numerical noise in this model. The command replays
+each case from reset with the same drives, fixed line and frictionless
+receiver as [seat transfer](#measure-seat-transfer). Here only the
+casting and right guide may touch. The [tests](test_strike.py) also try
+a 13 mm offset and 16 and 24 ms contact time constants on each grid.
+Against each offset’s 2 ms, 20 ms reference, impulse stays within 5%
+and peak load within 30%. These sampled forces give no exact impact time,
+damage estimate or safe operating limit.
 
 ## Check the measurements
 

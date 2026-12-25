@@ -34,8 +34,9 @@ model. The [block suspension](https://github.com/carlos-laguna/brics-simulator/b
 runs a separate free box with a centred eye on CPU. Compare fixed releases
 with [a moving support](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md#move-the-support)
 on two driven slides. A third run [adds a receiver](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md#measure-seat-transfer)
-and measures how the two bands and the line carry the load. The line
-limit stays fixed.
+and measures how the two bands and the line carry the load. A shorter
+return stroke makes the casting [strike the right guide](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md#measure-a-guide-strike)
+during a shallow descent. The line limit stays fixed.
 These experiments are excluded from the package.
 
 ## Near-term milestones
