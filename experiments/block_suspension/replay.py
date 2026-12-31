@@ -1,6 +1,8 @@
 """Record complete placement trials for inspection without further simulation."""
 
-from dataclasses import dataclass
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
 
 from experiments.hook_load.fit import Bounds
 
@@ -68,3 +70,32 @@ def capture(
         summary.mean_seat_n,
         summary.mean_line_n,
     )
+
+
+def render(coarse: Recording, fine: Recording) -> str:
+    """Embed both checked recordings in a self-contained HTML document.
+
+    Args:
+        coarse: The 2 ms grid returned by capture.
+        fine: The 1 ms grid of the same experiment.
+
+    Returns:
+        Offline replay with unrounded, ordered samples in SI units.
+
+    Raises:
+        ValueError: Mismatched grids, different geometry or non-finite data.
+        OSError: Cannot read the template beside this module.
+    """
+    if (coarse.step_ms, fine.step_ms) != (2, 1):
+        raise ValueError("Expected the 2 ms then the 1 ms grid")
+    if coarse.fixed != fine.fixed or coarse.moving != fine.moving:
+        raise ValueError("Expected identical geometry on both grids")
+    grids = {}
+    for record in (coarse, fine):
+        grid = asdict(record)
+        for name in ("seat", "offset", "centred"):
+            grid[name]["outcome"] = getattr(record, name).outcome
+        grids[record.step_ms] = grid
+    data = json.dumps(grids, allow_nan=False, separators=(",", ":"))
+    template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
+    return template.replace("{{trials}}", data.replace("<", r"\u003c"))

@@ -1,7 +1,9 @@
 """Check replay against the measured trials, independently of the display."""
 
+import json
 import os
-from dataclasses import replace
+from dataclasses import asdict, replace
+from html.parser import HTMLParser
 from itertools import product
 from math import dist
 
@@ -141,3 +143,70 @@ def test_capture_rejects_incomplete_or_substituted_records(
     lost = contacts[:last] + (contacts[last][:1],) + contacts[last + 1 :]
     with pytest.raises(ValueError, match="both bevels"):
         capture(seated, replace(offset, contacts=lost), clear)
+
+
+@pytest.fixture(scope="module")
+def page(trials: tuple[Trials, Trials]) -> str:
+    from .replay import capture, render
+
+    coarse, fine = (capture(*cases) for cases in trials)
+    before = hash((coarse, fine))
+    html = render(coarse, fine)
+    assert hash((coarse, fine)) == before
+    return html
+
+
+def test_document_keeps_every_field_on_both_grids(
+    trials: tuple[Trials, Trials], page: str
+) -> None:
+    marker = '<script id="trials" type="application/json">'
+    assert page.count(marker) == 1
+    data = json.loads(page.split(marker)[1].split("</script>")[0])
+    assert set(data) == {"1", "2"}
+    for ms, records in zip(("2", "1"), trials, strict=True):
+        grid = data[ms]
+        assert grid["step_ms"] == int(ms)
+        assert len(grid["fixed"]) == 5 and len(grid["moving"]) == 7
+        for name, trial in zip(("seat", "offset", "centred"), records, strict=True):
+            expected = json.loads(json.dumps(asdict(trial)))
+            assert grid[name] == {**expected, "outcome": trial.outcome}
+    # The same 2 ms slot can contain both a clear and a loaded input.
+    assert data["1"]["offset"]["contacts"][6056] == []
+    for ms, i in (("1", 6057), ("2", 3028)):
+        offset = data[ms]["offset"]
+        assert len(offset["contacts"][i]) == 2
+        assert all(c["normal_n"] > 0 for c in offset["contacts"][i])
+        assert offset["frames"][i + 1]["block"]["time_s"] == 6.058
+
+
+def test_page_offers_exact_and_slider_seeking_without_external_files(page: str) -> None:
+    controls = set()
+
+    class Reader(HTMLParser):
+        def handle_starttag(
+            self, tag: str, attrs: list[tuple[str, str | None]]
+        ) -> None:
+            fields = dict(attrs)
+            assert not fields.keys() & {"src", "href", "srcset", "poster", "action"}
+            if tag == "input" and fields.get("type") in {"range", "number"}:
+                assert fields.get("min") == "0" and fields.get("step") == "1"
+                assert fields.get("aria-label")
+                controls.add(fields["type"])
+
+    reader = Reader()
+    reader.feed(page)
+    reader.close()
+    assert controls == {"range", "number"}
+
+
+def test_render_rejects_swapped_grids_or_different_models(
+    trials: tuple[Trials, Trials],
+) -> None:
+    from .replay import capture, render
+
+    coarse, fine = (capture(*cases) for cases in trials)
+    for pair in ((fine, coarse), (coarse, coarse)):
+        with pytest.raises(ValueError, match="grid"):
+            render(*pair)
+    with pytest.raises(ValueError, match="geometry"):
+        render(coarse, replace(fine, fixed=fine.fixed[:-1]))

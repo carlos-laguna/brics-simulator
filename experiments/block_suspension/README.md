@@ -308,11 +308,46 @@ read the saved SVG against the design vertices, pin positions and both
 contact points on each pair of surfaces. For a failing control, repeat
 the command with the same path. It refuses to overwrite the drawing.
 
-[Replay capture](replay.py) keeps every input and the final pose from
-the same three trials. It shares the drawing's checks and copies the
-fixed receiver in world axes and the seven moving hulls in block axes.
-The trials already contain immutable measurements. Capture reads them
-after the runs finish, without stepping a second time.
+## Replay in 3D
+
+Why do the two guide points look like one? Start at the first loaded
+input in **Right guide strike**. Switch from **Front** to **Below**.
+The marks separate at Y ±230.94 mm. Drag the scene to orbit, or focus
+it and use the arrow keys. **Fit block** follows the block and can crop
+the upper pin. The dashed lines show the X and Z slide ranges.
+
+Use **Play** and **Pause** to follow the descent. Playback can skip
+ticks. To inspect one step, use **−1** or **+1**, drag the slider or
+enter a **Tick** and press Enter. **Reset** returns to tick zero of the
+current trial. Changing trial or step pauses playback at the same time,
+rounding down if the coarser grid has no sample there.
+
+1. Choose **First load** on the 2 ms grid. Tick 3028 shows the input
+   at 6.056 s. Its report is at 6.058 s. Switch to 1 ms. The same
+   6.056 s input is clear. Advance one tick to see the first load at
+   6.057 s, also reported at 6.058 s. Both fine ticks use command slot
+   3028. Each of the 4,250 slots lasts 2 ms.
+2. Choose **Last point**. The two hollow marks at 6.419 s (6.416 s on
+   the coarser grid) have zero solved force. Switch to **Centred descent**.
+   The marks and rows disappear. **Lowest pose** shows the casting at its
+   lowest height.
+3. Choose **Partial seating** and **First load**. Band1 takes load at
+   7.342 s. Choose **At 8 s** to see both bands carrying load. The line
+   stays taut. The trial means and the forces on this step can differ.
+
+Read the points through the translucent solids. Each row pairs a fixed
+ring with a moving centre. Expand the readings below the scene for both
+world positions, the midpoint, signed distance, normal and approach speed.
+The pose and points belong to the input. The next frame reports the
+applied command, effort and tension. The upward line component uses the
+input pins. Reset has no incoming report. The final pose at 8.500 s has
+no outgoing step. A sampled first load does not give an exact impact time.
+
+[Capture](replay.py) shares the drawing's checks. It retains the frozen
+measurements after each run and copies the receiver in world axes and
+the seven moving hulls in block axes. The [viewer](replay.html) projects
+them from the recorded positions and orientations. It never steps the
+simulation or interpolates between samples.
 
 ## Check the measurements
 
