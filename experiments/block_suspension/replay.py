@@ -1,5 +1,6 @@
-"""Record complete placement trials for inspection without further simulation."""
+"""Save a 3D replay of the CPU seating, guide strike and clear descent trials."""
 
+import argparse
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -99,3 +100,44 @@ def render(coarse: Recording, fine: Recording) -> str:
     data = json.dumps(grids, allow_nan=False, separators=(",", ":"))
     template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
     return template.replace("{{trials}}", data.replace("<", r"\u003c"))
+
+
+def _record(refined: bool) -> Recording:
+    return capture(
+        seat.run("seat", refined=refined),
+        strike.run("offset", refined=refined),
+        strike.run("centred", refined=refined),
+    )
+
+
+def write(target: Path) -> None:
+    """Run all six trials from reset and save an offline replay.
+
+    Args:
+        target: A new .html file in an existing directory.
+
+    Raises:
+        ValueError: Invalid extension, measurements or geometry.
+        OSError: Missing directory, existing destination or file error.
+        RuntimeError: Missing simulation dependency.
+    """
+    if target.suffix != ".html":
+        raise ValueError("Choose a new .html file")
+    if not target.parent.is_dir():
+        raise NotADirectoryError(f"Expected an existing directory: {target.parent}")
+    if target.exists() or target.is_symlink():
+        raise FileExistsError(f"Destination already exists: {target}")
+    page = render(_record(False), _record(True))
+    with target.open("x", encoding="utf-8") as stream:
+        stream.write(page)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", type=Path, help="new .html file")
+    args = parser.parse_args()
+    try:
+        write(args.target)
+    except (ValueError, OSError) as error:
+        parser.exit(1, f"{error}\n")
+    print(f"Open {args.target} in a browser to replay both grids offline.")

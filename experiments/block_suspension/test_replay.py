@@ -2,10 +2,13 @@
 
 import json
 import os
+import subprocess
+import sys
 from dataclasses import asdict, replace
 from html.parser import HTMLParser
 from itertools import product
 from math import dist
+from pathlib import Path
 
 import pytest
 
@@ -167,7 +170,8 @@ def test_document_keeps_every_field_on_both_grids(
         grid = data[ms]
         assert grid["step_ms"] == int(ms)
         assert len(grid["fixed"]) == 5 and len(grid["moving"]) == 7
-        for name, trial in zip(("seat", "offset", "centred"), records, strict=True):
+        for i, name in enumerate(("seat", "offset", "centred")):
+            trial = records[i]
             expected = json.loads(json.dumps(asdict(trial)))
             assert grid[name] == {**expected, "outcome": trial.outcome}
     # The same 2 ms slot can contain both a clear and a loaded input.
@@ -210,3 +214,17 @@ def test_render_rejects_swapped_grids_or_different_models(
             render(*pair)
     with pytest.raises(ValueError, match="geometry"):
         render(coarse, replace(fine, fixed=fine.fixed[:-1]))
+
+
+def test_saved_command_repeats_the_measured_page_in_a_fresh_process(
+    page: str, tmp_path: Path
+) -> None:
+    target = tmp_path / "placement.html"
+    command = [sys.executable, "-m", "experiments.block_suspension.replay", str(target)]
+    result = subprocess.run(command, check=True, capture_output=True, text=True)
+    assert target.is_file()
+    assert str(target) in result.stdout
+    assert target.read_bytes() == page.encode("utf-8")
+    again = subprocess.run(command, check=False, capture_output=True, text=True)
+    assert again.returncode == 1 and "already exists" in again.stderr
+    assert target.read_bytes() == page.encode("utf-8")

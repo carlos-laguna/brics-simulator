@@ -9,6 +9,7 @@ To move the upper pin, [drive the support](#move-the-support), then
 [measure seat transfer](#measure-seat-transfer) with a receiver or
 [measure a guide strike](#measure-a-guide-strike) on a shorter descent.
 [Locate the loads](#locate-the-loads) in a drawing of both approaches.
+To look underneath and step through time, [replay all three trials in 3D](#replay-in-3d).
 
 From the checkout root on Linux x86-64 with uv and Python 3.12, run
 
@@ -310,6 +311,22 @@ the command with the same path. It refuses to overwrite the drawing.
 
 ## Replay in 3D
 
+From the checkout root on Linux x86-64 with uv and Python 3.12, choose
+a new HTML file in an existing directory. For example, use a temporary
+directory and run
+
+```bash
+work=$(mktemp -d)
+uv run --locked --python 3.12 --extra newton -m experiments.block_suspension.replay \
+  "$work/placement.html"
+```
+
+Open the printed path in a browser with JavaScript enabled. The command
+runs the three CPU trials from reset on both grids. It writes one file
+of about 31 MB and refuses to overwrite it. Playback works offline with
+no server. For a static comparison and a text summary, use the
+[drawing command](#locate-the-loads).
+
 Why do the two guide points look like one? Start at the first loaded
 input in **Right guide strike**. Switch from **Front** to **Below**.
 The marks separate at Y ±230.94 mm. Drag the scene to orbit, or focus
@@ -348,6 +365,12 @@ measurements after each run and copies the receiver in world axes and
 the seven moving hulls in block axes. The [viewer](replay.html) projects
 them from the recorded positions and orientations. It never steps the
 simulation or interpolates between samples.
+
+The [replay tests](test_replay.py) read back every record and compare
+the file with a fresh run. To check the controls in a browser, repeat
+the steps above, return to **Right guide strike** on the 2 ms grid
+and choose **First load**. Check that the original points and the
+6.058 s report return.
 
 ## Check the measurements
 
