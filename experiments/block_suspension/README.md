@@ -308,6 +308,12 @@ read the saved SVG against the design vertices, pin positions and both
 contact points on each pair of surfaces. For a failing control, repeat
 the command with the same path. It refuses to overwrite the drawing.
 
+[Replay capture](replay.py) keeps every input and the final pose from
+the same three trials. It shares the drawing's checks and copies the
+fixed receiver in world axes and the seven moving hulls in block axes.
+The trials already contain immutable measurements. Capture reads them
+after the runs finish, without stepping a second time.
+
 ## Check the measurements
 
 ```bash
