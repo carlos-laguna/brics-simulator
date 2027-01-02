@@ -60,6 +60,8 @@ and see why touching the seat can leave the line carrying almost all the weight.
 For a deliberate miss, [compare a guide strike with a clear descent](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md#measure-a-guide-strike).
 [Draw the contact points](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md#locate-the-loads)
 to see which surfaces carry load and when.
+[Replay the three trials in 3D](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/block_suspension/README.md#replay-in-3d)
+to look underneath and step through the measured contacts offline.
 
 The checkout also includes a
 [solver comparison](https://github.com/carlos-laguna/brics-simulator/blob/main/experiments/suspension_solver/PROTOCOL.md)

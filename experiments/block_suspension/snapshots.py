@@ -216,6 +216,14 @@ def compare(
         ValueError: Inconsistent records, geometry or unexpected outcomes.
         RuntimeError: Missing optional engine for the unstepped geometry check.
     """
+    summary, _, _ = _checked(seated, offset, centred)
+    return summary
+
+
+def _checked(
+    seated: seat.Trial, offset: strike.Trial, centred: strike.Trial
+) -> tuple[Comparison, dict[str, Any], dict[str, Bounds]]:
+    """Share the drawing's checks and untransformed solids with full replay."""
     if len(seated.frames) < 2 or seated.frames[1].block.time_s not in (0.001, 0.002):
         raise ValueError("Expected a 1 or 2 ms step")
     dt = seated.frames[1].block.time_s
@@ -275,7 +283,7 @@ def compare(
         raise ValueError(
             "Expected Band1, an intermittent edge strike and an unloaded candidate"
         )
-    return Comparison(
+    summary = Comparison(
         sample(seated, first - 1),
         sample(seated, first),
         sample(seated, len(seated.contacts) - 1),
@@ -287,3 +295,4 @@ def compare(
         fmean(seated.seat_z_n[-tail:]),
         fmean(seated.line_z_n[-tail:]),
     )
+    return summary, local, walls

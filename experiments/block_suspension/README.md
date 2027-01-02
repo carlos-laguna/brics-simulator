@@ -9,6 +9,7 @@ To move the upper pin, [drive the support](#move-the-support), then
 [measure seat transfer](#measure-seat-transfer) with a receiver or
 [measure a guide strike](#measure-a-guide-strike) on a shorter descent.
 [Locate the loads](#locate-the-loads) in a drawing of both approaches.
+To look underneath and step through time, [replay all three trials in 3D](#replay-in-3d).
 
 From the checkout root on Linux x86-64 with uv and Python 3.12, run
 
@@ -307,6 +308,69 @@ only those snapshots. It never advances time. The [tests](test_view.py)
 read the saved SVG against the design vertices, pin positions and both
 contact points on each pair of surfaces. For a failing control, repeat
 the command with the same path. It refuses to overwrite the drawing.
+
+## Replay in 3D
+
+From the checkout root on Linux x86-64 with uv and Python 3.12, choose
+a new HTML file in an existing directory. For example, use a temporary
+directory and run
+
+```bash
+work=$(mktemp -d)
+uv run --locked --python 3.12 --extra newton -m experiments.block_suspension.replay \
+  "$work/placement.html"
+```
+
+Open the printed path in a browser with JavaScript enabled. The command
+runs the three CPU trials from reset on both grids. It writes one file
+of about 31 MB and refuses to overwrite it. Playback works offline with
+no server. For a static comparison and a text summary, use the
+[drawing command](#locate-the-loads).
+
+Why do the two guide points look like one? Start at the first loaded
+input in **Right guide strike**. Switch from **Front** to **Below**.
+The marks separate at Y ±230.94 mm. Drag the scene to orbit, or focus
+it and use the arrow keys. **Fit block** follows the block and can crop
+the upper pin. The dashed lines show the X and Z slide ranges.
+
+Use **Play** and **Pause** to follow the descent. Playback can skip
+ticks. To inspect one step, use **−1** or **+1**, drag the slider or
+enter a **Tick** and press Enter. **Reset** returns to tick zero of the
+current trial. Changing trial or step pauses playback at the same time,
+rounding down if the coarser grid has no sample there.
+
+1. Choose **First load** on the 2 ms grid. Tick 3028 shows the input
+   at 6.056 s. Its report is at 6.058 s. Switch to 1 ms. The same
+   6.056 s input is clear. Advance one tick to see the first load at
+   6.057 s, also reported at 6.058 s. Both fine ticks use command slot
+   3028. Each of the 4,250 slots lasts 2 ms.
+2. Choose **Last point**. The two hollow marks at 6.419 s (6.416 s on
+   the coarser grid) have zero solved force. Switch to **Centred descent**.
+   The marks and rows disappear. **Lowest pose** shows the casting at its
+   lowest height.
+3. Choose **Partial seating** and **First load**. Band1 takes load at
+   7.342 s. Choose **At 8 s** to see both bands carrying load. The line
+   stays taut. The trial means and the forces on this step can differ.
+
+Read the points through the translucent solids. Each row pairs a fixed
+ring with a moving centre. Expand the readings below the scene for both
+world positions, the midpoint, signed distance, normal and approach speed.
+The pose and points belong to the input. The next frame reports the
+applied command, effort and tension. The upward line component uses the
+input pins. Reset has no incoming report. The final pose at 8.500 s has
+no outgoing step. A sampled first load does not give an exact impact time.
+
+[Capture](replay.py) shares the drawing's checks. It retains the frozen
+measurements after each run and copies the receiver in world axes and
+the seven moving hulls in block axes. The [viewer](replay.html) projects
+them from the recorded positions and orientations. It never steps the
+simulation or interpolates between samples.
+
+The [replay tests](test_replay.py) read back every record and compare
+the file with a fresh run. To check the controls in a browser, repeat
+the steps above, return to **Right guide strike** on the 2 ms grid
+and choose **First load**. Check that the original points and the
+6.058 s report return.
 
 ## Check the measurements
 

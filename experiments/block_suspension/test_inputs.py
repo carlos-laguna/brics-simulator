@@ -65,3 +65,28 @@ def test_view_protects_existing_paths_before_starting_the_engine(
         write(target.with_suffix(".png"))
     with pytest.raises(TypeError, match="refined"):
         write(tmp_path / "new.svg", refined=1)  # type: ignore[arg-type]
+
+
+def test_replay_rejects_invalid_destinations_before_simulating(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from . import seat, strike
+    from .replay import write
+
+    def forbidden(*args: object, **kwargs: object) -> None:
+        pytest.fail("Started a trial for an invalid destination")
+
+    monkeypatch.setattr(seat, "run", forbidden)
+    monkeypatch.setattr(strike, "run", forbidden)
+    target = tmp_path / "keep.html"
+    target.write_bytes(b"keep")
+    link = tmp_path / "link.html"
+    link.symlink_to(tmp_path / "missing")
+    for path in (target, link):
+        with pytest.raises(FileExistsError):
+            write(path)
+    assert target.read_bytes() == b"keep" and link.is_symlink() and not link.exists()
+    with pytest.raises(ValueError, match="html"):
+        write(tmp_path / "wrong.svg")
+    with pytest.raises(NotADirectoryError):
+        write(tmp_path / "missing" / "page.html")
